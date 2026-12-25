@@ -1,4 +1,9 @@
 /**
+ * External dependencies
+ */
+import $ from 'jquery';
+
+/**
  * Internal dependencies
  */
 import {
@@ -10,6 +15,7 @@ import {
 	dispatchChangeEventFor,
 	togglePaymentMethodForCountry,
 	isBillingInformationMissing,
+	removePaymentMethodFromForm,
 } from '../upe-utils';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 
@@ -35,10 +41,41 @@ function buildForm( fields ) {
 }
 
 describe( 'Classic checkout UPE utils', () => {
+	let customerData;
+
+	beforeEach( () => {
+		customerData = Object.getOwnPropertyDescriptor(
+			window,
+			'wcpayCustomerData'
+		);
+		getUPEConfig
+			.mockReset()
+			.mockImplementation( ( key ) =>
+				key === 'paymentMethodsConfig'
+					? { card: { isReusable: true } }
+					: undefined
+			);
+	} );
+
+	afterEach( () => {
+		if ( customerData ) {
+			Object.defineProperty( window, 'wcpayCustomerData', customerData );
+		} else {
+			delete window.wcpayCustomerData;
+		}
+	} );
+
 	describe( 'isBillingInformationMissing', () => {
-		beforeAll( () => {
+		let form;
+		let addressLocale;
+
+		beforeEach( () => {
+			addressLocale = Object.getOwnPropertyDescriptor(
+				window,
+				'wc_address_i18n_params'
+			);
 			window.wc_address_i18n_params = {
-				locale: {
+				locale: JSON.stringify( {
 					US: {},
 					HK: {
 						postcode: { required: false },
@@ -47,15 +84,8 @@ describe( 'Classic checkout UPE utils', () => {
 						address_1: { required: true },
 						postcode: { required: true },
 					},
-				},
+				} ).replace( /"/g, '&quot;' ),
 			};
-		} );
-
-		beforeEach( () => {
-			const existingCheckoutForm = document.querySelector( 'form' );
-			if ( existingCheckoutForm ) {
-				existingCheckoutForm.remove();
-			}
 
 			getUPEConfig.mockImplementation( ( argument ) => {
 				if ( argument === 'enabledBillingFields' ) {
@@ -98,8 +128,22 @@ describe( 'Classic checkout UPE utils', () => {
 			} );
 		} );
 
+		afterEach( () => {
+			form?.remove();
+			form = undefined;
+			if ( addressLocale ) {
+				Object.defineProperty(
+					window,
+					'wc_address_i18n_params',
+					addressLocale
+				);
+			} else {
+				delete window.wc_address_i18n_params;
+			}
+		} );
+
 		it( 'should return false when the billing information is not missing', () => {
-			buildForm( [
+			form = buildForm( [
 				{ id: 'billing_first_name', value: 'Test' },
 				{ id: 'billing_last_name', value: 'User' },
 				{ id: 'billing_email', value: 'test@example.com' },
@@ -112,7 +156,7 @@ describe( 'Classic checkout UPE utils', () => {
 		} );
 
 		it( 'should return true when the billing information is missing', () => {
-			buildForm( [
+			form = buildForm( [
 				{ id: 'billing_first_name', value: 'Test' },
 				{ id: 'billing_last_name', value: 'User' },
 				{ id: 'billing_email', value: 'test@example.com' },
@@ -125,7 +169,7 @@ describe( 'Classic checkout UPE utils', () => {
 		} );
 
 		it( 'should use the defaults when there is no specific locale data for a country', () => {
-			buildForm( [
+			form = buildForm( [
 				{ id: 'billing_first_name', value: 'Test' },
 				{ id: 'billing_last_name', value: 'User' },
 				{ id: 'billing_email', value: 'test@example.com' },
@@ -138,7 +182,99 @@ describe( 'Classic checkout UPE utils', () => {
 		} );
 
 		it( 'should return false when the locale data for a country has no required fields', () => {
-			buildForm( [
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'HK' },
+				{ id: 'billing_address_1', value: '123 Main St' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '' },
+			] );
+			expect( isBillingInformationMissing() ).toBe( false );
+		} );
+
+		const mockFieldsBuiltFor = ( country, fieldOverrides ) => {
+			const storeFields = getUPEConfig( 'enabledBillingFields' );
+			getUPEConfig.mockImplementation( ( argument ) => {
+				if ( argument === 'enabledBillingFieldsCountry' ) {
+					return country;
+				}
+				return argument === 'enabledBillingFields'
+					? { ...storeFields, ...fieldOverrides }
+					: undefined;
+			} );
+		};
+
+		it( 'should return false when the store made an empty field optional that the locale requires', () => {
+			mockFieldsBuiltFor( 'DK', {
+				billing_address_1: { required: false },
+				billing_postcode: { required: false },
+			} );
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'DK' },
+				{ id: 'billing_address_1', value: '' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '' },
+			] );
+			expect( isBillingInformationMissing() ).toBe( false );
+		} );
+
+		it( 'should return false when an empty required field is hidden from the shopper', () => {
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'DK' },
+				{ id: 'billing_address_1', value: '' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '' },
+			] );
+			[ 'billing_address_1', 'billing_postcode' ].forEach( ( id ) => {
+				document.getElementById( id ).checkVisibility = () => false;
+			} );
+			expect( isBillingInformationMissing() ).toBe( false );
+		} );
+
+		it( 'should return true when an empty required field is visible to the shopper', () => {
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'DK' },
+				{ id: 'billing_address_1', value: '' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '12345' },
+			] );
+			document.getElementById( 'billing_address_1' ).checkVisibility =
+				() => true;
+			expect( isBillingInformationMissing() ).toBe( true );
+		} );
+
+		it( 'should return true when the shopper switches from a country where an empty field is optional to one that requires it', () => {
+			mockFieldsBuiltFor( 'HK', {
+				billing_postcode: { required: false },
+			} );
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'US' },
+				{ id: 'billing_address_1', value: '123 Main St' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '' },
+			] );
+			expect( isBillingInformationMissing() ).toBe( true );
+		} );
+
+		it( 'should return true when the store requires an empty field that the country leaves optional', () => {
+			mockFieldsBuiltFor( 'HK', {
+				billing_postcode: { required: true },
+			} );
+			form = buildForm( [
 				{ id: 'billing_first_name', value: 'Test' },
 				{ id: 'billing_last_name', value: 'User' },
 				{ id: 'billing_email', value: 'test@example.com' },
@@ -148,6 +284,39 @@ describe( 'Classic checkout UPE utils', () => {
 				{ id: 'billing_postcode', value: '' },
 			] );
 			expect( isBillingInformationMissing() ).toBe( true );
+		} );
+
+		it( 'should follow the shopper country when the config does not say which country its fields were built for', () => {
+			mockFieldsBuiltFor( undefined, {
+				billing_postcode: { required: false },
+			} );
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'US' },
+				{ id: 'billing_address_1', value: '123 Main St' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '' },
+			] );
+			expect( isBillingInformationMissing() ).toBe( true );
+		} );
+
+		it( 'should return false when the shopper switches country and the store made the empty field optional', () => {
+			mockFieldsBuiltFor( 'DK', {
+				billing_address_1: { required: false },
+				billing_postcode: { required: false },
+			} );
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'US' },
+				{ id: 'billing_address_1', value: '' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '' },
+			] );
+			expect( isBillingInformationMissing() ).toBe( false );
 		} );
 	} );
 
@@ -263,7 +432,7 @@ describe( 'Classic checkout UPE utils', () => {
 	describe( 'togglePaymentMethodForCountry', () => {
 		let container;
 
-		beforeAll( () => {
+		beforeEach( () => {
 			container = document.createElement( 'div' );
 			container.innerHTML = `
 				<select id="billing_country">
@@ -300,7 +469,7 @@ describe( 'Classic checkout UPE utils', () => {
 			document.body.appendChild( container );
 		} );
 
-		afterAll( () => {
+		afterEach( () => {
 			document.body.removeChild( container );
 			container = null;
 		} );
@@ -322,15 +491,12 @@ describe( 'Classic checkout UPE utils', () => {
 			window.wcpayCustomerData = { billing_country: 'BE' };
 		} );
 
-		afterEach( () => {
-			window.wcpayCustomerData = null;
-		} );
-
 		it( 'should show payment method if country is supported', () => {
 			const upeElement = document.querySelector(
 				'.payment_method_woocommerce_payments_card'
 			);
 			document.getElementById( 'billing_country' ).value = 'US';
+			upeElement.style.display = 'none';
 
 			togglePaymentMethodForCountry( upeElement );
 
@@ -352,7 +518,7 @@ describe( 'Classic checkout UPE utils', () => {
 			const input = document.getElementById(
 				'payment_method payment_method_woocommerce_payments_bancontact'
 			);
-			input.setAttribute( 'checked', 'checked' );
+			input.checked = true;
 
 			const upeElement = document
 				.querySelector(
@@ -370,12 +536,11 @@ describe( 'Classic checkout UPE utils', () => {
 					`input[name="payment_method"][value="woocommerce_payments"]`
 				);
 
-			jest.spyOn( cardPaymentMethod, 'click' );
-
 			togglePaymentMethodForCountry( upeElement );
 
 			expect( upeContainer.style.display ).toBe( 'none' );
-			expect( cardPaymentMethod.click ).toHaveBeenCalled();
+			expect( cardPaymentMethod ).toBeChecked();
+			expect( input ).not.toBeChecked();
 		} );
 
 		it( 'should not throw when payment method container is not in the DOM', () => {
@@ -390,101 +555,44 @@ describe( 'Classic checkout UPE utils', () => {
 	} );
 
 	describe( 'getUPESettings', () => {
+		let termsForm;
+
 		afterEach( () => {
-			const checkboxElement = document.getElementById(
-				'wc-woocommerce_payments-new-payment-method'
-			);
-			if ( checkboxElement ) {
-				checkboxElement.remove();
+			termsForm?.remove();
+			termsForm = undefined;
+		} );
+
+		it.each( [
+			[ 'never', false, false ],
+			[ 'always', true, false ],
+			[ 'always', false, true ],
+		] )(
+			'sends %s terms when save consent is %s and a subscription is present: %s',
+			( terms, savePayment, subscription ) => {
+				getUPEConfig.mockImplementation(
+					( key ) =>
+						( {
+							paymentMethodsConfig: {
+								card: { isReusable: true },
+							},
+							cartContainsSubscription: subscription,
+						} )[ key ]
+				);
+				termsForm = document.createElement( 'div' );
+				termsForm.className = 'wcpay-upe-form';
+				termsForm.dataset.paymentMethodType = 'card';
+				const checkbox = document.createElement( 'input' );
+				checkbox.type = 'checkbox';
+				checkbox.id = 'wc-woocommerce_payments-new-payment-method';
+				checkbox.checked = savePayment;
+				termsForm.appendChild( checkbox );
+				document.body.appendChild( termsForm );
+
+				expect( getUpeSettings( 'card' ).terms ).toStrictEqual( {
+					card: terms,
+				} );
 			}
-
-			delete window.wcpayCustomerData;
-		} );
-
-		it( 'should not provide terms when cart does not contain subscriptions and the saving checkbox is unchecked', () => {
-			getUPEConfig.mockImplementation( ( argument ) => {
-				if ( argument === 'paymentMethodsConfig' ) {
-					return {
-						card: {
-							label: 'Card',
-							isReusable: true,
-						},
-					};
-				}
-
-				if ( argument === 'cartContainsSubscription' ) {
-					return false;
-				}
-			} );
-
-			createCheckboxElementWhich( false );
-
-			const upeSettings = getUpeSettings();
-
-			expect( upeSettings.terms.card ).toEqual( 'never' );
-		} );
-
-		it( 'should provide terms when cart does not contain subscriptions but the saving checkbox is checked', () => {
-			const container = document.createElement( 'div' );
-			container.innerHTML = `
-				<div class="wcpay-upe-form" data-payment-method-type="card">
-					<div class="wcpay-upe-element" data-payment-method-type="card"></div>
-					<input
-						type="radio"
-						id="wc-woocommerce_payments-new-payment-method"
-						name="wc-woocommerce_payments-new-payment-method"
-						class="input-radio"
-						checked
-					>
-				</div>
-			`;
-			document.body.appendChild( container );
-
-			getUPEConfig.mockImplementation( ( argument ) => {
-				if ( argument === 'paymentMethodsConfig' ) {
-					return {
-						card: {
-							label: 'Card',
-							isReusable: true,
-						},
-					};
-				}
-
-				if ( argument === 'cartContainsSubscription' ) {
-					return false;
-				}
-			} );
-
-			createCheckboxElementWhich( true );
-
-			const upeSettings = getUpeSettings( 'card' );
-
-			expect( upeSettings.terms.card ).toEqual( 'always' );
-
-			document.body.removeChild( container );
-		} );
-
-		it( 'should provide terms when cart contains subscriptions but the saving checkbox is unchecked', () => {
-			getUPEConfig.mockImplementation( ( argument ) => {
-				if ( argument === 'paymentMethodsConfig' ) {
-					return {
-						card: {
-							label: 'Card',
-							isReusable: true,
-						},
-					};
-				}
-
-				if ( argument === 'cartContainsSubscription' ) {
-					return true;
-				}
-			} );
-
-			createCheckboxElementWhich( false );
-			const upeSettings = getUpeSettings();
-
-			expect( upeSettings.terms.card ).toEqual( 'always' );
-		} );
+		);
 
 		it( 'should define defaultValues when wcpayCustomerData is present', () => {
 			window.wcpayCustomerData = {
@@ -514,15 +622,104 @@ describe( 'Classic checkout UPE utils', () => {
 			expect( upeSettings.defaultValues ).toBeUndefined();
 		} );
 
-		function createCheckboxElementWhich( isChecked ) {
-			// Create the checkbox element
-			const checkboxElement = document.createElement( 'input' );
-			checkboxElement.type = 'checkbox';
-			checkboxElement.checked = isChecked;
-			checkboxElement.id = 'wc-woocommerce_payments-new-payment-method';
+		describe( 'Link email', () => {
+			let emailForm;
 
-			document.body.appendChild( checkboxElement );
-		}
+			const mockLinkEnabled = ( isEnabled ) => {
+				getUPEConfig.mockImplementation( ( argument ) => {
+					if ( argument === 'paymentMethodsConfig' ) {
+						return isEnabled
+							? { card: { isReusable: true }, link: {} }
+							: { card: { isReusable: true } };
+					}
+				} );
+			};
+
+			beforeEach( () => {
+				emailForm = buildForm( [
+					{ id: 'billing_email', value: 'shopper@example.com' },
+				] );
+			} );
+
+			afterEach( () => {
+				emailForm.remove();
+			} );
+
+			it( 'should use the checkout email when Link is enabled', () => {
+				mockLinkEnabled( true );
+
+				const upeSettings = getUpeSettings( 'card' );
+
+				expect( upeSettings.defaultValues ).toEqual( {
+					billingDetails: { email: 'shopper@example.com' },
+				} );
+			} );
+
+			it( 'should keep wcpayCustomerData defaults and prefer the checkout email', () => {
+				mockLinkEnabled( true );
+				window.wcpayCustomerData = {
+					name: 'Test Person',
+					email: 'old@example.com',
+					billing_country: 'US',
+				};
+
+				const upeSettings = getUpeSettings( 'card' );
+
+				expect( upeSettings.defaultValues ).toEqual( {
+					billingDetails: {
+						name: 'Test Person',
+						email: 'shopper@example.com',
+						address: { country: 'US' },
+					},
+				} );
+			} );
+
+			it( 'should not use the checkout email when Link is disabled', () => {
+				mockLinkEnabled( false );
+
+				const upeSettings = getUpeSettings( 'card' );
+
+				expect( upeSettings.defaultValues ).toBeUndefined();
+			} );
+
+			it( 'should not use the checkout email for non-card payment methods', () => {
+				mockLinkEnabled( true );
+
+				const upeSettings = getUpeSettings( 'bancontact' );
+
+				expect( upeSettings.defaultValues ).toBeUndefined();
+			} );
+
+			it( 'should not use an invalid checkout email', () => {
+				mockLinkEnabled( true );
+				document.getElementById( 'billing_email' ).value = 'shopper@';
+
+				const upeSettings = getUpeSettings( 'card' );
+
+				expect( upeSettings.defaultValues ).toBeUndefined();
+			} );
+		} );
+	} );
+
+	describe( 'removePaymentMethodFromForm', () => {
+		it( 'removes the payment method and its error data, and keeps the other fields', () => {
+			const checkoutForm = document.createElement( 'form' );
+			checkoutForm.innerHTML = `
+				<input type="hidden" name="wcpay-payment-method" value="pm_first" />
+				<input type="hidden" name="wcpay-payment-method" value="pm_second" />
+				<input type="hidden" name="wcpay-payment-method-error-code" value="card_declined" />
+				<input type="hidden" name="wcpay-payment-method-error-decline-code" value="generic_decline" />
+				<input type="hidden" name="wcpay-payment-method-error-message" value="Declined" />
+				<input type="hidden" name="wcpay-payment-method-error-type" value="card_error" />
+				<input type="hidden" name="wcpay-fraud-prevention-token" value="token" />
+				<input type="text" name="billing_postcode" value="8000" />`;
+
+			removePaymentMethodFromForm( $( checkoutForm ) );
+
+			expect(
+				[ ...checkoutForm.elements ].map( ( input ) => input.name )
+			).toEqual( [ 'wcpay-fraud-prevention-token', 'billing_postcode' ] );
+		} );
 	} );
 
 	describe( 'generateCheckoutEventNames', () => {

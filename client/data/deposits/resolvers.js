@@ -11,7 +11,9 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { NAMESPACE, STORE_NAME } from '../constants';
+import { NAMESPACE } from '../constants';
+import { encodePathSegment } from 'utils/path-segment';
+import { DEPOSITS_STORE_NAME as STORE_NAME } from '../store-names';
 import {
 	updateDeposit,
 	updateDeposits,
@@ -30,16 +32,10 @@ import { formatDateValue } from 'utils';
  * @param {string} id Identifier for specified deposit to retrieve.
  */
 export function* getDeposit( id ) {
-	// Validate input to avoid path traversal request.
-	// Avoid lookup if the id contains any unexpected characters.
-	if ( /\W/.test( id ) ) {
-		return;
-	}
-
-	const path = addQueryArgs( `${ NAMESPACE }/deposits/${ id }` );
-
 	try {
-		const result = yield apiFetch( { path } );
+		const result = yield apiFetch( {
+			path: `${ NAMESPACE }/deposits/${ encodePathSegment( id ) }`,
+		} );
 		yield updateDeposit( result );
 	} catch ( e ) {
 		yield controls.dispatch(

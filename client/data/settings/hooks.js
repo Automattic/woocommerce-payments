@@ -9,7 +9,7 @@ import { useSelect, useDispatch } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import { STORE_NAME } from '../constants';
+import { STORE_NAME } from './store';
 
 /**
  * @return {import('wcpay/types/wcpay-data-settings-hooks').GenericSettingsHook<boolean>}
@@ -430,7 +430,7 @@ const makeExpressCheckoutLocationHook = ( methodId ) => () => {
 				? [ ...methodsListMap[ location ], methodId ]
 				: methodsListMap[ location ].filter(
 						( method ) => method !== methodId
-				  )
+					)
 		);
 	};
 
@@ -627,6 +627,19 @@ export const useAdvancedFraudProtectionSettings = () => {
 		advancedFraudProtectionSettings,
 		updateAdvancedFraudProtectionSettings,
 	];
+};
+
+/**
+ * @return {import('wcpay/types/wcpay-data-settings-hooks').GenericSettingsHook<boolean>}
+ */
+export const useFraudPreventionProxySupport = () => {
+	const { updateFraudPreventionProxySupport } = useDispatch( STORE_NAME );
+
+	const fraudPreventionProxySupport = useSelect( ( select ) =>
+		select( STORE_NAME ).getFraudPreventionProxySupport()
+	);
+
+	return [ fraudPreventionProxySupport, updateFraudPreventionProxySupport ];
 };
 
 /**

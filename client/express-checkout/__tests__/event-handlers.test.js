@@ -1,37 +1,56 @@
 /**
  * Internal dependencies
  */
-import {
-	shippingAddressChangeHandler,
-	onConfirmHandler,
-	setCartApiHandler,
-} from '../event-handlers';
+import WCPayAPI from '../../checkout/api';
+import { replaceProperties } from '../__fixtures__/properties';
 
 describe( 'Express checkout event handlers', () => {
+	let shippingAddressChangeHandler;
+	let shippingRateChangeHandler;
+	let onConfirmHandler;
+	let getCartApiHandler;
+	let rememberElementCurrency;
 	let cartApiUpdateCustomerMock;
 	let cartApiPlaceOrderMock;
 	let cartApiSelectShippingRateMock;
+	let restoreGlobals;
+
 	beforeEach( () => {
 		cartApiUpdateCustomerMock = jest.fn();
 		cartApiPlaceOrderMock = jest.fn();
 		cartApiSelectShippingRateMock = jest.fn();
-		global.window.wcpayFraudPreventionToken = 'token123';
-		global.wcpayExpressCheckoutParams = {};
-		global.wcpayExpressCheckoutParams.checkout = {
-			display_prices_with_tax: false,
-		};
-		global.wcpayExpressCheckoutParams.flags = {
-			isEceUsingConfirmationTokens: true,
-		};
-		global.wcpayExpressCheckoutParams.enabled_methods = [
-			'payment_request',
-		];
-
-		setCartApiHandler( {
-			updateCustomer: cartApiUpdateCustomerMock,
-			selectShippingRate: cartApiSelectShippingRateMock,
-			placeOrder: cartApiPlaceOrderMock,
+		restoreGlobals = replaceProperties( window, {
+			wcpayFraudPreventionToken: 'token123',
+			wcpayExpressCheckoutParams: {
+				checkout: { display_prices_with_tax: false },
+				flags: { isEceUsingConfirmationTokens: true },
+				enabled_methods: [ 'payment_request' ],
+				has_subscription: false,
+			},
 		} );
+
+		// The production module remembers the last quoted cart and address.
+		jest.isolateModules( () => {
+			const handlers = require( '../event-handlers' );
+			( {
+				shippingAddressChangeHandler,
+				shippingRateChangeHandler,
+				onConfirmHandler,
+				getCartApiHandler,
+			} = handlers );
+			( {
+				rememberElementCurrency,
+			} = require( '../utils/element-currency-cache' ) );
+			handlers.setCartApiHandler( {
+				updateCustomer: cartApiUpdateCustomerMock,
+				selectShippingRate: cartApiSelectShippingRateMock,
+				placeOrder: cartApiPlaceOrderMock,
+			} );
+		} );
+	} );
+
+	afterEach( () => {
+		restoreGlobals();
 	} );
 
 	describe( 'shippingAddressChangeHandler', () => {
@@ -54,10 +73,6 @@ describe( 'Express checkout event handlers', () => {
 			elements = {
 				update: jest.fn( () => Promise.resolve() ),
 			};
-		} );
-
-		afterEach( () => {
-			jest.clearAllMocks();
 		} );
 
 		it( 'should handle successful response', async () => {
@@ -131,7 +146,10 @@ describe( 'Express checkout event handlers', () => {
 				} ),
 			} );
 
-			expect( elements.update ).toHaveBeenCalledWith( { amount: 1000 } );
+			expect( elements.update ).toHaveBeenCalledWith( {
+				amount: 1000,
+				setupFutureUsage: null,
+			} );
 			expect( event.resolve ).toHaveBeenCalledWith( {
 				shippingRates: [
 					expect.objectContaining( {
@@ -144,6 +162,47 @@ describe( 'Express checkout event handlers', () => {
 				lineItems: [],
 			} );
 			expect( event.reject ).not.toHaveBeenCalled();
+		} );
+
+		it( 'should update setupFutureUsage when the server declared it on the cart', async () => {
+			cartApiUpdateCustomerMock.mockResolvedValue( {
+				items: [],
+				extensions: {
+					wcpay: { setup_future_usage: 'off_session' },
+				},
+				shipping_rates: [
+					{
+						package_id: 0,
+						name: 'Shipment 1',
+						destination: {},
+						items: [],
+						shipping_rates: [
+							{
+								rate_id: 'flat_rate:14',
+								name: 'Standard Shipping',
+								description: '',
+								delivery_time: '',
+								price: '1000',
+								taxes: '0',
+								meta_data: [],
+								selected: true,
+								currency_minor_unit: 2,
+							},
+						],
+					},
+				],
+				totals: {
+					total_price: 1000,
+					currency_minor_unit: 2,
+				},
+			} );
+
+			await shippingAddressChangeHandler( event, elements );
+
+			expect( elements.update ).toHaveBeenCalledWith( {
+				amount: 1000,
+				setupFutureUsage: 'off_session',
+			} );
 		} );
 
 		it( 'should handle displaying prices inclusive of tax', async () => {
@@ -219,7 +278,10 @@ describe( 'Express checkout event handlers', () => {
 				} ),
 			} );
 
-			expect( elements.update ).toHaveBeenCalledWith( { amount: 1000 } );
+			expect( elements.update ).toHaveBeenCalledWith( {
+				amount: 1000,
+				setupFutureUsage: null,
+			} );
 			expect( event.resolve ).toHaveBeenCalledWith( {
 				shippingRates: [
 					expect.objectContaining( {
@@ -284,6 +346,115 @@ describe( 'Express checkout event handlers', () => {
 			expect( event.resolve ).not.toHaveBeenCalled();
 			expect( event.reject ).toHaveBeenCalled();
 		} );
+
+		it( 'rejects the address and surfaces a message when the cart currency drifts from the element currency', async () => {
+			rememberElementCurrency( 'usd' );
+			const showError = jest.fn();
+
+			// A country-based multi-currency plugin flipped the cart to EUR
+			// after the wallet sheet opened in USD.
+			cartApiUpdateCustomerMock.mockResolvedValue( {
+				items: [],
+				shipping_rates: [],
+				totals: {
+					total_price: 1000,
+					currency_minor_unit: 2,
+					currency_code: 'EUR',
+				},
+			} );
+
+			await shippingAddressChangeHandler( event, elements, showError );
+
+			expect( event.reject ).toHaveBeenCalled();
+			expect( event.resolve ).not.toHaveBeenCalled();
+			expect( elements.update ).not.toHaveBeenCalled();
+			expect( showError ).toHaveBeenCalledWith(
+				expect.stringContaining( 'USD' )
+			);
+			expect( showError ).toHaveBeenCalledWith(
+				expect.stringContaining( 'EUR' )
+			);
+		} );
+
+		it( 'proceeds normally when the element currency matches the cart currency', async () => {
+			rememberElementCurrency( 'usd' );
+
+			cartApiUpdateCustomerMock.mockResolvedValue( {
+				items: [],
+				shipping_rates: [
+					{
+						package_id: 0,
+						name: 'Shipment 1',
+						destination: {},
+						items: [],
+						shipping_rates: [
+							{
+								rate_id: 'flat_rate:14',
+								name: 'Standard Shipping',
+								description: '',
+								delivery_time: '',
+								price: '1000',
+								taxes: '0',
+								meta_data: [],
+								selected: true,
+								currency_minor_unit: 2,
+								currency_code: 'USD',
+							},
+						],
+					},
+				],
+				totals: {
+					total_price: 1000,
+					currency_minor_unit: 2,
+					currency_code: 'USD',
+				},
+			} );
+
+			await shippingAddressChangeHandler( event, elements );
+
+			expect( event.reject ).not.toHaveBeenCalled();
+			expect( event.resolve ).toHaveBeenCalled();
+		} );
+	} );
+
+	describe( 'shippingRateChangeHandler', () => {
+		let event;
+		let elements;
+
+		beforeEach( () => {
+			event = {
+				shippingRate: { id: 'flat_rate:14' },
+				resolve: jest.fn(),
+				reject: jest.fn(),
+			};
+			elements = {
+				update: jest.fn( () => Promise.resolve() ),
+			};
+		} );
+
+		it( 'rejects the rate change and surfaces a message when the cart currency drifts from the element currency', async () => {
+			rememberElementCurrency( 'usd' );
+			const showError = jest.fn();
+
+			cartApiSelectShippingRateMock.mockResolvedValue( {
+				items: [],
+				totals: {
+					total_price: 1000,
+					currency_minor_unit: 2,
+					currency_code: 'EUR',
+				},
+			} );
+
+			await shippingRateChangeHandler( event, elements, null, showError );
+
+			expect( event.reject ).toHaveBeenCalledTimes( 1 );
+			expect( event.resolve ).not.toHaveBeenCalled();
+			expect( elements.update ).not.toHaveBeenCalled();
+			expect( showError ).toHaveBeenCalledWith(
+				'This express payment started in USD and cannot switch to EUR for the address you selected. ' +
+					'Choose a different shipping address, or use the regular checkout to pay in EUR.'
+			);
+		} );
 	} );
 
 	describe( 'onConfirmHandler', () => {
@@ -346,6 +517,7 @@ describe( 'Express checkout event handlers', () => {
 		} );
 
 		it( 'should abort payment if elements.submit fails', async () => {
+			event.paymentFailed = jest.fn();
 			elements.submit.mockResolvedValue( {
 				error: { message: 'Submit error' },
 			} );
@@ -362,6 +534,8 @@ describe( 'Express checkout event handlers', () => {
 			expect( completePayment ).not.toHaveBeenCalled();
 			expect( stripe.createConfirmationToken ).not.toHaveBeenCalled();
 			expect( stripe.createPaymentMethod ).not.toHaveBeenCalled();
+			expect( cartApiPlaceOrderMock ).not.toHaveBeenCalled();
+			expect( event.paymentFailed ).not.toHaveBeenCalled();
 			expect( abortPayment ).toHaveBeenCalledWith( 'Submit error' );
 		} );
 
@@ -402,6 +576,10 @@ describe( 'Express checkout event handlers', () => {
 						] ),
 					} )
 				);
+				expect( completePayment ).toHaveBeenCalledWith(
+					'https://example.com/success'
+				);
+				expect( abortPayment ).not.toHaveBeenCalled();
 			} );
 
 			it( 'should abort payment if stripe.createPaymentMethod fails', async () => {
@@ -423,6 +601,7 @@ describe( 'Express checkout event handlers', () => {
 					elements,
 				} );
 				expect( stripe.createConfirmationToken ).not.toHaveBeenCalled();
+				expect( cartApiPlaceOrderMock ).not.toHaveBeenCalled();
 				expect( abortPayment ).toHaveBeenCalledWith(
 					'Payment method error'
 				);
@@ -466,6 +645,10 @@ describe( 'Express checkout event handlers', () => {
 						] ),
 					} )
 				);
+				expect( completePayment ).toHaveBeenCalledWith(
+					'https://example.com/success'
+				);
+				expect( abortPayment ).not.toHaveBeenCalled();
 			} );
 
 			it( 'should abort payment if stripe.createConfirmationToken fails', async () => {
@@ -487,6 +670,7 @@ describe( 'Express checkout event handlers', () => {
 					elements,
 				} );
 				expect( stripe.createPaymentMethod ).not.toHaveBeenCalled();
+				expect( cartApiPlaceOrderMock ).not.toHaveBeenCalled();
 				expect( abortPayment ).toHaveBeenCalledWith(
 					'Confirmation token error'
 				);
@@ -654,7 +838,7 @@ describe( 'Express checkout event handlers', () => {
 					Promise.resolve( {
 						order_id: 1111111,
 						status: 'failed',
-						order_key: 'wc_order_f41lur3',
+						order_key: 'wc_order_f41lur3', // gitleaks:allow
 						order_number: '1111111',
 						customer_note: '',
 						customer_id: 1,
@@ -782,7 +966,19 @@ describe( 'Express checkout event handlers', () => {
 				extensions: {},
 			} );
 
-			api.confirmIntent.mockResolvedValue( true );
+			global.wcpayExpressCheckoutParams.ajax_url = '/ajax';
+			getCartApiHandler().cartRequestHeaders = {
+				'X-WooPayments-Tokenized-Cart-Session': 'product-cart-token',
+			};
+			const request = jest
+				.fn()
+				.mockResolvedValue( { return_url: '/received' } );
+			api = new WCPayAPI( {}, request );
+			api.getStripe = async () => ( {
+				handleNextAction: async () => ( {
+					paymentIntent: { id: 'pi_test' },
+				} ),
+			} );
 
 			await onConfirmHandler(
 				api,
@@ -794,10 +990,47 @@ describe( 'Express checkout event handlers', () => {
 			);
 
 			expect( cartApiPlaceOrderMock ).toHaveBeenCalled();
-			expect( api.confirmIntent ).toHaveBeenCalledWith(
-				threeDSRedirectUrl
+			expect( request ).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining( {
+					_ajax_nonce: 'fake_nonce',
+					wcpay_isolated_cart: '1',
+				} )
 			);
-			expect( completePayment ).toHaveBeenCalled();
+			expect( completePayment ).toHaveBeenCalledWith( '/received' );
+			expect( abortPayment ).not.toHaveBeenCalled();
+		} );
+
+		it( 'should confirm without the isolated cart flag when the order used the regular cart', async () => {
+			const threeDSRedirectUrl =
+				'#wcpay-confirm-pi:123:pi_1234567890abcdef_secret_test1234567890abcdef:fake_nonce';
+			const receivedUrl = '/received';
+			cartApiPlaceOrderMock.mockResolvedValue( {
+				payment_result: {
+					payment_status: 'success',
+					payment_details: [
+						{ key: 'redirect', value: threeDSRedirectUrl },
+					],
+					redirect_url: '',
+				},
+			} );
+			api.confirmIntent.mockResolvedValue( receivedUrl );
+
+			await onConfirmHandler(
+				api,
+				stripe,
+				elements,
+				completePayment,
+				abortPayment,
+				event
+			);
+
+			expect( api.confirmIntent ).toHaveBeenCalledWith(
+				'#wcpay-confirm-pi:123:pi_1234567890abcdef_secret_test1234567890abcdef:fake_nonce',
+				false,
+				false
+			);
+			expect( completePayment ).toHaveBeenCalledWith( '/received' );
 			expect( abortPayment ).not.toHaveBeenCalled();
 		} );
 	} );

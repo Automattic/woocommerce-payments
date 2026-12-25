@@ -1,5 +1,7 @@
 /* global jQuery */
 
+import DOMPurify from 'dompurify';
+
 // Show error notice at top of checkout form.
 const showErrorCheckout = (
 	errorMessage,
@@ -18,7 +20,18 @@ const showErrorCheckout = (
 			errorMessage +
 			'</ul>';
 	}
-	let $container = jQuery( '.woocommerce-notices-wrapper, form.checkout' );
+	// Adapted from WooCommerce core @ ea9aa8c, assets/js/frontend/checkout.js#L514-L529
+	jQuery(
+		'.woocommerce-NoticeGroup-checkout, .woocommerce-error, .woocommerce-message'
+	).remove();
+
+	// WooCommerce removes this group on the next order review refresh.
+	let $container = jQuery(
+		'.woocommerce-notices-wrapper, form.checkout'
+	).filter(
+		( index, element ) =>
+			! element.closest( '.woocommerce-NoticeGroup-updateOrderReview' )
+	);
 
 	if ( isFirst ) {
 		$container = $container.first();
@@ -30,13 +43,9 @@ const showErrorCheckout = (
 		return;
 	}
 
-	// Adapted from WooCommerce core @ ea9aa8c, assets/js/frontend/checkout.js#L514-L529
-	jQuery(
-		'.woocommerce-NoticeGroup-checkout, .woocommerce-error, .woocommerce-message'
-	).remove();
 	$container.prepend(
 		'<div class="woocommerce-NoticeGroup woocommerce-NoticeGroup-checkout">' +
-			messageWrapper +
+			DOMPurify.sanitize( messageWrapper ) +
 			'</div>'
 	);
 	if ( validateFields ) {

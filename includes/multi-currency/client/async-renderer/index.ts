@@ -4,6 +4,7 @@
  * External dependencies
  */
 import Decimal from 'decimal.js-light';
+import { __, sprintf } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
@@ -14,6 +15,15 @@ const TIMEOUT_MS = 10000;
 const MAX_CACHE_SIZE = 500;
 const SESSION_CACHE_KEY = 'wcpay_mc_async_config';
 const SESSION_CACHE_TTL_MS = 300000; // 5 minutes, matches Cache-Control max-age.
+
+// Markup that still needs a conversion pass when it shows up in the DOM. Block
+// prices carry no "converted" marker because blocks re-render them, so they are
+// matched unconditionally and reconverted idempotently.
+const PENDING_PRICE_SELECTORS = [
+	'[data-wcpay-price]:not(.wcpay-price-converted)',
+	'[data-wcpay-sr-type]:not(.wcpay-sr-converted)',
+	'.wc-block-components-product-price',
+];
 
 type SymbolPosition = 'left' | 'left_space' | 'right' | 'right_space';
 
@@ -29,11 +39,32 @@ interface CurrencyConfig {
 	charm: number;
 }
 
+/**
+ * The fields needed to display an amount in a currency. This is the shape of
+ * the localized store currency and of `wcpayAsyncCurrency.getCurrency()`.
+ */
+type DisplayCurrency = Pick<
+	CurrencyConfig,
+	| 'code'
+	| 'symbol'
+	| 'decimals'
+	| 'decimal_sep'
+	| 'thousand_sep'
+	| 'symbol_pos'
+>;
+
+interface GeolocationNotice {
+	country_name: string;
+	currency_name: string;
+	id: string;
+}
+
 interface PublicConfig {
 	default_currency: string;
 	selected_currency: string;
 	charm_only_products: boolean;
 	currencies: Record< string, CurrencyConfig >;
+	geolocation_notice?: GeolocationNotice | null;
 }
 
 interface SessionCacheEntry {
@@ -41,7 +72,15 @@ interface SessionCacheEntry {
 	timestamp: number;
 }
 
-type PriceType = 'product' | 'shipping' | 'tax' | 'coupon' | 'exchange_rate';
+const PRICE_TYPES = [
+	'product',
+	'shipping',
+	'tax',
+	'coupon',
+	'exchange_rate',
+] as const;
+
+type PriceType = ( typeof PRICE_TYPES )[ number ];
 
 interface SrTextConfig {
 	sale_original: string;
@@ -52,7 +91,7 @@ interface SrTextConfig {
 
 declare const wcpayAsyncPriceConfig: {
 	apiUrl: string;
-	defaultCurrency?: CurrencyConfig;
+	defaultCurrency?: DisplayCurrency;
 	srText?: SrTextConfig;
 };
 
@@ -66,6 +105,64 @@ interface JQueryObject {
 	on( events: string, handler: () => void ): JQueryObject;
 	off( events: string, handler: () => void ): JQueryObject;
 }
+
+/**
+ * Public API for scripts that calculate prices in the browser, such as
+ * product configurators that total their options with JavaScript. Those
+ * totals are built from store-currency amounts that the server never wraps
+ * in a skeleton, so they need to be converted the same way.
+ *
+ * The object only exists in cache-optimized mode, and the script loads in the
+ * footer, so check for it once the DOM is ready. Wait for `ready` before
+ * calling the other methods. If the currency config failed to load, amounts
+ * stay in the store currency, matching the fallback used for skeleton prices.
+ *
+ * See docs/multi-currency-async-currency-api.md.
+ */
+export interface AsyncCurrencyApi {
+	/** API version. Increases when the API changes. */
+	version: number;
+	/** Resolves to the selected currency code, lowercased. */
+	ready: Promise< string >;
+	/**
+	 * Convert one store-currency price to the selected currency, applying the
+	 * same rate, rounding and charm pricing as the server.
+	 *
+	 * Rounding and charm pricing are applied on every call, so convert each
+	 * unit price and then multiply and add, as the cart does. Converting a
+	 * total gives a different amount from the one the cart charges.
+	 *
+	 * Throws a TypeError if the amount is not a finite number or a plain
+	 * numeric string such as '1.50', or if the type is not supported.
+	 */
+	convert( amount: number | string, type?: PriceType ): number;
+	/**
+	 * Format an already-converted amount as plain text with its currency
+	 * symbol, e.g. '$30.80'. Insert it with textContent, not innerHTML.
+	 *
+	 * Throws a TypeError if the amount is not a finite number or a plain
+	 * numeric string.
+	 */
+	format( amount: number | string ): string;
+	/**
+	 * The currency prices are displayed in, with its code in uppercase, or
+	 * null if no currency data is available.
+	 */
+	getCurrency(): DisplayCurrency | null;
+}
+
+declare global {
+	interface Window {
+		wcpayAsyncCurrency?: AsyncCurrencyApi;
+	}
+}
+
+const whenDomReady = (): Promise< void > =>
+	document.readyState === 'loading'
+		? new Promise( ( resolve ) =>
+				document.addEventListener( 'DOMContentLoaded', () => resolve() )
+			)
+		: Promise.resolve();
 
 /**
  * Async price renderer for cache-optimized multi-currency mode.
@@ -115,6 +212,8 @@ class WCPayAsyncPriceRenderer {
 			clearTimeout( timeoutId! );
 
 			this.convertAllPrices();
+			this.syncCurrencySwitchers();
+			this.showGeolocationNotice();
 			this.observeDynamicContent();
 			this.listenToWooCommerceEvents();
 		} catch ( error ) {
@@ -211,28 +310,31 @@ class WCPayAsyncPriceRenderer {
 	}
 
 	/**
-	 * Convert a price value based on currency settings.
+	 * Get the currency prices are displayed in: the selected currency, or the
+	 * store's default currency when the selected one isn't available.
+	 */
+	getEffectiveCurrency(): CurrencyConfig {
+		const selectedCode = this.config!.selected_currency;
+		const selectedCurrency = this.config!.currencies[ selectedCode ];
+
+		return ! selectedCurrency ||
+			selectedCode === this.config!.default_currency
+			? this.config!.currencies[ this.config!.default_currency ]
+			: selectedCurrency;
+	}
+
+	/**
+	 * Convert an amount to the selected currency, without formatting it.
 	 *
 	 * This mirrors the PHP conversion in MultiCurrency::get_price() and
 	 * MultiCurrency::get_adjusted_price(). Changes here must be kept in sync.
 	 */
-	convertPrice( price: number | string, type: PriceType | string ): string {
-		const cacheKey = `${ price }_${ type }`;
-		if ( this.cache.has( cacheKey ) ) {
-			return this.cache.get( cacheKey )!;
-		}
-
+	convertAmount( price: number | string, type: PriceType | string ): Decimal {
 		const selectedCode = this.config!.selected_currency;
 		const currency = this.config!.currencies[ selectedCode ];
 
 		if ( ! currency || selectedCode === this.config!.default_currency ) {
-			const formatted = this.formatPrice(
-				new Decimal( price ),
-				currency ||
-					this.config!.currencies[ this.config!.default_currency ]
-			);
-			this.setCacheEntry( cacheKey, formatted );
-			return formatted;
+			return new Decimal( price );
 		}
 
 		let converted = new Decimal( price ).times(
@@ -281,7 +383,22 @@ class WCPayAsyncPriceRenderer {
 			converted = new Decimal( 0 );
 		}
 
-		const formatted = this.formatPrice( converted, currency );
+		return converted;
+	}
+
+	/**
+	 * Convert a price value to the selected currency and format the number.
+	 */
+	convertPrice( price: number | string, type: PriceType | string ): string {
+		const cacheKey = `${ price }_${ type }`;
+		if ( this.cache.has( cacheKey ) ) {
+			return this.cache.get( cacheKey )!;
+		}
+
+		const formatted = this.formatPrice(
+			this.convertAmount( price, type ),
+			this.getEffectiveCurrency()
+		);
 		this.setCacheEntry( cacheKey, formatted );
 		return formatted;
 	}
@@ -309,7 +426,7 @@ class WCPayAsyncPriceRenderer {
 	 * lodash). Both are unavailable on the storefront. The formatting logic here
 	 * should produce equivalent output to `@woocommerce/currency`'s Currency class.
 	 */
-	formatPrice( price: Decimal, currency: CurrencyConfig ): string {
+	formatPrice( price: Decimal, currency: DisplayCurrency ): string {
 		const fixed = price.toFixed( currency.decimals );
 		const parts = fixed.split( '.' );
 		const integerPart = parts[ 0 ];
@@ -345,7 +462,7 @@ class WCPayAsyncPriceRenderer {
 	 */
 	buildPriceBdi(
 		formattedNumber: string,
-		currency: CurrencyConfig
+		currency: DisplayCurrency
 	): HTMLElement {
 		const bdi = document.createElement( 'bdi' );
 		const symbolSpan = document.createElement( 'span' );
@@ -387,7 +504,7 @@ class WCPayAsyncPriceRenderer {
 	 */
 	buildPriceText(
 		formattedNumber: string,
-		currency: CurrencyConfig
+		currency: DisplayCurrency
 	): string {
 		switch ( currency.symbol_pos ) {
 			case 'right':
@@ -410,13 +527,7 @@ class WCPayAsyncPriceRenderer {
 			'[data-wcpay-price]:not(.wcpay-price-converted)'
 		);
 
-		// Determine the effective display currency (mirrors convertPrice() logic).
-		const selectedCode = this.config!.selected_currency;
-		const selectedCurrency = this.config!.currencies[ selectedCode ];
-		const effectiveCurrency =
-			! selectedCurrency || selectedCode === this.config!.default_currency
-				? this.config!.currencies[ this.config!.default_currency ]
-				: selectedCurrency;
+		const effectiveCurrency = this.getEffectiveCurrency();
 
 		elements.forEach( ( el ) => {
 			const price = el.getAttribute( 'data-wcpay-price' );
@@ -436,6 +547,7 @@ class WCPayAsyncPriceRenderer {
 		} );
 
 		this.convertScreenReaderText();
+		this.convertBlockScreenReaderText();
 	}
 
 	/**
@@ -455,12 +567,7 @@ class WCPayAsyncPriceRenderer {
 			return;
 		}
 
-		const selectedCode = this.config!.selected_currency;
-		const selectedCurrency = this.config!.currencies[ selectedCode ];
-		const effectiveCurrency =
-			! selectedCurrency || selectedCode === this.config!.default_currency
-				? this.config!.currencies[ this.config!.default_currency ]
-				: selectedCurrency;
+		const effectiveCurrency = this.getEffectiveCurrency();
 
 		const elements = document.querySelectorAll(
 			'[data-wcpay-sr-type]:not(.wcpay-sr-converted)'
@@ -515,6 +622,158 @@ class WCPayAsyncPriceRenderer {
 	}
 
 	/**
+	 * Rewrite WooCommerce Blocks price-range screen-reader labels in the selected currency.
+	 *
+	 * Blocks build the "Price between X and Y" label with the global
+	 * `wcSettings.currency` rather than the per-product Store API currency (see
+	 * WooCommerce's `product-price` base component). Cache-optimized mode
+	 * deliberately leaves that global as the store currency so the served HTML
+	 * stays identical for every visitor, which leaves the label — and only the
+	 * label — in the store currency.
+	 *
+	 * The visible prices next to it already come from the per-product Store API
+	 * currency and are correct, so the label is rebuilt from those rendered
+	 * values instead of re-converting the raw amounts, which the block markup
+	 * does not expose.
+	 */
+	convertBlockScreenReaderText(): void {
+		if (
+			! this.config ||
+			this.config.selected_currency === this.config.default_currency
+		) {
+			return;
+		}
+
+		const priceElements = document.querySelectorAll(
+			'.wc-block-components-product-price'
+		);
+
+		priceElements.forEach( ( priceEl ) => {
+			// Blocks render the range label as a direct child; SSR prices
+			// annotated by AsyncPriceRenderer are handled elsewhere.
+			const srEl = priceEl.querySelector(
+				':scope > .screen-reader-text:not([data-wcpay-sr-type])'
+			);
+
+			// Only the range variant wraps its prices in an aria-hidden span
+			// with both ends of the range; sale prices render a single value.
+			const values = priceEl.querySelectorAll(
+				'[aria-hidden="true"] .wc-block-components-product-price__value'
+			);
+
+			if ( ! srEl || values.length < 2 ) {
+				return;
+			}
+
+			const from = values[ 0 ].textContent?.trim();
+			const to = values[ values.length - 1 ].textContent?.trim();
+
+			if ( ! from || ! to ) {
+				return;
+			}
+
+			const label = sprintf(
+				// Uses WC's text domain so the label matches the block's own
+				// translation in every locale.
+				// eslint-disable-next-line @wordpress/i18n-text-domain
+				__( 'Price between %1$s and %2$s', 'woocommerce' ),
+				from,
+				to
+			);
+
+			// Assigning only on change keeps this idempotent, so repeated
+			// passes (MutationObserver, WC AJAX events) are free and a block
+			// re-render is picked up again.
+			if ( srEl.textContent !== label ) {
+				srEl.textContent = label;
+			}
+		} );
+	}
+
+	/**
+	 * Sync every currency switcher to the selected (localized) currency.
+	 *
+	 * In cache-optimized mode the switcher's selected <option> is baked into the
+	 * cached HTML as the store default (no server-side session), so realign it
+	 * client-side to match the converted prices. Assigning select.value does not
+	 * fire a change event, so onchange="this.form.submit()" never runs: no
+	 * session is created and caching is preserved.
+	 */
+	syncCurrencySwitchers(): void {
+		const selectedCode = this.config?.selected_currency;
+		if ( ! selectedCode ) {
+			return;
+		}
+
+		const selects = document.querySelectorAll< HTMLSelectElement >(
+			'select.js-woopayments-currency-switcher'
+		);
+
+		selects.forEach( ( select ) => {
+			const hasOption = Array.from( select.options ).some(
+				( option ) => option.value === selectedCode
+			);
+			if ( hasOption && select.value !== selectedCode ) {
+				select.value = selectedCode;
+			}
+		} );
+	}
+
+	/**
+	 * Show the "We noticed you're visiting from…" notice.
+	 *
+	 * The cached page only carries a <template> with empty slots for the
+	 * country and currency names. WooCommerce's store notice script binds on
+	 * DOM ready, usually before the config arrives, so this handles show and
+	 * dismiss itself. It reuses WooCommerce's cookie, so a dismissal here also
+	 * hides the notice the server prints once the visitor has a session.
+	 */
+	showGeolocationNotice(): void {
+		const notice = this.config?.geolocation_notice;
+		const template = document.getElementById( 'wcpay-geolocation-notice' );
+		if ( ! notice || ! ( template instanceof HTMLTemplateElement ) ) {
+			return;
+		}
+
+		const cookieName = `store_notice${ notice.id }`;
+		const isDismissed = document.cookie
+			.split( ';' )
+			.some( ( cookie ) => cookie.trim() === `${ cookieName }=hidden` );
+		const element = template.content.firstElementChild?.cloneNode( true );
+		if ( isDismissed || ! ( element instanceof HTMLElement ) ) {
+			return;
+		}
+
+		element.dataset.noticeId = notice.id;
+		element
+			.querySelectorAll( '[data-wcpay-notice-country]' )
+			.forEach( ( slot ) => ( slot.textContent = notice.country_name ) );
+		element
+			.querySelectorAll( '[data-wcpay-notice-currency]' )
+			.forEach( ( slot ) => ( slot.textContent = notice.currency_name ) );
+
+		const dismiss = ( event: Event ) => {
+			event.preventDefault();
+			document.cookie = `${ cookieName }=hidden; path=/`;
+			element.style.display = 'none';
+		};
+		const dismissLink = element.querySelector(
+			'.woocommerce-store-notice__dismiss-link'
+		);
+		dismissLink?.addEventListener( 'click', dismiss );
+		dismissLink?.addEventListener( 'keydown', ( event ) => {
+			if ( [ 'Enter', ' ' ].includes( ( event as KeyboardEvent ).key ) ) {
+				dismiss( event );
+			}
+		} );
+
+		document.body.appendChild( element );
+		// WooCommerce's stylesheet hides the notice by default, so clearing
+		// the inline style isn't enough.
+		element.style.display = 'block';
+	}
+
+	/**
 	 * Set up a MutationObserver to convert prices in dynamically added content.
 	 */
 	observeDynamicContent(): void {
@@ -528,20 +787,13 @@ class WCPayAsyncPriceRenderer {
 					}
 
 					const el = node as Element;
-					if (
-						el.matches?.(
-							'[data-wcpay-price]:not(.wcpay-price-converted)'
-						) ||
-						el.querySelector?.(
-							'[data-wcpay-price]:not(.wcpay-price-converted)'
-						) ||
-						el.matches?.(
-							'[data-wcpay-sr-type]:not(.wcpay-sr-converted)'
-						) ||
-						el.querySelector?.(
-							'[data-wcpay-sr-type]:not(.wcpay-sr-converted)'
-						)
-					) {
+					const matchesAny = PENDING_PRICE_SELECTORS.some(
+						( selector ) =>
+							el.matches?.( selector ) ||
+							el.querySelector?.( selector )
+					);
+
+					if ( matchesAny ) {
 						hasNewPrices = true;
 						break;
 					}
@@ -665,16 +917,151 @@ class WCPayAsyncPriceRenderer {
 	}
 }
 
+/**
+ * Plain decimal strings accepted by the public API, e.g. '10', '-1.5', '.50'.
+ */
+const NUMERIC_STRING = /^-?(\d+(\.\d*)?|\.\d+)$/;
+
+/**
+ * Validate an amount passed to the public API.
+ *
+ * Empty and locale-formatted strings, such as '' or '1,50', are rejected in
+ * every state, so a script gets the same error before and after the config
+ * loads.
+ *
+ * @param {unknown} amount The amount to check.
+ * @param {string}  method The API method, for the error message.
+ * @return {number|string} The amount, unchanged.
+ */
+const validateAmount = ( amount: unknown, method: string ): number | string => {
+	if ( typeof amount === 'number' && Number.isFinite( amount ) ) {
+		return amount;
+	}
+
+	if ( typeof amount === 'string' && NUMERIC_STRING.test( amount.trim() ) ) {
+		return amount.trim();
+	}
+
+	throw new TypeError(
+		`wcpayAsyncCurrency.${ method }(): amount must be a finite number or a numeric string like '1.50', got ${ JSON.stringify(
+			amount
+		) }.`
+	);
+};
+
+/**
+ * Pick the display fields of a currency, so rate, rounding and charm stay
+ * internal.
+ *
+ * @param {DisplayCurrency} currency The currency.
+ * @return {DisplayCurrency} A copy with only the display fields.
+ */
+const toDisplayCurrency = ( currency: DisplayCurrency ): DisplayCurrency => ( {
+	code: currency.code?.toUpperCase(),
+	symbol: currency.symbol,
+	decimals: currency.decimals,
+	decimal_sep: currency.decimal_sep,
+	thousand_sep: currency.thousand_sep,
+	symbol_pos: currency.symbol_pos,
+} );
+
+/**
+ * Build the public `window.wcpayAsyncCurrency` API around a renderer.
+ *
+ * @param {WCPayAsyncPriceRenderer} renderer The renderer that owns the config.
+ * @param {Promise<string>}         ready    Resolves once the config is loaded.
+ * @return {AsyncCurrencyApi} The public API.
+ */
+const createAsyncCurrencyApi = (
+	renderer: WCPayAsyncPriceRenderer,
+	ready: Promise< string >
+): AsyncCurrencyApi => {
+	let settled = false;
+	let warned = false;
+	const markSettled = () => {
+		settled = true;
+	};
+	ready.then( markSettled, markSettled );
+
+	// Calls before `ready` get store-currency results while the page's own
+	// prices are about to convert, so tell the developer once.
+	const warnIfEarly = ( method: string ) => {
+		if ( settled || warned ) {
+			return;
+		}
+		warned = true;
+		// eslint-disable-next-line no-console
+		console.warn(
+			`wcpayAsyncCurrency.${ method }() was called before wcpayAsyncCurrency.ready resolved, so it used the store currency. Await wcpayAsyncCurrency.ready first.`
+		);
+	};
+
+	const getDisplayCurrency = (): DisplayCurrency | null => {
+		if ( renderer.config ) {
+			return toDisplayCurrency( renderer.getEffectiveCurrency() );
+		}
+
+		const defaultCurrency = wcpayAsyncPriceConfig.defaultCurrency;
+		return defaultCurrency ? toDisplayCurrency( defaultCurrency ) : null;
+	};
+
+	return {
+		version: 1,
+		ready,
+		convert: ( amount, type = 'product' ) => {
+			const value = validateAmount( amount, 'convert' );
+
+			if ( ! ( PRICE_TYPES as readonly string[] ).includes( type ) ) {
+				throw new TypeError(
+					`wcpayAsyncCurrency.convert(): unsupported type ${ JSON.stringify(
+						type
+					) }. Use one of: ${ PRICE_TYPES.join( ', ' ) }.`
+				);
+			}
+
+			warnIfEarly( 'convert' );
+
+			return renderer.config
+				? renderer.convertAmount( value, type ).toNumber()
+				: Number( value );
+		},
+		format: ( amount ) => {
+			const value = validateAmount( amount, 'format' );
+			warnIfEarly( 'format' );
+
+			const currency = getDisplayCurrency();
+			if ( ! currency ) {
+				return String( value );
+			}
+
+			return renderer.buildPriceText(
+				renderer.formatPrice( new Decimal( value ), currency ),
+				currency
+			);
+		},
+		getCurrency: () => {
+			warnIfEarly( 'getCurrency' );
+			return getDisplayCurrency();
+		},
+	};
+};
+
 // Export for testing.
-export { WCPayAsyncPriceRenderer };
+export { WCPayAsyncPriceRenderer, createAsyncCurrencyApi };
 
 // Initialize when DOM is ready.
 if ( typeof wcpayAsyncPriceConfig !== 'undefined' ) {
 	const renderer = new WCPayAsyncPriceRenderer();
 
-	if ( document.readyState === 'loading' ) {
-		document.addEventListener( 'DOMContentLoaded', () => renderer.init() );
-	} else {
-		renderer.init();
-	}
+	// ECE awaits `ready` before calling stripe.elements so it doesn't race
+	// the REST fetch. Scripts that total prices in the browser await it
+	// before converting their amounts.
+	window.wcpayAsyncCurrency = createAsyncCurrencyApi(
+		renderer,
+		whenDomReady()
+			.then( () => renderer.init() )
+			.then( () =>
+				( renderer.config?.selected_currency ?? '' ).toLowerCase()
+			)
+	);
 }

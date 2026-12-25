@@ -12,6 +12,7 @@ import React from 'react';
 import Info from '../';
 import { Dispute, Evidence } from 'wcpay/types/disputes';
 import { Charge } from 'wcpay/types/charges';
+import { overrideProperty } from 'jest-utils/browser-state';
 
 declare const global: {
 	wcpaySettings: {
@@ -35,8 +36,9 @@ declare const global: {
 };
 
 describe( 'Dispute info', () => {
+	let restoreSettings: () => void;
 	beforeEach( () => {
-		global.wcpaySettings = {
+		restoreSettings = overrideProperty( global, 'wcpaySettings', {
 			zeroDecimalCurrencies: [],
 			connect: {
 				country: 'US',
@@ -53,8 +55,9 @@ describe( 'Dispute info', () => {
 			},
 			dateFormat: 'M j, Y',
 			timeFormat: 'g:iA',
-		};
+		} );
 	} );
+	afterEach( () => restoreSettings() );
 
 	test( 'renders correctly', () => {
 		const dispute: Dispute = {

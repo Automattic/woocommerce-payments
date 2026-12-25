@@ -2,6 +2,8 @@
 
 The Reports API allows you to obtain detailed records of transactions and authorizations.
 
+Transaction report amounts (`amount`, `fees`, and `net_amount`) are returned in minor units of `deposit_currency`. `transaction_currency` is the currency paid by the customer and can differ from `deposit_currency`. Authorization report amounts (`amount`, `amount_captured`, `fees`, and `net_amount`) use the response's `currency` and are also in minor units. See [Monetary amounts](#monetary-amounts) for examples.
+
 ## List transactions
 
 _@since 6.5.0_
@@ -40,7 +42,7 @@ Fetch a detailed overview of transactions.
 - `direction`: Direction on which to sort.
 
 ```shell
-curl -X POST https://example.com/wp-json/wc/v3/payments/reports/transactions?page=1 \
+curl -X GET https://example.com/wp-json/wc/v3/payments/reports/transactions?page=1 \
 	-u consumer_key:consumer_secret
 ```
 
@@ -98,7 +100,7 @@ Fetch a detailed overview of single transaction.
 </div>
 
 ```shell
-curl -X POST https://example.com/wp-json/wc/v3/payments/reports/transactions/txn_1234567890abcdef \
+curl -X GET https://example.com/wp-json/wc/v3/payments/reports/transactions/txn_1234567890abcdef \
 	-u consumer_key:consumer_secret
 ```
 
@@ -171,7 +173,7 @@ Fetch a detailed overview of authorizations.
 - `direction`: Direction on which to sort the authorizations.
 
 ```shell
-curl -X POST https://example.com/wp-json/wc/v3/payments/reports/authorizations?page=1 \
+curl -X GET https://example.com/wp-json/wc/v3/payments/reports/authorizations?page=1 \
 	-u consumer_key:consumer_secret
 ```
 
@@ -223,7 +225,7 @@ Fetch a detailed overview of single authorization.
 </div>
 
 ```shell
-curl -X POST https://example.com/wp-json/wc/v3/payments/reports/authorizations/auth_98765 \
+curl -X GET https://example.com/wp-json/wc/v3/payments/reports/authorizations/auth_98765 \
 	-u consumer_key:consumer_secret
 ```
 

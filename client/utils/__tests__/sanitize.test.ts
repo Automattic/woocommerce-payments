@@ -12,6 +12,6 @@ describe( 'Connect Account Page Utils', () => {
 
 		const sanitized = sanitizeHTML( html );
 
-		expect( sanitized.__html ).toMatch( expected );
+		expect( sanitized.__html ).toBe( expected );
 	} );
 } );

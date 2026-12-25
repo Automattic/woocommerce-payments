@@ -14,6 +14,13 @@ defined( 'ABSPATH' ) || exit;
  */
 class Utils {
 	/**
+	 * Whether WordPress has matched the request, or a request batched in it, to a Store API route.
+	 *
+	 * @var bool
+	 */
+	private static $matched_store_api_route = false;
+
+	/**
 	 * Checks backtrace calls to see if a certain call has been made.
 	 *
 	 * @param array $calls Array of the calls to check for.
@@ -28,6 +35,49 @@ class Utils {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Checks whether one of the given calls is within the innermost frames of the current backtrace.
+	 *
+	 * Like is_call_in_backtrace(), but scans at most $limit frames (innermost first) and stops at the
+	 * first match. Use it on hot paths to detect a call that always sits a fixed, shallow distance below
+	 * the current frame, so the per-call cost stays bounded regardless of overall stack depth.
+	 *
+	 * @param array $calls Array of the calls to check for, in the Class->method or Class::method form.
+	 * @param int   $limit Maximum number of frames to scan.
+	 *
+	 * @return bool True if one of the calls is found within the scanned frames, false otherwise.
+	 */
+	public function is_call_in_backtrace_within( array $calls, int $limit ): bool {
+		// DEBUG_BACKTRACE_IGNORE_ARGS skips collecting arguments, and $limit caps the frames collected,
+		// so this stays cheap enough to run on every price-format call.
+		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, $limit ) as $frame ) { // phpcs:ignore WordPress.PHP.DevelopmentFunctions
+			$name = ( $frame['class'] ?? '' ) . ( $frame['type'] ?? '' ) . $frame['function'];
+			if ( in_array( $name, $calls, true ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Counts how many frames in the current backtrace match the given call.
+	 *
+	 * @param string $call Call string in the form rendered by wp_debug_backtrace_summary (for example Class->method).
+	 *
+	 * @return int The number of matching frames.
+	 */
+	public function get_backtrace_call_count( string $call ): int {
+		// DEBUG_BACKTRACE_IGNORE_ARGS skips collecting every frame's arguments, which this runs on each
+		// price-format call during a recalculation, so the cost stays low.
+		$count = 0;
+		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS ) as $frame ) { // phpcs:ignore WordPress.PHP.DevelopmentFunctions
+			if ( isset( $frame['class'], $frame['type'] ) && $call === $frame['class'] . $frame['type'] . $frame['function'] ) {
+				++$count;
+			}
+		}
+		return $count;
 	}
 
 	/**
@@ -60,6 +110,37 @@ class Utils {
 		return 0 === stripos( wp_get_referer(), admin_url() ) && WC()->is_rest_api_request() && ! self::is_store_api_request();
 	}
 
+	/**
+	 * Checks if is a wp-admin request, as is_admin() reports it, unless WooCommerce processes it as a storefront checkout.
+	 *
+	 * The is_admin() function is also true on AJAX endpoints such as admin-ajax.php, where WooCommerce processes a checkout too:
+	 * WC_AJAX::checkout() for `action=woocommerce_checkout`, and WC_Form_Handler::checkout_action() for any AJAX
+	 * request that posts `woocommerce_checkout_place_order` or `woocommerce_checkout_update_totals`. Those are the
+	 * only callers of WC_Checkout::process_checkout(). Such a checkout gets the same currency and prices as one sent
+	 * to `?wc-ajax=checkout`. Every other AJAX request, wp-admin's own included, is still an admin request.
+	 *
+	 * @return bool
+	 */
+	public static function is_admin_request(): bool {
+		if ( ! is_admin() ) {
+			return false;
+		}
+
+		if ( ! wp_doing_ajax() ) {
+			return true;
+		}
+
+		// Only identifies the request, comparing `action` as admin-ajax.php dispatches it. WooCommerce verifies the
+		// checkout nonce when it processes the checkout.
+		// phpcs:disable WordPress.Security.NonceVerification
+		$is_checkout = ( isset( $_REQUEST['action'] ) && 'woocommerce_checkout' === $_REQUEST['action'] )
+			|| isset( $_POST['woocommerce_checkout_place_order'] )
+			|| isset( $_POST['woocommerce_checkout_update_totals'] );
+		// phpcs:enable WordPress.Security.NonceVerification
+
+		return ! $is_checkout;
+	}
+
 
 	/**
 	 * Writes the session into the client cookie.
@@ -78,6 +159,9 @@ class Utils {
 	 * @return bool
 	 */
 	public static function is_store_api_request() {
+		if ( self::$matched_store_api_route ) {
+			return true;
+		}
 		if ( function_exists( 'WC' ) && method_exists( WC(), 'is_store_api_request' ) ) {
 			return WC()->is_store_api_request();
 		}
@@ -87,6 +171,20 @@ class Utils {
 		}
 		// phpcs:disable WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		return false !== strpos( $_SERVER['REQUEST_URI'], trailingslashit( rest_get_url_prefix() ) . 'wc/store/' );
+	}
+
+	/**
+	 * Records whether WordPress has matched the request to a Store API route.
+	 *
+	 * The URL doesn't always name the route that handles the request, so once a Store API route has been
+	 * matched, the request is a Store API request whatever its URL looks like.
+	 *
+	 * @param bool $matched True once a Store API route has been matched.
+	 *
+	 * @return void
+	 */
+	public static function set_matched_store_api_route( bool $matched ) {
+		self::$matched_store_api_route = $matched;
 	}
 
 	/**

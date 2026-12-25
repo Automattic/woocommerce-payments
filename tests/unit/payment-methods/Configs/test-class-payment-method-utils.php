@@ -7,6 +7,7 @@
 
 namespace WCPay\Tests\PaymentMethods\Configs\Utils;
 
+use WCPay\Constants\Currency_Code;
 use WCPay\PaymentMethods\Configs\Utils\PaymentMethodUtils;
 use WCPay\PaymentMethods\Configs\Constants\PaymentMethodCapability;
 use WCPay\PaymentMethods\Configs\Registry\PaymentMethodDefinitionRegistry;
@@ -20,36 +21,9 @@ use ReflectionClass;
  */
 class PaymentMethodUtilsTest extends WCPAY_UnitTestCase {
 
-	/**
-	 * PaymentMethodDefinitionRegistry is a singleton that maintains state.
-	 * But we need to ensure each test starts with a clean slate by resetting the registry.
-	 */
 	public function set_up() {
 		parent::set_up();
-
-		// on each test, reset the global definition registry class.
-		$reflection = new ReflectionClass( PaymentMethodDefinitionRegistry::class );
-
-		// Reset the static instance property to null.
-		$instance_property = $reflection->getProperty( 'instance' );
-		$instance_property->setAccessible( true );
-		$instance_property->setValue( null, null );
-		$instance_property->setAccessible( false );
-
-		// Create a new instance.
-		$registry = PaymentMethodDefinitionRegistry::instance();
-
-		// Reset available definitions.
-		$available_definitions = $reflection->getProperty( 'available_definitions' );
-		$available_definitions->setAccessible( true );
-		$available_definitions->setValue( $registry, [] );
-		$available_definitions->setAccessible( false );
-
-		// Reset payment methods.
-		$payment_methods = $reflection->getProperty( 'payment_methods' );
-		$payment_methods->setAccessible( true );
-		$payment_methods->setValue( $registry, [] );
-		$payment_methods->setAccessible( false );
+		$this->reset_payment_method_registry();
 	}
 
 	/**
@@ -88,7 +62,7 @@ class PaymentMethodUtilsTest extends WCPAY_UnitTestCase {
 	 * Test that is_available_for() works correctly with supported currency and country.
 	 */
 	public function test_is_available_for_with_supported_currency_and_country() {
-		$supported_currencies = [ 'USD', 'CAD' ];
+		$supported_currencies = [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::CANADIAN_DOLLAR ];
 		$supported_countries  = [ 'US', 'CA' ];
 
 		// Test with supported currency and country.
@@ -107,7 +81,7 @@ class PaymentMethodUtilsTest extends WCPAY_UnitTestCase {
 	 * Test that is_available_for() works correctly with unsupported currency.
 	 */
 	public function test_is_available_for_with_unsupported_currency() {
-		$supported_currencies = [ 'USD', 'CAD' ];
+		$supported_currencies = [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::CANADIAN_DOLLAR ];
 		$supported_countries  = [ 'US', 'CA' ];
 
 		$this->assertFalse(
@@ -120,7 +94,7 @@ class PaymentMethodUtilsTest extends WCPAY_UnitTestCase {
 	 * Test that is_available_for() works correctly with unsupported country.
 	 */
 	public function test_is_available_for_with_unsupported_country() {
-		$supported_currencies = [ 'USD', 'CAD' ];
+		$supported_currencies = [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::CANADIAN_DOLLAR ];
 		$supported_countries  = [ 'US', 'CA' ];
 
 		$this->assertFalse(
@@ -403,42 +377,74 @@ class PaymentMethodUtilsTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Test that get_payment_method_definitions_json() returns valid JSON.
+	 * Test that the JSON preserves the available definition fields and order.
 	 */
 	public function test_get_payment_method_definitions_json_returns_valid_json() {
-		$registry = PaymentMethodDefinitionRegistry::instance();
-		$registry->register_payment_method( MockPaymentMethodDefinition::class );
-		$registry->register_payment_method( SecondMockPaymentMethodDefinition::class );
+		$shipped = json_decode( PaymentMethodUtils::get_payment_method_definitions_json(), true );
+
+		$this->assertTrue( $shipped['card']['allows_manual_capture'] );
+		$this->assertTrue( $shipped['klarna']['allows_manual_capture'] );
+		$this->assertTrue( $shipped['afterpay_clearpay']['allows_pay_later'] );
+		$this->assertTrue( $shipped['afterpay_clearpay']['accepts_only_domestic_payment'] );
+
+		$this->set_available_definitions( [ MockPaymentMethodDefinition::class, SecondMockPaymentMethodDefinition::class ] );
 
 		$json = PaymentMethodUtils::get_payment_method_definitions_json();
 
-		// Verify it's valid JSON.
-		$decoded = json_decode( $json, true );
-		$this->assertNotNull( $decoded, 'Should return valid JSON' );
-		$this->assertIsArray( $decoded, 'Decoded JSON should be an array' );
+		$expected = [
+			'mock_method'        => [
+				'id'                            => 'mock_method',
+				'stripe_key'                    => 'mock_method_payments',
+				'title'                         => 'Mock Method',
+				'description'                   => 'Mock payment method for testing',
+				'settings_icon_url'             => 'https://example.com/settings-icon.png',
+				'currencies'                    => [ 'USD', 'CAD' ],
+				'allows_manual_capture'         => false,
+				'allows_pay_later'              => false,
+				'accepts_only_domestic_payment' => false,
+			],
+			'second_mock_method' => [
+				'id'                            => 'second_mock_method',
+				'stripe_key'                    => 'second_mock_method_payments',
+				'title'                         => 'Second Mock Method',
+				'description'                   => 'Second mock payment method for testing',
+				'settings_icon_url'             => 'https://example.com/settings-icon.png',
+				'currencies'                    => [ 'USD', 'EUR' ],
+				'allows_manual_capture'         => false,
+				'allows_pay_later'              => false,
+				'accepts_only_domestic_payment' => false,
+			],
+		];
 
-		// Verify required fields are present.
-		foreach ( $decoded as $method ) {
-			$this->assertArrayHasKey( 'id', $method );
-			$this->assertArrayHasKey( 'title', $method );
-			$this->assertArrayHasKey( 'description', $method );
-			$this->assertArrayHasKey( 'icon', $method );
-			$this->assertArrayHasKey( 'currencies', $method );
-			$this->assertArrayHasKey( 'allows_manual_capture', $method );
-			$this->assertArrayHasKey( 'allows_pay_later', $method );
-			$this->assertArrayHasKey( 'accepts_only_domestic_payment', $method );
+		$decoded = json_decode( $json );
+		$this->assertInstanceOf( \stdClass::class, $decoded );
+		$this->assertSame( array_keys( $expected ), array_keys( get_object_vars( $decoded ) ) );
+
+		foreach ( $expected as $id => $fields ) {
+			$actual = get_object_vars( $decoded->$id );
+			ksort( $fields );
+			ksort( $actual );
+			$this->assertSame( $fields, $actual );
 		}
 	}
 
 	/**
-	 * Test that get_payment_method_definitions_json() returns empty string for empty registry.
+	 * Test that a registry with no available definitions encodes as an empty JSON array.
 	 */
 	public function test_get_payment_method_definitions_json_empty_registry() {
-		$json = PaymentMethodUtils::get_payment_method_definitions_json();
+		$this->set_available_definitions( [] );
 
-		$this->assertJson( $json );
-		$decoded = json_decode( $json, true );
-		$this->assertIsArray( $decoded );
-		$this->assertEmpty( $decoded );
+		$this->assertSame( [], json_decode( PaymentMethodUtils::get_payment_method_definitions_json() ) );
+	}
+
+	/**
+	 * Isolate the serializer from the shipped catalog.
+	 *
+	 * @param array $definitions Definitions to serialize.
+	 */
+	private function set_available_definitions( array $definitions ): void {
+		$property = ( new ReflectionClass( PaymentMethodDefinitionRegistry::class ) )->getProperty( 'available_definitions' );
+		$property->setAccessible( true );
+		$property->setValue( PaymentMethodDefinitionRegistry::instance(), $definitions );
 	}
 }

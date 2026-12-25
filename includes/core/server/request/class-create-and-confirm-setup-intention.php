@@ -79,6 +79,29 @@ class Create_And_Confirm_Setup_Intention extends Request {
 	}
 
 	/**
+	 * Set fingerprint data for fraud prevention.
+	 *
+	 * Adds hashed fingerprint metadata to the setup intent request
+	 * to help detect and prevent card testing attacks.
+	 *
+	 * @param string         $fingerprint Fingerprint data from the client.
+	 * @param \WC_Order|null $order       Payment order being charged, when known.
+	 *
+	 * @return void
+	 */
+	public function set_fingerprint( string $fingerprint = '', ?\WC_Order $order = null ) {
+		// The setup intent flow doesn't call set_metadata() first, and get_param() throws on a
+		// missing key, so default to an empty array rather than assume metadata is present.
+		try {
+			$metadata = $this->get_param( 'metadata' );
+		} catch ( Invalid_Request_Parameter_Exception $e ) {
+			$metadata = [];
+		}
+		$metadata = array_merge( $metadata, $this->get_fingerprint_metadata( $fingerprint, $order ) );
+		$this->set_param( 'metadata', $metadata );
+	}
+
+	/**
 	 * Payment method setter.
 	 *
 	 * @param string $payment_method_id ID of payment method to process charge with.

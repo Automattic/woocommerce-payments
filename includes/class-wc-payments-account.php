@@ -18,6 +18,7 @@ use WCPay\Exceptions\API_Exception;
 use WCPay\Logger;
 use WCPay\Database_Cache;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyAccountInterface;
+use WCPay\Onboarding_Experiment;
 
 /**
  * Class handling any account connection functionality
@@ -30,6 +31,7 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	const ONBOARDING_STATE_TRANSIENT                            = 'wcpay_stripe_onboarding_state';
 	const WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT                   = 'woopay_enabled_by_default';
 	const ONBOARDING_TEST_DRIVE_SETTINGS_FOR_LIVE_ACCOUNT       = 'test_drive_account_settings_for_live_account';
+	const ONBOARDING_TEST_DRIVE_AUTO_START_TOKEN_TRANSIENT      = 'wcpay_test_drive_auto_start_token';
 	const EMBEDDED_KYC_IN_PROGRESS_OPTION                       = 'wcpay_onboarding_embedded_kyc_in_progress';
 	const ERROR_MESSAGE_TRANSIENT                               = 'wcpay_error_message';
 	const INSTANT_DEPOSITS_REMINDER_ACTION                      = 'wcpay_instant_deposit_reminder';
@@ -45,6 +47,20 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	const NOX_ONBOARDING_LOCKED_KEY = 'woocommerce_woopayments_nox_onboarding_locked';
 
 	const STORE_SETUP_SYNC_ACTION = 'wcpay_store_setup_sync';
+
+	/**
+	 * Historic reminder timestamp.
+	 *
+	 * @deprecated 11.3.0 No longer written.
+	 */
+	const KYC_COMPLETION_DATE_OPTION = 'wcpay_kyc_completion_date';
+
+	/**
+	 * Historic reminder timestamp.
+	 *
+	 * @deprecated 11.3.0 No longer written.
+	 */
+	const KYC_SUBMITTED_DATE_OPTION = 'wcpay_kyc_submitted_date';
 
 	/**
 	 * Client for making requests to the WooCommerce Payments API
@@ -123,6 +139,7 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		add_action( 'admin_init', [ $this, 'maybe_redirect_from_onboarding_wizard_page' ], 15 );
 		add_action( 'admin_init', [ $this, 'maybe_redirect_from_connect_page' ], 15 );
 		add_action( 'admin_init', [ $this, 'maybe_redirect_from_overview_page' ], 15 );
+		add_action( 'admin_init', [ $this, 'maybe_redirect_from_payments_settings_to_onboarding' ], 15 );
 
 		// Add handlers for inbox notes and reminders.
 		add_action( 'woocommerce_payments_account_refreshed', [ $this, 'handle_instant_deposits_inbox_note' ] );
@@ -134,7 +151,8 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		add_action( 'jetpack_site_registered', [ $this, 'clear_cache' ] );
 		add_action( 'jetpack_site_disconnected', [ $this, 'clear_cache' ] );
 		add_action( 'updated_option', [ $this, 'possibly_update_wcpay_account_locale' ], 10, 3 );
-		add_action( 'woocommerce_woocommerce_payments_updated', [ $this, 'clear_cache' ] );
+		// If the fetch fails, the store keeps its saved account data and stays connected.
+		add_action( 'woocommerce_woocommerce_payments_updated', [ $this, 'refresh_cache' ] );
 		// Hook into the recurring store setup sync action and do the store setup sync.
 		add_action( self::STORE_SETUP_SYNC_ACTION, [ $this, 'store_setup_sync' ] );
 		// Also do a store setup sync when the client is updated to a new version.
@@ -146,6 +164,13 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	 */
 	public function clear_cache() {
 		$this->database_cache->delete( Database_Cache::ACCOUNT_KEY );
+	}
+
+	/**
+	 * Re-fetches the account data from WP.com, keeping the saved data if the fetch fails.
+	 */
+	public function refresh_cache(): void {
+		$this->refresh_account_data();
 	}
 
 	/**
@@ -358,6 +383,8 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 
 		return [
 			'email'               => $account['email'] ?? '',
+			'businessName'        => $account['business_profile']['name'] ?? '',
+			'accountId'           => $account['account_id'] ?? '',
 			'country'             => $account['country'] ?? Country_Code::UNITED_STATES,
 			'status'              => $account['status'],
 			'created'             => $account['created'] ?? '',
@@ -379,11 +406,6 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 			'fraudProtection'     => [
 				'declineOnAVSFailure' => $account['fraud_mitigation_settings']['avs_check_enabled'] ?? null,
 				'declineOnCVCFailure' => $account['fraud_mitigation_settings']['cvc_check_enabled'] ?? null,
-			],
-			// Campaigns are temporary flags that are used to enable/disable features for a limited time.
-			'campaigns'           => [
-				// The flag for the payments settings review prompt (Phase 0). Eligibility is determined per-account on transact-platform-server.
-				'reviewPromptPhase0' => $account['eligibility_review_prompt_phase_0'] ?? false,
 			],
 		];
 	}
@@ -828,9 +850,9 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	 * to immediately redirect to the main "Welcome to WooPayments" onboarding page.
 	 * Note that this function immediately ends the execution.
 	 *
-	 * @param string|null $error_message Optional error message to show in a notice.
+	 * @param string|null $_unused_error_message Optional error message to show in a notice.
 	 */
-	public function redirect_to_onboarding_welcome_page( $error_message = null ) {
+	public function redirect_to_onboarding_welcome_page( $_unused_error_message = null ) {
 		$this->redirect_service->redirect_to_nox_flow();
 	}
 
@@ -1094,6 +1116,12 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		// Determine from where the merchant was directed to the Connect page.
 		$from = WC_Payments_Onboarding_Service::get_from();
 
+		// Accelerated-onboarding experiment: route task-list clicks straight into the
+		// WooPayments onboarding modal for merchants who have not yet completed KYC.
+		if ( $this->maybe_accelerate_onboarding( $from ) ) {
+			return true;
+		}
+
 		// If the user came from the core Payments task list item or the WC Payments Settings NOX in-context flow,
 		// skip the Connect page and go directly to the Jetpack connection flow and/or onboarding wizard.
 		if ( in_array(
@@ -1119,6 +1147,79 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Redirects the WooCommerce Settings > Payments page to the WooPayments onboarding
+	 * modal when a merchant arrives from the core Payments task list and has not yet
+	 * completed KYC, gated by the accelerated-onboarding experiment.
+	 *
+	 * In current WC Admin, clicking "Set up payments" in the task list lands the merchant
+	 * on `?page=wc-settings&tab=checkout&from=WCADMIN_PAYMENT_TASK` (the providers list)
+	 * rather than on `/payments/connect`, so this is the URL that actually needs to be
+	 * intercepted for the experiment to engage.
+	 *
+	 * @return bool True if a redirection happened, false otherwise.
+	 */
+	public function maybe_redirect_from_payments_settings_to_onboarding(): bool {
+		if ( wp_doing_ajax() || ! current_user_can( 'manage_woocommerce' ) ) {
+			return false;
+		}
+
+		$params = [
+			'page' => 'wc-settings',
+			'tab'  => 'checkout',
+		];
+
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended
+		if ( count( $params ) !== count( array_intersect_assoc( $_GET, $params ) ) ) {
+			return false;
+		}
+
+		// A specific gateway section — or a deep-link path like /woopayments/onboarding — is
+		// already being handled by its own renderer; don't override those.
+		if ( ! empty( $_GET['section'] ) || ! empty( $_GET['path'] ) ) {
+			return false;
+		}
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		$from = WC_Payments_Onboarding_Service::get_from();
+
+		return $this->maybe_accelerate_onboarding( $from );
+	}
+
+	/**
+	 * Shared experiment branch for accelerated onboarding. Redirects qualifying merchants
+	 * (task-list origin + KYC incomplete + treatment variation) into the WooPayments
+	 * onboarding modal.
+	 *
+	 * Shared by maybe_redirect_from_connect_page() (legacy `/payments/connect` landing) and
+	 * maybe_redirect_from_payments_settings_to_onboarding() (modern task-click landing).
+	 *
+	 * @param string $from Resolved onboarding origin.
+	 * @return bool True when a treatment redirect was issued, false otherwise.
+	 */
+	private function maybe_accelerate_onboarding( string $from ): bool {
+		if ( WC_Payments_Onboarding_Service::FROM_WCADMIN_PAYMENTS_TASK !== $from ) {
+			return false;
+		}
+
+		if ( $this->is_details_submitted() ) {
+			return false;
+		}
+
+		$experiment = WC_Payments::get_onboarding_experiment();
+		$variation  = $experiment->get_variation();
+
+		if ( Onboarding_Experiment::VARIATION_TREATMENT !== $variation ) {
+			return false;
+		}
+
+		$this->redirect_service->redirect_to_nox_flow(
+			WC_Payments_Onboarding_Service::FROM_WCADMIN_PAYMENTS_TASK,
+			WC_Payments_Onboarding_Service::get_source()
+		);
+		return true;
 	}
 
 	/**
@@ -1189,7 +1290,9 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		 * Handle Stripe dashboard login links.
 		 * ==================
 		 */
-		if ( isset( $_GET['wcpay-login'] ) && check_admin_referer( 'wcpay-login' ) ) {
+		if ( isset( $_GET['wcpay-login'] ) ) {
+			check_admin_referer( 'wcpay-login' );
+
 			try {
 				if ( $this->is_stripe_connected() && ! $this->is_details_submitted() ) {
 					$args         = $_GET;
@@ -1220,7 +1323,9 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		 * @see self::get_wpcom_reconnect_url()
 		 * ==================
 		 */
-		if ( isset( $_GET['wcpay-reconnect-wpcom'] ) && check_admin_referer( 'wcpay-reconnect-wpcom' ) ) {
+		if ( isset( $_GET['wcpay-reconnect-wpcom'] ) ) {
+			check_admin_referer( 'wcpay-reconnect-wpcom' );
+
 			// Track the Jetpack connection start.
 			$this->tracks_event(
 				self::TRACKS_EVENT_ACCOUNT_CONNECT_WPCOM_CONNECTION_START,
@@ -1284,7 +1389,9 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		 *            Do NOT let this comment become stale/out-of-sync!!!
 		 * ==================
 		 */
-		if ( isset( $_GET['wcpay-connect'] ) && check_admin_referer( 'wcpay-connect' ) ) {
+		if ( isset( $_GET['wcpay-connect'] ) ) {
+			check_admin_referer( 'wcpay-connect' );
+
 			$wcpay_connect_param         = sanitize_text_field( wp_unslash( $_GET['wcpay-connect'] ) );
 			$incentive_id                = ! empty( $_GET['promo'] ) ? sanitize_text_field( wp_unslash( $_GET['promo'] ) ) : '';
 			$collect_payout_requirements = ! empty( $_GET['collect_payout_requirements'] ) && 'true' === $_GET['collect_payout_requirements'];
@@ -1652,19 +1759,24 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 					// If we have the auto_start_test_drive_onboarding flag, we redirect to the Connect page
 					// to let the JS logic take control and orchestrate things.
 					if ( $auto_start_test_drive_onboarding ) {
+						// Issue a one-time token so the Connect page only auto-starts onboarding when the server resumed setup here.
+						$auto_start_token = wp_generate_password( 32, false );
+						set_transient( $this->get_test_drive_auto_start_token_transient_key(), $auto_start_token, 5 * MINUTE_IN_SECONDS );
+
 						$this->redirect_service->redirect_to_connect_page(
 							null,
 							$from, // Carry over `from` since we are doing a short-circuit.
 							[
-								'promo'        => ! empty( $incentive_id ) ? $incentive_id : false,
-								'test_drive'   => 'true',
+								'promo'            => ! empty( $incentive_id ) ? $incentive_id : false,
+								'test_drive'       => 'true',
 								'auto_start_test_drive_onboarding' => 'true', // This is critical.
+								'test_drive_token' => $auto_start_token,
 								// These are starting capabilities for the account.
 								// They are collected by the payment method step of the
 								// WC Payments settings page native onboarding experience.
-								'capabilities' => rawurlencode( wp_json_encode( $this->onboarding_service->get_capabilities_from_request() ) ),
-								'test_mode'    => $should_onboard_in_test_mode ? 'true' : false,
-								'source'       => $onboarding_source,
+								'capabilities'     => rawurlencode( wp_json_encode( $this->onboarding_service->get_capabilities_from_request() ) ),
+								'test_mode'        => $should_onboard_in_test_mode ? 'true' : false,
+								'source'           => $onboarding_source,
 								'redirect_to_settings_page' => $redirect_to_settings_page ? 'true' : false,
 							]
 						);
@@ -1794,6 +1906,45 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 
 			return;
 		}
+	}
+
+	/**
+	 * Consumes the one-time token that lets the Connect page auto-start test-drive onboarding.
+	 *
+	 * The server issues the token when it redirects back to the Connect page to resume setup, so
+	 * auto-start depends on a validated server-issued token rather than the URL parameter by itself.
+	 * A valid token is deleted on use, so only the first call that presents it returns true.
+	 *
+	 * @return bool Whether the request carried a valid token, which this call consumed.
+	 */
+	public function consume_test_drive_auto_start_token(): bool {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- validated against the one-time token below.
+		if ( empty( $_GET['auto_start_test_drive_onboarding'] ) || 'true' !== $_GET['auto_start_test_drive_onboarding'] ) {
+			return false;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- validated against the one-time token below.
+		$provided_token = isset( $_GET['test_drive_token'] ) ? sanitize_text_field( wp_unslash( $_GET['test_drive_token'] ) ) : '';
+		$transient_key  = $this->get_test_drive_auto_start_token_transient_key();
+		$stored_token   = get_transient( $transient_key );
+		if ( empty( $provided_token ) || empty( $stored_token ) || ! hash_equals( (string) $stored_token, $provided_token ) ) {
+			return false;
+		}
+
+		delete_transient( $transient_key );
+
+		return true;
+	}
+
+	/**
+	 * Gets the transient key for the current user's test-drive auto-start token.
+	 *
+	 * The token is per user so that admins setting up test drive at the same time don't replace each other's token.
+	 *
+	 * @return string
+	 */
+	private function get_test_drive_auto_start_token_transient_key(): string {
+		return self::ONBOARDING_TEST_DRIVE_AUTO_START_TOKEN_TRANSIENT . '_' . get_current_user_id();
 	}
 
 	/**
@@ -2089,11 +2240,9 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		$is_test_mode           = in_array( $setup_mode, [ 'test', 'test_drive' ], true );
 		$account_already_exists = isset( $onboarding_data['url'] ) && false === $onboarding_data['url'];
 
-		// Only store the 'woopay_enabled_by_default' flag in a transient, to be enabled later, if
-		// it should be enabled and the account doesn't already exist, or we are in test mode.
-		if ( $should_enable_woopay && ( ! $account_already_exists || $is_test_mode ) ) {
-			set_transient( self::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, $should_enable_woopay, DAY_IN_SECONDS );
-		}
+		// Only keep the 'woopay_enabled_by_default' flag, to be enabled later, if it should be enabled and
+		// the account doesn't already exist, or we are in test mode.
+		$keep_woopay_default = $should_enable_woopay && ( ! $account_already_exists || $is_test_mode );
 
 		// If an account already exists for this site and/or there is no need for KYC verifications, we're done.
 		// Our platform will respond with a `false` URL in this case.
@@ -2118,6 +2267,9 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 				$this->onboarding_service->update_enabled_payment_methods_ids( $gateway, $capabilities );
 			}
 
+			// After the selection, which may turn WooPay off and clear the flag.
+			$this->store_woopay_enabled_by_default( $keep_woopay_default );
+
 			// Store a state after completing KYC for tracks. This is stored temporarily in option because
 			// user might not have agreed to TOS yet.
 			update_option( '_wcpay_onboarding_stripe_connected', [ 'is_existing_stripe_account' => true ] );
@@ -2133,6 +2285,8 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 			);
 		}
 
+		$this->store_woopay_enabled_by_default( $keep_woopay_default );
+
 		// Save the onboarding state for a day.
 		// This is used to verify the state when finalizing the onboarding and connecting the account.
 		// On finalizing the onboarding, the transient gets deleted.
@@ -2142,17 +2296,85 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	}
 
 	/**
+	 * Stores the WooPay default flag for the success page, or drops one an earlier onboarding session left.
+	 *
+	 * @param bool $enabled Whether WooPay should be enabled when the merchant lands on the success page.
+	 */
+	private function store_woopay_enabled_by_default( bool $enabled ): void {
+		if ( $enabled ) {
+			set_transient( self::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+		} else {
+			delete_transient( self::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
+		}
+	}
+
+	/**
 	 * Activates WooPay when visiting the KYC success page and woopay_enabled_by_default transient is set to true.
+	 *
+	 * Applies only when a store manager loads the success page in wp-admin, not on AJAX requests.
 	 */
 	public function maybe_activate_woopay() {
+		if ( wp_doing_ajax() || ! current_user_can( 'manage_woocommerce' ) ) {
+			return;
+		}
+
 		if ( ! isset( $_GET['wcpay-connection-success'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
 			return;
 		}
 
 		if ( get_transient( self::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) ) {
-			WC_Payments::get_gateway()->update_is_woopay_enabled( true );
+			$gateway = WC_Payments::get_gateway();
+
+			// WooPay and Link are mutually exclusive. When a merchant already opted into Link
+			// (e.g. in sandbox before going live), Link wins: the enable-by-default activation keeps WooPay
+			// off rather than overriding that choice. See #9404.
+			$is_link_enabled = in_array( \WCPay\PaymentMethods\Configs\Definitions\LinkDefinition::get_id(), $gateway->get_upe_enabled_payment_method_ids(), true );
+			$gateway->update_is_woopay_enabled( ! $is_link_enabled );
+
 			delete_transient( self::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
 		}
+	}
+
+	/**
+	 * Restores the payment methods the merchant had enabled on the test-drive account once the live account connects.
+	 *
+	 * The gateway settings are reset to defaults during the test-drive→live transition, so methods enabled in
+	 * sandbox (e.g. Link) would otherwise be lost. The set is captured before the reset (see save_test_drive_settings)
+	 * and re-applied here. Called from the connection finalization (server side) rather than an admin page load,
+	 * because the embedded onboarding never lands on the success page where an admin_init hook would fire. Since Link
+	 * and WooPay are mutually exclusive, a restored Link also forces WooPay off so Link wins. See #9404.
+	 */
+	public function restore_test_drive_enabled_payment_methods() {
+		$test_drive_settings = get_transient( self::ONBOARDING_TEST_DRIVE_SETTINGS_FOR_LIVE_ACCOUNT );
+		if ( ! is_array( $test_drive_settings )
+			|| empty( $test_drive_settings['enabled_payment_methods'] )
+			|| ! is_array( $test_drive_settings['enabled_payment_methods'] ) ) {
+			return;
+		}
+
+		$gateway                  = WC_Payments::get_gateway();
+		$restored_payment_methods = array_values(
+			array_unique(
+				array_merge( $gateway->get_upe_enabled_payment_method_ids(), $test_drive_settings['enabled_payment_methods'] )
+			)
+		);
+		$gateway->update_option( 'upe_enabled_payment_method_ids', $restored_payment_methods );
+
+		// Mirror the cross-gateway sync in update_enabled_payment_methods_ids: enable each restored method's
+		// split gateway and keep their duplicated option in step, otherwise the methods stay disabled at checkout.
+		foreach ( $restored_payment_methods as $payment_method_id ) {
+			$payment_gateway = WC_Payments::get_payment_gateway_by_id( $payment_method_id );
+			if ( $payment_gateway ) {
+				$payment_gateway->enable();
+				$payment_gateway->update_option( 'upe_enabled_payment_method_ids', $restored_payment_methods );
+			}
+		}
+
+		if ( in_array( \WCPay\PaymentMethods\Configs\Definitions\LinkDefinition::get_id(), $restored_payment_methods, true ) ) {
+			$gateway->update_is_woopay_enabled( false );
+		}
+
+		delete_transient( self::ONBOARDING_TEST_DRIVE_SETTINGS_FOR_LIVE_ACCOUNT );
 	}
 
 	/**
@@ -2172,6 +2394,9 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		$gateway = WC_Payments::get_gateway();
 		$gateway->update_option( 'enabled', 'yes' );
 		$gateway->update_option( 'test_mode', 'live' !== $mode ? 'yes' : 'no' );
+
+		// Re-enable the payment methods carried over from a test-drive account (reset to defaults in between).
+		$this->restore_test_drive_enabled_payment_methods();
 
 		// Store a state after completing KYC for tracks. This is stored temporarily in option because
 		// user might not have agreed to TOS yet.
@@ -2246,6 +2471,9 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		if ( ! empty( $capabilities ) ) {
 			$this->onboarding_service->update_enabled_payment_methods_ids( $gateway, $capabilities );
 		}
+
+		// Re-enable the payment methods carried over from a test-drive account (reset to defaults in between).
+		$this->restore_test_drive_enabled_payment_methods();
 
 		// Store a state after completing KYC for tracks. This is stored temporarily in option because
 		// user might not have agreed to TOS yet.
@@ -2452,7 +2680,7 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		try {
 			if ( ! $this->settings_changed( $stripe_account_settings ) ) {
 				Logger::info( 'Skip updating account settings. Nothing is changed.' );
-				return;
+				return null;
 			}
 
 			$request         = Update_Account::from_account_settings( $stripe_account_settings );
@@ -2463,8 +2691,15 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		} catch ( Exception $e ) {
 			Logger::error( 'Failed to update Stripe account ' . $e );
 
-			return new WP_Error( 'wcpay_failed_to_update_stripe_account', $e->getMessage() );
+			$error_data = [];
+			if ( $e instanceof API_Exception && null !== $e->get_param() ) {
+				$error_data['param'] = $e->get_param();
+			}
+
+			return new WP_Error( 'wcpay_failed_to_update_stripe_account', $e->getMessage(), $error_data );
 		}
+
+		return null;
 	}
 
 	/**
@@ -2509,6 +2744,17 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 				Logger::error( __( 'Failed to update Account locale. ', 'woocommerce-payments' ) . $e );
 			}
 		}
+	}
+
+	/**
+	 * Compatibility callback for the retired activation reminder clock.
+	 *
+	 * @deprecated 11.3.0 KYC reminder timestamps are no longer recorded.
+	 * @param array|bool $account Legacy account data.
+	 * @return void
+	 */
+	public function maybe_record_kyc_completion_date( $account ): void { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable -- Preserve the legacy parameter name.
+		wc_deprecated_function( __METHOD__, '11.3.0' );
 	}
 
 
@@ -2659,13 +2905,15 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	}
 
 	/**
-	 * Checks if the account is eligible for the review prompt (Phase 0).
+	 * Checks if the account is eligible for the review prompt.
+	 *
+	 * @deprecated 11.2.0 The in-app review prompt was removed; nothing in the plugin reads this.
 	 *
 	 * @return bool
 	 */
 	public function is_review_prompt_eligible(): bool {
 		$account = $this->get_cached_account_data();
-		return $account['eligibility_review_prompt_phase_0'] ?? false;
+		return (bool) ( $account['eligibility_review_prompt'] ?? false );
 	}
 
 	/**
@@ -2700,11 +2948,11 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		$gateway = WC_Payments::get_gateway();
 		// If the gateway is not available, return an empty array.
 		// This should never happen, but better safe than sorry.
-		if ( empty( $gateway ) || ! $gateway instanceof WC_Payment_Gateway_WCPay ) {
+		if ( ! $gateway instanceof WC_Payment_Gateway_WCPay ) {
 			return [];
 		}
 
-		$gateway_form_fields = $gateway->get_form_fields();
+		$gateway->get_form_fields();
 
 		$payment_methods_available = $gateway->get_upe_available_payment_methods();
 		$payment_methods_enabled   = $gateway->get_upe_enabled_payment_method_ids();
@@ -3078,11 +3326,18 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	private function get_test_drive_settings_for_live_account(): array {
 		$gateway = WC_Payments::get_gateway();
 
+		$enabled_payment_methods = $gateway->get_upe_enabled_payment_method_ids();
+
 		$capabilities = [];
-		foreach ( $gateway->get_upe_enabled_payment_method_ids() as $payment_method_id ) {
+		foreach ( $enabled_payment_methods as $payment_method_id ) {
 			$capabilities[ $payment_method_id . '_payments' ] = [ 'requested' => 'true' ];
 		}
 
-		return [ 'capabilities' => $capabilities ];
+		// `capabilities` are requested when creating the live account; `enabled_payment_methods` are
+		// re-applied once it connects, because the gateway settings get reset to defaults in between.
+		return [
+			'capabilities'            => $capabilities,
+			'enabled_payment_methods' => $enabled_payment_methods,
+		];
 	}
 }

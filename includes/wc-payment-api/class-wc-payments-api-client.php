@@ -12,14 +12,15 @@ use WCPay\Exceptions\API_Exception;
 use WCPay\Exceptions\API_Merchant_Exception;
 use WCPay\Exceptions\Amount_Too_Small_Exception;
 use WCPay\Exceptions\Amount_Too_Large_Exception;
+use WCPay\Exceptions\Blocked_By_Fraud_Rules_Exception;
 use WCPay\Exceptions\Connection_Exception;
 use WCPay\Fraud_Prevention\Fraud_Prevention_Service;
-use WCPay\Fraud_Prevention\Buyer_Fingerprinting_Service;
 use WCPay\Logger;
 use Automattic\WooCommerce\Admin\API\Reports\Customers\DataStore;
 use WCPay\Constants\Currency_Code;
 use WCPay\Core\Server\Request;
 use WCPay\Core\Server\Request\List_Fraud_Outcome_Transactions;
+use WCPay\Core\Server\Request\Request_Account_Capability;
 use WCPay\Exceptions\Cannot_Combine_Currencies_Exception;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyApiClientInterface;
 
@@ -55,6 +56,7 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 	const REFUNDS_API                  = 'refunds';
 	const DEPOSITS_API                 = 'deposits';
 	const TRANSACTIONS_API             = 'transactions';
+	const REPORTING_API                = 'reporting';
 	const DISPUTES_API                 = 'disputes';
 	const FILES_API                    = 'files';
 	const ONBOARDING_API               = 'onboarding';
@@ -106,9 +108,20 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		'state',
 		'city',
 		'country',
-		'company',
 		'customer_name',
 		'customer_email',
+		// Free-text refund reason can contain merchant-entered PII, so keep it out of logs.
+		'merchant_refund_reason',
+		// Address autocomplete JWT is a credential; keep it out of logs.
+		'token',
+		// WooPay order status webhook signing secret and Terminal connection token.
+		'webhook_secret',
+		'secret',
+		// The customer description repeats the billing name and username, so redact it like `name`.
+		'description',
+		'order_key',
+		// Return URLs include the order key.
+		'return_url',
 	];
 
 	const EVENT_AUTHORIZED            = 'authorized';
@@ -518,6 +531,13 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		$response = wp_remote_get(
 			$url,
 			[
+				/**
+				 * Allows filtering of the headers sent with a WooPayments API request.
+				 *
+				 * @since 0.8.2
+				 *
+				 * @param array $headers The request headers.
+				 */
 				'headers'    => apply_filters(
 					'wcpay_api_request_headers',
 					[
@@ -833,31 +853,72 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 	 * @throws API_Exception - If request throws.
 	 */
 	public function upload_file( $request ) {
-		$purpose     = $request->get_param( 'purpose' );
 		$file_params = $request->get_file_params();
-		$file_name   = $file_params['file']['name'];
-		$file_type   = $file_params['file']['type'];
-		$as_account  = (bool) $request->get_param( 'as_account' );
 
-		// Sometimes $file_params is empty array for large files (8+ MB).
-		$file_error = empty( $file_params ) || $file_params['file']['error'];
+		// PHP sends no file at all when the request is over post_max_size.
+		$file_error = empty( $file_params ) ? UPLOAD_ERR_INI_SIZE : $file_params['file']['error'];
 
-		if ( $file_error ) {
-			// TODO - Add better error message by specifiying which limit is reached (host or Stripe).
+		if ( UPLOAD_ERR_INI_SIZE === $file_error ) {
+			// Name the PHP limit that rejected the file. wp_max_upload_size() is also capped by
+			// multisite media quotas, which don't apply to evidence because it goes to Stripe.
+			$limit = wp_convert_hr_to_bytes( (string) ini_get( empty( $file_params ) ? 'post_max_size' : 'upload_max_filesize' ) );
 			throw new API_Exception(
-				__( 'Max file size exceeded.', 'woocommerce-payments' ),
+				sprintf(
+					/* translators: %s: the site's maximum upload size, such as "2 MB". */
+					__( 'This file exceeds the maximum upload size of %s for this site.', 'woocommerce-payments' ),
+					size_format( $limit )
+				),
 				'wcpay_evidence_file_max_size',
 				400
 			);
 		}
 
-		$body = [
+		if ( UPLOAD_ERR_OK !== $file_error ) {
+			// Some of these, such as a missing temp folder, are host problems that retrying won't fix.
+			Logger::warning( 'File upload failed with PHP upload error ' . $file_error );
+			throw new API_Exception(
+				__( "The file couldn't be uploaded. Please try again.", 'woocommerce-payments' ),
+				'wcpay_evidence_file_php_upload_error',
+				400
+			);
+		}
+
+		return $this->upload_evidence_file_contents(
 			// We disable php linting here because otherwise it will show a warning on improper
 			// use of `file_get_contents()` and say you should "use `wp_remote_get()` for
 			// remote URLs instead", which is unrelated to our use here.
 			// phpcs:disable
-			'file'      => base64_encode( file_get_contents( $file_params['file']['tmp_name'] ) ),
+			base64_encode( file_get_contents( $file_params['file']['tmp_name'] ) ),
 			// phpcs:enable
+			$file_params['file']['name'],
+			$file_params['file']['type'],
+			(string) $request->get_param( 'purpose' ),
+			(bool) $request->get_param( 'as_account' )
+		);
+	}
+
+	/**
+	 * Upload already-read evidence file contents (base64) to the Files API.
+	 *
+	 * Shared by the multipart REST upload path (`WC_REST_Payments_Files_Controller`)
+	 * and the agent file-upload ability, so both reach the same Files API call
+	 * with no logic drift. Callers that have a raw `$_FILES` upload should use
+	 * `upload_file()`; callers that already hold the file contents (e.g. an
+	 * ability receiving a base64 payload) call this directly.
+	 *
+	 * @param string $file_content_base64 Base64-encoded file contents.
+	 * @param string $file_name           File name including extension.
+	 * @param string $file_type           File MIME type (e.g. `image/png`).
+	 * @param string $purpose             Stripe file purpose (e.g. `dispute_evidence`).
+	 * @param bool   $as_account          Whether to upload on behalf of the connected account.
+	 *
+	 * @return array File object returned by the Files API.
+	 *
+	 * @throws API_Exception When the upload request fails.
+	 */
+	public function upload_evidence_file_contents( string $file_content_base64, string $file_name, string $file_type, string $purpose, bool $as_account = false ) {
+		$body = [
+			'file'       => $file_content_base64,
 			'file_name'  => $file_name,
 			'file_type'  => $file_type,
 			'purpose'    => $purpose,
@@ -924,12 +985,12 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 	/**
 	 * Create a connection token.
 	 *
-	 * @param WP_REST_Request $request request object received.
+	 * @param WP_REST_Request $_unused_request request object received.
 	 *
 	 * @return array
 	 * @throws API_Exception - If request throws.
 	 */
-	public function create_token( $request ) {
+	public function create_token( $_unused_request ) {
 		return $this->request( [], self::CONN_TOKENS_API, self::POST );
 	}
 
@@ -1077,12 +1138,16 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 	/**
 	 * Request capability activation from the server
 	 *
+	 * @deprecated 11.4.0 Use `WCPay\Core\Server\Request\Request_Account_Capability` instead.
+	 *
 	 * @param   string $capability_id  Capability ID.
 	 * @param   bool   $requested      State.
 	 *
 	 * @return  array                   Request result.
 	 */
 	public function request_capability( string $capability_id, bool $requested ) {
+		wc_deprecated_function( __METHOD__, '11.4.0', Request_Account_Capability::class );
+
 		return $this->request(
 			[
 				'capability_id' => $capability_id,
@@ -1120,6 +1185,13 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		bool $collect_payout_requirements = false,
 		?string $referral_code = null
 	): array {
+		/**
+		 * Allows filtering of the arguments sent when fetching onboarding data.
+		 *
+		 * @since 3.1.0
+		 *
+		 * @param array $request_args The onboarding request arguments.
+		 */
 		$request_args = apply_filters(
 			'wc_payments_get_onboarding_data_args',
 			[
@@ -1160,6 +1232,13 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		array $actioned_notes = [],
 		?string $referral_code = null
 	): array {
+		/**
+		 * Allows filtering of the arguments sent when fetching onboarding data.
+		 *
+		 * @since 3.1.0
+		 *
+		 * @param array $request_args The onboarding request arguments.
+		 */
 		$request_args = apply_filters(
 			'wc_payments_get_onboarding_data_args',
 			[
@@ -1986,10 +2065,10 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 	/**
 	 * Updates an existing terminal location.
 	 *
-	 * @param string $location_id The id of the terminal location.
-	 * @param string $display_name The display name of the terminal location.
-	 * @param array  $address {
-	 *     Address partials.
+	 * @param string      $location_id  The id of the terminal location.
+	 * @param string|null $display_name The display name of the terminal location. Null leaves it unchanged.
+	 * @param array|null  $address {
+	 *     Address partials. Null leaves the address unchanged.
 	 *
 	 *     @type string $country     Two-letter country code.
 	 *     @type string $line1       Address line 1.
@@ -2312,7 +2391,7 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 			'customer_name'          => trim( $order->get_formatted_billing_full_name() ),
 			'customer_email'         => $order->get_billing_email(),
 			'fraud_meta_box_type'    => $order->get_meta( '_wcpay_fraud_meta_box_type' ),
-			'ip_address'             => $order->get_customer_ip_address(),
+			'ip_address'             => (string) rest_is_ip_address( $order->get_customer_ip_address() ),
 			'suggested_product_type' => $this->determine_suggested_product_type( $order ),
 		];
 
@@ -2563,6 +2642,10 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 	/**
 	 * Send the request to the WooCommerce Payment API
 	 *
+	 * Note: `idempotency_key` is a reserved transport-layer param key. When present
+	 * in $params it is lifted into the `Idempotency-Key` header and stripped from
+	 * the body — it is never sent to the server as request data.
+	 *
 	 * @param array  $params           - Request parameters to send as either JSON or GET string. Defaults to test_mode=1 if either in dev or test mode, 0 otherwise.
 	 * @param string $api              - The API endpoint to call.
 	 * @param string $method           - The HTTP method to make the request with.
@@ -2584,7 +2667,29 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 			]
 		);
 
+		/**
+		 * Allows filtering of the parameters sent with a WooPayments API request.
+		 *
+		 * @since 4.0.0
+		 *
+		 * @param array  $params The request parameters.
+		 * @param string $api    The API endpoint being requested.
+		 * @param string $method The HTTP method used for the request.
+		 */
 		$params = apply_filters( 'wcpay_api_request_params', $params, $api, $method );
+
+		// Honor a caller-supplied idempotency key (e.g. from an agent-driven
+		// ability) so duplicate retries dedupe to the original result. Lift it out
+		// of the body params either way — it is a transport-layer header, never
+		// request data sent to the server. The (string) cast guards against a
+		// non-string value injected via the wcpay_api_request_params filter. For
+		// GET/DELETE the key is stripped from the params here but intentionally
+		// not added as a header (those methods build a query string, not a body).
+		$caller_idempotency_key = '';
+		if ( is_array( $params ) && isset( $params['idempotency_key'] ) ) {
+			$caller_idempotency_key = (string) $params['idempotency_key'];
+			unset( $params['idempotency_key'] );
+		}
 
 		// Build the URL we want to send the request to.
 		$url = self::ENDPOINT_BASE;
@@ -2596,7 +2701,9 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		} else {
 			$url .= '/' . self::ENDPOINT_REST_BASE;
 		}
-		$url .= '/' . $api;
+		// The HTTP client runs site-specific URLs through sprintf() to insert the blog ID,
+		// so a literal % in the path (e.g. from an ID) must be escaped.
+		$url .= '/' . ( $is_site_specific ? str_replace( '%', '%%', $api ) : $api );
 
 		$headers                 = [];
 		$headers['Content-Type'] = 'application/json; charset=utf-8';
@@ -2610,7 +2717,7 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 			$url          .= '?' . http_build_query( $params );
 			$redacted_url .= '?' . http_build_query( $redacted_params );
 		} else {
-			$headers['Idempotency-Key'] = $this->uuid();
+			$headers['Idempotency-Key'] = '' !== $caller_idempotency_key ? $caller_idempotency_key : $this->uuid();
 			$body                       = wp_json_encode( $params );
 			if ( ! $body ) {
 				throw new API_Exception(
@@ -2621,6 +2728,13 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 			}
 		}
 
+		/**
+		 * Allows filtering of the headers sent with a WooPayments API request.
+		 *
+		 * @since 0.8.2
+		 *
+		 * @param array $headers The request headers.
+		 */
 		$headers        = apply_filters( 'wcpay_api_request_headers', $headers );
 		$stop_trying_at = time() + self::API_TIMEOUT_SECONDS;
 		$retries        = 0;
@@ -2647,7 +2761,7 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 			Logger::info(
 				sprintf( 'API REQUEST (%s): %s %s', $log_request_id, $method, $redacted_url ),
 				[
-					'request' => $request_args,
+					'request' => array_merge( $request_args, [ 'url' => $redacted_url ] ),
 					null !== $body ? [ 'body' => $redacted_params ] : [],
 				]
 			);
@@ -2655,6 +2769,16 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 			try {
 				$response = $this->http_client->remote_request( $request_args, $body, $is_site_specific, $use_user_token );
 
+				/**
+				 * Allows filtering of the raw response returned from a WooPayments API request.
+				 *
+				 * @since 5.0.0
+				 *
+				 * @param array|WP_Error $response The HTTP response (or error) from the request.
+				 * @param string         $method   The HTTP method used for the request.
+				 * @param string         $url      The request URL.
+				 * @param string         $api      The API endpoint being requested.
+				 */
 				$response      = apply_filters( 'wcpay_api_request_response', $response, $method, $url, $api );
 				$response_code = wp_remote_retrieve_response_code( $response );
 
@@ -2744,8 +2868,10 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 
 		// Check error codes for 4xx and 5xx responses.
 		if ( 400 <= $response_code ) {
-			$error_type   = null;
-			$decline_code = null;
+			$error_type        = null;
+			$decline_code      = null;
+			$error_param       = null;
+			$payment_intent_id = null;
 			if ( isset( $response_body['code'] ) && 'amount_too_small' === $response_body['code'] ) {
 				throw new Amount_Too_Small_Exception(
 					$response_body['message'],
@@ -2756,6 +2882,7 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 			} elseif ( isset( $response_body['error'] ) ) {
 				$response_body_error_code = $response_body['error']['code'] ?? $response_body['error']['message_code'] ?? null;
 				$payment_intent_status    = $response_body['error']['payment_intent']['status'] ?? null;
+				$payment_intent_id        = $response_body['error']['payment_intent']['id'] ?? null;
 
 				// We redact the API error message to prevent prompting the merchant to contact Stripe support
 				// when attempting to manually capture an amount greater than what's authorized. Contacting support is unnecessary in this scenario.
@@ -2772,6 +2899,7 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 				$error_code    = $response_body_error_code ?? $response_body['error']['type'] ?? null;
 				$error_message = $response_body['error']['message'] ?? null;
 				$error_type    = $response_body['error']['type'] ?? null;
+				$error_param   = $response_body['error']['param'] ?? null;
 			} elseif ( isset( $response_body['code'] ) ) {
 				$this->maybe_act_on_fraud_prevention( $response_body['code'] );
 
@@ -2797,6 +2925,9 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 
 				$error_code    = $response_body['code'];
 				$error_message = $response_body['message'];
+				// The server identifies the request field that caused the failure (e.g. on a
+				// rejected account settings update) in `data.param`.
+				$error_param = $response_body['data']['param'] ?? null;
 			} else {
 				$error_code    = 'wcpay_client_error_code_missing';
 				$error_message = __( 'Server error. Please try again.', 'woocommerce-payments' );
@@ -2813,10 +2944,18 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 			if ( 'card_declined' === $error_code && isset( $response_body['error']['payment_intent']['charges']['data'][0]['outcome']['seller_message'] ) ) {
 				$merchant_message = $response_body['error']['payment_intent']['charges']['data'][0]['outcome']['seller_message'];
 
-				throw new API_Merchant_Exception( $message, $error_code, $response_code, $merchant_message, $error_type, $decline_code );
+				throw new API_Merchant_Exception( $message, $error_code, $response_code, $merchant_message, $error_type, $decline_code, 0, null, $payment_intent_id );
 			}
 
-			throw new API_Exception( $message, $error_code, $response_code, $error_type, $decline_code );
+			if ( 'wcpay_blocked_by_fraud_rule' === $error_code ) {
+				// The server ships the fired risk filters with the error, so the order can record
+				// which rules blocked the payment without a follow-up API request.
+				$ruleset_results = $response_body['data']['ruleset_results'] ?? null;
+
+				throw new Blocked_By_Fraud_Rules_Exception( $message, is_array( $ruleset_results ) ? $ruleset_results : [], $response_code );
+			}
+
+			throw new API_Exception( $message, $error_code, $response_code, $error_type, $decline_code, 0, null, $error_param, $payment_intent_id );
 		}
 	}
 
@@ -2962,11 +3101,17 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 			$charge_array['payment_intent'] ?? null,
 			$charge_array['refunded'] ?? null,
 			$charge_array['refunds'] ?? null,
-			$charge_array['status'] ?? null
+			$charge_array['status'] ?? null,
+			$charge_array['disputes'] ?? null
 		);
 
 		if ( isset( $charge_array['captured'] ) ) {
 			$charge->set_captured( $charge_array['captured'] );
+		}
+
+		// FEE_BREAKDOWN_FORK_PATCH: remove when envelope is the only path.
+		if ( isset( $charge_array['fee_breakdown_v1'] ) && is_array( $charge_array['fee_breakdown_v1'] ) ) {
+			$charge->set_fee_breakdown_v1( $charge_array['fee_breakdown_v1'] );
 		}
 
 		return $charge;
@@ -3001,22 +3146,6 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		$arr[2] = ( $arr[2] & 0x0fff ) | 0x4000;
 		$arr[3] = ( $arr[3] & 0x3fff ) | 0x8000;
 		return vsprintf( '%08x-%04x-%04x-%04x-%04x%08x', $arr );
-	}
-
-	/**
-	 * Returns a list of fingerprinting metadata to attach to order.
-	 *
-	 * @param string $fingerprint User fingerprint.
-	 *
-	 * @return array List of fingerprinting metadata.
-	 *
-	 * @throws API_Exception If an error occurs.
-	 */
-	private function get_fingerprint_metadata( $fingerprint = '' ): array {
-		$customer_fingerprint_metadata                                    = Buyer_Fingerprinting_Service::get_instance()->get_hashed_data_for_customer( $fingerprint );
-		$customer_fingerprint_metadata['fraud_prevention_data_available'] = true;
-
-		return $customer_fingerprint_metadata;
 	}
 
 	/**

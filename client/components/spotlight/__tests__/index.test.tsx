@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
+import { setupUserWithFakeTimers } from 'jest-utils/user-event-timers';
 import Spotlight from '../index';
 import { SpotlightProps } from '../types';
 
@@ -27,6 +28,10 @@ describe( 'Spotlight Component', () => {
 
 	beforeEach( () => {
 		jest.clearAllMocks();
+	} );
+
+	afterEach( () => {
+		jest.useRealTimers();
 	} );
 
 	it( 'renders the spotlight with all basic elements', () => {
@@ -51,15 +56,25 @@ describe( 'Spotlight Component', () => {
 		expect( screen.getByText( 'Test Heading' ) ).toBeInTheDocument();
 	} );
 
+	it( 'renders primary button', () => {
+		render( <Spotlight { ...defaultProps } /> );
+
+		expect( screen.getByText( 'Activate' ) ).toHaveClass( 'is-primary' );
+	} );
+
 	it( 'renders secondary button when provided', () => {
 		const propsWithSecondary = {
 			...defaultProps,
 			secondaryButtonLabel: 'Learn more',
 			onSecondaryClick: jest.fn(),
 		};
-		render( <Spotlight { ...propsWithSecondary } /> );
+		const { container } = render( <Spotlight { ...propsWithSecondary } /> );
 
-		expect( screen.getByText( 'Learn more' ) ).toBeInTheDocument();
+		const footerButtons = Array.from(
+			container.querySelectorAll( '.wcpay-spotlight__footer button' )
+		).map( ( button ) => button.textContent );
+
+		expect( footerButtons ).toEqual( [ 'Learn more', 'Activate' ] );
 	} );
 
 	it( 'renders footnote when provided', () => {
@@ -72,6 +87,14 @@ describe( 'Spotlight Component', () => {
 		expect(
 			screen.getByText( '*Terms and conditions apply' )
 		).toBeInTheDocument();
+	} );
+
+	it( 'does not render a footnote when none is provided', () => {
+		const { container } = render( <Spotlight { ...defaultProps } /> );
+
+		expect(
+			container.querySelector( '.wcpay-spotlight__footnote' )
+		).not.toBeInTheDocument();
 	} );
 
 	it( 'renders footnote with React component content', () => {
@@ -119,7 +142,7 @@ describe( 'Spotlight Component', () => {
 	} );
 
 	it( 'calls onPrimaryClick but not onDismiss when primary button is clicked', async () => {
-		jest.useFakeTimers();
+		const user = setupUserWithFakeTimers();
 		const onPrimaryClick = jest.fn();
 		const onDismiss = jest.fn();
 
@@ -132,7 +155,7 @@ describe( 'Spotlight Component', () => {
 		);
 
 		const primaryButton = screen.getByText( 'Activate' );
-		await userEvent.click( primaryButton );
+		await user.click( primaryButton );
 
 		expect( onPrimaryClick ).toHaveBeenCalledTimes( 1 );
 
@@ -143,8 +166,6 @@ describe( 'Spotlight Component', () => {
 
 		// onDismiss should NOT be called - backend handles dismissal on activation
 		expect( onDismiss ).not.toHaveBeenCalled();
-
-		jest.useRealTimers();
 	} );
 
 	it( 'calls onSecondaryClick when secondary button is clicked', async () => {
@@ -212,8 +233,6 @@ describe( 'Spotlight Component', () => {
 		await waitFor( () => {
 			expect( screen.getByText( 'Test Heading' ) ).toBeInTheDocument();
 		} );
-
-		jest.useRealTimers();
 	} );
 
 	it( 'renders description with React component content', () => {
@@ -282,8 +301,6 @@ describe( 'Spotlight Component', () => {
 		await waitFor( () => {
 			expect( onView ).toHaveBeenCalledTimes( 1 );
 		} );
-
-		jest.useRealTimers();
 	} );
 
 	describe( 'Accessibility', () => {

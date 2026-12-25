@@ -78,9 +78,24 @@ class WC_Payments_API_Charge implements \JsonSerializable {
 	private $application_fee_amount;
 
 	/**
-	 * Balance transaction that describes the impact of this charge on the account balance
+	 * Server-driven fee breakdown envelope (experimental).
 	 *
-	 * @var array
+	 * When present, order meta and downstream renders should read
+	 * `totals.fee.amount` / `totals.net.amount` from here rather than
+	 * inferring from `application_fee_amount`. See the generic fee-display
+	 * design doc.
+	 *
+	 * FEE_BREAKDOWN_FORK_PATCH: remove when envelope is the only path.
+	 *
+	 * @var array|null
+	 */
+	private $fee_breakdown_v1;
+
+	/**
+	 * Balance transaction that describes the impact of this charge on the account balance.
+	 * Only its ID when the response did not expand it.
+	 *
+	 * @var array|string|null
 	 */
 	private $balance_transaction;
 
@@ -111,6 +126,17 @@ class WC_Payments_API_Charge implements \JsonSerializable {
 	 * @var bool|null
 	 */
 	private $disputed;
+
+	/**
+	 * All dispute objects associated with this charge.
+	 *
+	 * A single charge can be disputed more than once, so the server returns the
+	 * full set here in addition to the singular `$dispute`. Kept additive so the
+	 * existing `$dispute` consumers stay untouched.
+	 *
+	 * @var array|null
+	 */
+	private $disputes;
 
 	/**
 	 * Charge order object
@@ -171,27 +197,28 @@ class WC_Payments_API_Charge implements \JsonSerializable {
 	/**
 	 * WC_Payments_API_Charge constructor.
 	 *
-	 * @param string      $id                     - ID of the charge.
-	 * @param integer     $amount                 - Amount charged.
-	 * @param DateTime    $created                - Time charge created.
-	 * @param array       $payment_method_details - Payment method details object.
-	 * @param string|null $payment_method         - Payment method id.
-	 * @param int|null    $amount_captured        - Amount in cents captured.
-	 * @param int|null    $amount_refunded        - Amount in cents refunded.
-	 * @param int|null    $application_fee_amount - The amount of the application fee requested for the charge.
-	 * @param array       $balance_transaction    - Balance transaction that describes the impact of this charge on the account balance.
-	 * @param array       $billing_details        - Billing information associated with the payment method at the time of the transaction.
-	 * @param string|null $currency               - Charge currency.
-	 * @param array       $dispute                - Charge dispute object.
-	 * @param bool|null   $disputed               - Flag indicating whether the charge has been disputed or not.
-	 * @param array       $order                  - Charge order object.
-	 * @param array       $outcome                - Details about whether the payment was accepted, and why.
-	 * @param bool|null   $paid                   - Flag indicating whether the charge has been paid or not.
-	 * @param array       $paydown                - Charge paydown object.
-	 * @param string|null $payment_intent         - Charge payment intent id.
-	 * @param bool|null   $refunded               - Flag indicating whether the charge has been refunded or not.
-	 * @param array       $refunds                - Charge refunds object.
-	 * @param string|null $status                 - Charge status.
+	 * @param string            $id                     - ID of the charge.
+	 * @param integer           $amount                 - Amount charged.
+	 * @param DateTime          $created                - Time charge created.
+	 * @param array             $payment_method_details - Payment method details object.
+	 * @param string|null       $payment_method         - Payment method id.
+	 * @param int|null          $amount_captured        - Amount in cents captured.
+	 * @param int|null          $amount_refunded        - Amount in cents refunded.
+	 * @param int|null          $application_fee_amount - The amount of the application fee requested for the charge.
+	 * @param array|string|null $balance_transaction    - Balance transaction that describes the impact of this charge on the account balance, or only its ID when not expanded.
+	 * @param array             $billing_details        - Billing information associated with the payment method at the time of the transaction.
+	 * @param string|null       $currency               - Charge currency.
+	 * @param array             $dispute                - Charge dispute object.
+	 * @param bool|null         $disputed               - Flag indicating whether the charge has been disputed or not.
+	 * @param array             $order                  - Charge order object.
+	 * @param array             $outcome                - Details about whether the payment was accepted, and why.
+	 * @param bool|null         $paid                   - Flag indicating whether the charge has been paid or not.
+	 * @param array             $paydown                - Charge paydown object.
+	 * @param string|null       $payment_intent         - Charge payment intent id.
+	 * @param bool|null         $refunded               - Flag indicating whether the charge has been refunded or not.
+	 * @param array             $refunds                - Charge refunds object.
+	 * @param string|null       $status                 - Charge status.
+	 * @param array|null        $disputes               - All dispute objects associated with this charge.
 	 */
 	public function __construct(
 		$id,
@@ -214,7 +241,8 @@ class WC_Payments_API_Charge implements \JsonSerializable {
 		$payment_intent = null,
 		$refunded = null,
 		$refunds = [],
-		$status = null
+		$status = null,
+		$disputes = null
 	) {
 		$this->id                     = $id;
 		$this->amount                 = $amount;
@@ -237,6 +265,7 @@ class WC_Payments_API_Charge implements \JsonSerializable {
 		$this->refunded               = $refunded;
 		$this->refunds                = $refunds;
 		$this->status                 = $status;
+		$this->disputes               = $disputes;
 
 		// Set default properties.
 		$this->captured = false;
@@ -333,9 +362,31 @@ class WC_Payments_API_Charge implements \JsonSerializable {
 	}
 
 	/**
+	 * FEE_BREAKDOWN_FORK_PATCH: remove when envelope is the only path.
+	 *
+	 * Returns the server-driven fee breakdown v1 envelope (experimental).
+	 *
+	 * @return array|null
+	 */
+	public function get_fee_breakdown_v1() {
+		return $this->fee_breakdown_v1;
+	}
+
+	/**
+	 * FEE_BREAKDOWN_FORK_PATCH: remove when envelope is the only path.
+	 *
+	 * Sets the server-driven fee breakdown v1 envelope.
+	 *
+	 * @param array|null $fee_breakdown_v1 The envelope, or null to clear.
+	 */
+	public function set_fee_breakdown_v1( ?array $fee_breakdown_v1 ): void {
+		$this->fee_breakdown_v1 = $fee_breakdown_v1;
+	}
+
+	/**
 	 * Returns the balance transaction associated with this charge
 	 *
-	 * @return array
+	 * @return array|string|null The balance transaction, or only its ID when the response did not expand it.
 	 */
 	public function get_balance_transaction() {
 		return $this->balance_transaction;
@@ -375,6 +426,15 @@ class WC_Payments_API_Charge implements \JsonSerializable {
 	 */
 	public function get_disputed() {
 		return $this->disputed;
+	}
+
+	/**
+	 * Returns all dispute objects associated with this charge
+	 *
+	 * @return array|null
+	 */
+	public function get_disputes() {
+		return $this->disputes;
 	}
 
 	/**
@@ -468,6 +528,7 @@ class WC_Payments_API_Charge implements \JsonSerializable {
 			'currency'               => $this->get_currency(),
 			'dispute'                => $this->get_dispute(),
 			'disputed'               => $this->get_disputed(),
+			'disputes'               => $this->get_disputes(),
 			'order'                  => $this->get_order(),
 			'outcome'                => $this->get_outcome(),
 			'paid'                   => $this->get_paid(),
@@ -477,6 +538,8 @@ class WC_Payments_API_Charge implements \JsonSerializable {
 			'refunded'               => $this->get_refunded(),
 			'refunds'                => $this->get_refunds(),
 			'status'                 => $this->get_status(),
+			// FEE_BREAKDOWN_FORK_PATCH: remove when envelope is the only path.
+			'fee_breakdown_v1'       => $this->get_fee_breakdown_v1(),
 		];
 	}
 }

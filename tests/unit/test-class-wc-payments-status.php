@@ -5,6 +5,10 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Order_Mode;
+use WCPay\Database_Cache;
+
 /**
  * WC_Payments_Status unit tests.
  */
@@ -38,6 +42,13 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 	private $mock_account;
 
 	/**
+	 * Real database cache, so the tests can check what the tools leave behind.
+	 *
+	 * @var Database_Cache
+	 */
+	private $database_cache;
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
@@ -50,10 +61,13 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 		$this->mock_http    = $this->createMock( WC_Payments_Http_Interface::class );
 		$this->mock_account = $this->createMock( WC_Payments_Account::class );
 
+		$this->database_cache = new Database_Cache();
+
 		$this->status = new WC_Payments_Status(
 			$this->mock_gateway,
 			$this->mock_http,
-			$this->mock_account
+			$this->mock_account,
+			$this->database_cache
 		);
 	}
 
@@ -86,11 +100,91 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 
 		$this->assertArrayHasKey( 'name', $clear_cache_tool );
 		$this->assertArrayHasKey( 'button', $clear_cache_tool );
-		$this->assertArrayHasKey( 'desc', $clear_cache_tool );
-		$this->assertArrayHasKey( 'callback', $clear_cache_tool );
 
 		$this->assertStringContainsString( 'Clear', $clear_cache_tool['name'] );
 		$this->assertEquals( 'Clear', $clear_cache_tool['button'] );
+
+		// The tool only refreshes the account data, so it points to the tool that clears the rest.
+		$this->assertStringContainsString( 'refresh the account data', $clear_cache_tool['desc'] );
+		$this->assertStringContainsString( '"Clear WooPayments cached data"', $clear_cache_tool['desc'] );
+		$this->assertStringNotContainsString( 'clear the cached account values', $clear_cache_tool['desc'] );
+		$this->assertStringNotContainsString( 'all of the data', $clear_cache_tool['desc'] );
+		$this->assertSame( [ $this->mock_account, 'refresh_account_data' ], $clear_cache_tool['callback'] );
+	}
+
+	/**
+	 * Test that the clear cached data tool is registered with its copy.
+	 */
+	public function test_clear_cached_data_tool_structure() {
+		$tools = $this->status->debug_tools( [] );
+
+		$this->assertArrayHasKey( 'clear_wcpay_cached_data', $tools );
+		$tool = $tools['clear_wcpay_cached_data'];
+
+		// Not "Clear all": the multi-currency rates and WooPayments' transients survive the tool.
+		$this->assertSame( 'Clear WooPayments cached data', $tool['name'] );
+		$this->assertSame( 'Clear', $tool['button'] );
+		$this->assertStringContainsString( 'refresh the account data instead of clearing it', $tool['desc'] );
+		$this->assertStringContainsString( 'before a WooPayments account is set up', $tool['desc'] );
+		$this->assertSame( [ $this->status, 'clear_cached_data' ], $tool['callback'] );
+	}
+
+	/**
+	 * Clearing all cached data removes every cache entry except the account, including the
+	 * onboarding entries that can block a store with no account.
+	 */
+	public function test_clear_cached_data_deletes_every_cache_entry_except_the_account() {
+		foreach ( Database_Cache::ALL_KEYS as $key ) {
+			$this->database_cache->add( $key, [ 'cached' => $key ] );
+		}
+
+		$result = $this->status->clear_cached_data();
+
+		$this->assertSame( 'WooPayments cached data cleared. The account data was refreshed where possible and kept otherwise.', $result );
+		foreach ( array_diff( Database_Cache::ALL_KEYS, [ Database_Cache::ACCOUNT_KEY ] ) as $key ) {
+			$this->assertFalse( get_option( $key ), "Cache entry $key was not cleared." );
+		}
+	}
+
+	/**
+	 * The account entry is force-refreshed rather than deleted, because a failed refresh keeps the
+	 * previous account data while a deleted entry would make a connected store look disconnected
+	 * until the next successful fetch.
+	 */
+	public function test_clear_cached_data_refreshes_the_account_instead_of_deleting_it() {
+		$this->database_cache->add( Database_Cache::ACCOUNT_KEY, [ 'account_id' => 'acct_123' ] );
+		$this->mock_account->expects( $this->once() )->method( 'refresh_account_data' );
+
+		$this->status->clear_cached_data();
+
+		$this->assertSame( [ 'account_id' => 'acct_123' ], get_option( Database_Cache::ACCOUNT_KEY )['data'] );
+	}
+
+	/**
+	 * Users who cannot manage WooCommerce cannot clear the cached data.
+	 */
+	public function test_clear_cached_data_requires_manage_woocommerce_capability() {
+		$this->database_cache->add( Database_Cache::ONBOARDING_FIELDS_DATA_KEY, [ 'cached' => true ] );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
+		$this->mock_account->expects( $this->never() )->method( 'refresh_account_data' );
+
+		$result = $this->status->clear_cached_data();
+
+		$this->assertSame( 'You do not have permission to run this tool.', $result );
+		$this->assertSame( [ 'cached' => true ], get_option( Database_Cache::ONBOARDING_FIELDS_DATA_KEY )['data'] );
+	}
+
+	/**
+	 * Without an injected cache, the tool falls back to the plugin's shared database cache, so
+	 * code that builds the status class with the original three arguments keeps working.
+	 */
+	public function test_clear_cached_data_uses_the_shared_cache_when_none_is_injected() {
+		$status = new WC_Payments_Status( $this->mock_gateway, $this->mock_http, $this->mock_account );
+		WC_Payments::get_database_cache()->add( Database_Cache::BUSINESS_TYPES_KEY, [ 'cached' => true ] );
+
+		$status->clear_cached_data();
+
+		$this->assertFalse( get_option( Database_Cache::BUSINESS_TYPES_KEY ) );
 	}
 
 	/**
@@ -110,8 +204,8 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 'Delete', $delete_tool['button'] );
 		$this->assertStringContainsString( 'Note:', $delete_tool['desc'] );
 		$this->assertStringContainsString( 'strong class="red"', $delete_tool['desc'] );
-		$this->assertStringContainsString( 'deletes all test mode orders placed via', $delete_tool['desc'] );
-		$this->assertStringContainsString( 'Orders placed via other gateways will not be affected', $delete_tool['desc'] );
+		$this->assertStringContainsString( 'deletes test mode orders whose WooPayments payment succeeded, was authorized, or is still processing', $delete_tool['desc'] );
+		$this->assertStringContainsString( 'Orders with only failed or abandoned attempts and orders placed via other gateways will not be affected', $delete_tool['desc'] );
 		$this->assertStringContainsString( 'cannot be undone', $delete_tool['desc'] );
 	}
 
@@ -130,15 +224,23 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Test that clear_styles_cache deletes the option and returns expected message.
+	 * Test that clear_styles_cache busts the cache (deletes the version AND bumps
+	 * the salt) and returns the expected message. The salt bump is what forces a
+	 * new version for hash-invisible changes; asserting it guards against a revert
+	 * to plain invalidate_styles_cache_version() (which would not bust caches).
 	 */
-	public function test_clear_styles_cache_clears_option_and_returns_message() {
+	public function test_clear_styles_cache_busts_cache_and_returns_message() {
 		update_option( 'wcpay_styles_cache_version', 'test_version' );
+		delete_option( 'wcpay_styles_cache_salt' );
 
 		$result = $this->status->clear_styles_cache();
 
 		$this->assertEquals( 'WooPayments styles cleared', $result );
 		$this->assertFalse( get_option( 'wcpay_styles_cache_version' ) );
+		$this->assertNotEmpty(
+			get_option( 'wcpay_styles_cache_salt' ),
+			'clear_styles_cache() must bump the salt (call bust_styles_cache), not just delete the version.'
+		);
 	}
 
 	/**
@@ -169,15 +271,23 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 		// Create test orders with _wcpay_mode meta.
 		$order1 = wc_create_order();
 		$order1->update_meta_data( '_wcpay_mode', 'test' );
+		$order1->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order1->set_transaction_id( 'pi_test' );
+		$order1->update_meta_data( WC_Payments_Order_Service::INTENT_ID_META_KEY, 'pi_test' );
+		$order1->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, Intent_Status::SUCCEEDED );
 		$order1->save();
 
 		$order2 = wc_create_order();
 		$order2->update_meta_data( '_wcpay_mode', 'test' );
+		$order2->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order2->set_transaction_id( 'pi_test' );
+		$order2->update_meta_data( WC_Payments_Order_Service::INTENT_ID_META_KEY, 'pi_test' );
+		$order2->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, Intent_Status::SUCCEEDED );
 		$order2->save();
 
 		// Create a non-test order that should not be deleted.
 		$order3 = wc_create_order();
-		$order3->update_meta_data( '_wcpay_mode', 'live' );
+		$order3->update_meta_data( '_wcpay_mode', Order_Mode::PRODUCTION );
 		$order3->save();
 
 		$result = $this->status->delete_test_orders();
@@ -205,6 +315,10 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 		// Create single test order.
 		$order = wc_create_order();
 		$order->update_meta_data( '_wcpay_mode', 'test' );
+		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order->set_transaction_id( 'pi_test' );
+		$order->update_meta_data( WC_Payments_Order_Service::INTENT_ID_META_KEY, 'pi_test' );
+		$order->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, Intent_Status::SUCCEEDED );
 		$order->save();
 
 		$result = $this->status->delete_test_orders();
@@ -214,6 +328,141 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 		// Verify order was permanently deleted (no longer exists).
 		$deleted_order = wc_get_order( $order->get_id() );
 		$this->assertFalse( $deleted_order, 'Test order should be permanently deleted' );
+	}
+
+	/**
+	 * Keeps historical attempts and other gateways away from permanent deletion.
+	 *
+	 * @dataProvider provide_test_order_deletion_cases
+	 * @param string $gateway Payment gateway saved on the order.
+	 * @param string $mode Stored WooPayments mode.
+	 * @param string $intent_status Status of the WooPayments attempt.
+	 * @param string $intent_id WooPayments intent ID.
+	 * @param string $transaction_id Current order transaction.
+	 * @param string $order_status WooCommerce order status.
+	 * @param bool   $deleted Whether the order can safely be deleted.
+	 * @param bool   $hpos Whether to use HPOS.
+	 */
+	public function test_delete_test_orders_requires_current_accepted_payment( $gateway, $mode, $intent_status, $intent_id, $transaction_id, $order_status, $deleted, $hpos ) {
+		$this->set_order_storage( $hpos );
+
+		try {
+			$order = wc_create_order();
+			$order->set_payment_method( $gateway );
+			$order->set_status( $order_status );
+			$order->set_transaction_id( $transaction_id );
+			$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, $mode );
+			$order->update_meta_data( WC_Payments_Order_Service::INTENT_ID_META_KEY, $intent_id );
+			$order->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, $intent_status );
+			$order->save();
+			$order_id = $order->get_id();
+
+			$result = $this->status->delete_test_orders();
+
+			if ( $deleted ) {
+				$this->assertFalse( wc_get_order( $order_id ) );
+				$this->assertSame( '1 test order has been permanently deleted.', $result );
+			} else {
+				$preserved = wc_get_order( $order_id );
+				$this->assertInstanceOf( WC_Order::class, $preserved );
+				$this->assertSame( $order_status, $preserved->get_status() );
+				$this->assertSame( $transaction_id, $preserved->get_transaction_id() );
+				$this->assertSame( $mode, $preserved->get_meta( '_wcpay_mode' ) );
+				$this->assertSame( 'No test orders found.', $result );
+			}
+		} finally {
+			if ( isset( $order_id ) && wc_get_order( $order_id ) ) {
+				wc_get_order( $order_id )->delete( true );
+			}
+		}
+	}
+
+	/**
+	 * Historical orders can have a stale gateway as well as stale mode metadata.
+	 *
+	 * @return iterable
+	 */
+	public function provide_test_order_deletion_cases() {
+		$gateway = WC_Payment_Gateway_WCPay::GATEWAY_ID;
+		$test    = Order_Mode::TEST;
+		$paid    = Intent_Status::SUCCEEDED;
+		$failed  = Intent_Status::REQUIRES_PAYMENT_METHOD;
+		$cases   = [
+			'COD after decline'                => [ 'cod', $test, $failed, 'pi_declined', 'pi_declined', 'processing', false ],
+			'bank transfer after decline'      => [ 'bacs', $test, $failed, 'pi_declined', 'pi_declined', 'on-hold', false ],
+			'other card gateway'               => [ 'stripe', $test, $failed, 'pi_declined', 'ch_other', 'completed', false ],
+			'other gateway after test payment' => [ 'cod', $test, $paid, 'pi_test', 'pi_test', 'processing', false ],
+			'stale gateway after decline'      => [ $gateway, $test, $failed, 'pi_declined', 'pi_declined', 'processing', false ],
+			'stale gateway without status'     => [ $gateway, $test, '', 'pi_declined', 'pi_declined', 'completed', false ],
+			'abandoned authentication'         => [ $gateway, $test, Intent_Status::REQUIRES_ACTION, 'pi_test', 'pi_test', 'pending', false ],
+			'unconfirmed intent'               => [ $gateway, $test, Intent_Status::REQUIRES_CONFIRMATION, 'pi_test', 'pi_test', 'pending', false ],
+			'cancelled authorization'          => [ $gateway, $test, Intent_Status::CANCELED, 'pi_test', 'pi_test', 'cancelled', false ],
+			'failed test order'                => [ $gateway, $test, $failed, 'pi_test', 'pi_test', 'failed', false ],
+			'no payment intent'                => [ $gateway, $test, $paid, '', '', 'completed', false ],
+			'no current transaction'           => [ $gateway, $test, $paid, 'pi_test', '', 'completed', false ],
+			'another current transaction'      => [ $gateway, $test, $paid, 'pi_test', 'pi_other', 'completed', false ],
+			'gateway prefix collision'         => [ 'woocommerce_payments_otherplugin', $test, $failed, 'pi_test', 'pi_test', 'processing', false ],
+			'gateway without family delimiter' => [ 'woocommerce_paymentscustom', $test, $paid, 'pi_test', 'pi_test', 'processing', false ],
+			'no gateway'                       => [ '', $test, $paid, 'pi_test', 'pi_test', 'processing', false ],
+			'live payment'                     => [ $gateway, Order_Mode::PRODUCTION, $paid, 'pi_live', 'pi_live', 'processing', false ],
+			'noncanonical mode'                => [ $gateway, 'TEST', $paid, 'pi_test', 'pi_test', 'processing', false ],
+			'no mode'                          => [ $gateway, '', $paid, 'pi_test', 'pi_test', 'processing', false ],
+			'card payment'                     => [ $gateway, $test, $paid, 'pi_test', 'pi_test', 'processing', true ],
+			'completed payment'                => [ $gateway, $test, $paid, 'pi_test', 'pi_test', 'completed', true ],
+			'refunded test payment'            => [ $gateway, $test, $paid, 'pi_test', 'pi_test', 'refunded', true ],
+			'authorization'                    => [ $gateway, $test, Intent_Status::REQUIRES_CAPTURE, 'pi_test', 'pi_test', 'on-hold', true ],
+			'asynchronous payment'             => [ $gateway . '_sepa_debit', $test, Intent_Status::PROCESSING, 'pi_test', 'pi_test', 'on-hold', true ],
+			'disabled legacy payment method'   => [ $gateway . '_giropay', $test, $paid, 'pi_test', 'pi_test', 'completed', true ],
+			'zero-value setup intent'          => [ $gateway, $test, $paid, 'seti_test', 'seti_test', 'completed', true ],
+		];
+
+		foreach ( $cases as $name => $case ) {
+			yield 'CPT: ' . $name => array_merge( $case, [ false ] );
+			yield 'HPOS: ' . $name => array_merge( $case, [ true ] );
+		}
+	}
+
+	/**
+	 * Refunds can appear in the order query but do not own payment details.
+	 *
+	 * @dataProvider provide_order_storage_modes
+	 * @param bool $hpos Whether to use HPOS.
+	 */
+	public function test_delete_test_orders_preserves_tagged_refunds( $hpos ) {
+		$this->set_order_storage( $hpos );
+
+		try {
+			$order = wc_create_order();
+			$order->set_payment_method( 'cod' );
+			$order->save();
+			$refund = new WC_Order_Refund();
+			$refund->set_parent_id( $order->get_id() );
+			$refund->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, Order_Mode::TEST );
+			$refund->save();
+
+			$result = $this->status->delete_test_orders();
+
+			$this->assertSame( 'No test orders found.', $result );
+			$this->assertInstanceOf( WC_Order::class, wc_get_order( $order->get_id() ) );
+			$this->assertInstanceOf( WC_Order_Refund::class, wc_get_order( $refund->get_id() ) );
+			$this->assertSame( 'test', wc_get_order( $refund->get_id() )->get_meta( '_wcpay_mode' ) );
+		} finally {
+			if ( isset( $order ) ) {
+				$order->delete( true );
+			}
+		}
+	}
+
+	/**
+	 * Storage backends supported by the deletion tool.
+	 *
+	 * @return array
+	 */
+	public function provide_order_storage_modes() {
+		return [
+			'CPT'  => [ false ],
+			'HPOS' => [ true ],
+		];
 	}
 
 	/**
@@ -242,10 +491,18 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 		// Create test orders with _wcpay_mode meta.
 		$order1 = wc_create_order();
 		$order1->update_meta_data( '_wcpay_mode', 'test' );
+		$order1->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order1->set_transaction_id( 'pi_test' );
+		$order1->update_meta_data( WC_Payments_Order_Service::INTENT_ID_META_KEY, 'pi_test' );
+		$order1->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, Intent_Status::SUCCEEDED );
 		$order1->save();
 
 		$order2 = wc_create_order();
 		$order2->update_meta_data( '_wcpay_mode', 'test' );
+		$order2->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order2->set_transaction_id( 'pi_test' );
+		$order2->update_meta_data( WC_Payments_Order_Service::INTENT_ID_META_KEY, 'pi_test' );
+		$order2->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, Intent_Status::SUCCEEDED );
 		$order2->save();
 
 		// Mock that the current user is missing the manage_woocommerce capability.
@@ -283,8 +540,10 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 		$this->status->render_status_report_section();
 		$output = ob_get_clean();
 
-		$this->assertStringContainsString( 'Dev Mode', $output );
-		$this->assertStringContainsString( 'Disabled', $output );
+		$this->assertMatchesRegularExpression(
+			'#data-export-label="Dev Mode">(?:(?!</tr>).)*<td>\s*Disabled\s*</td>\s*</tr>#s',
+			$output
+		);
 	}
 
 	/**
@@ -300,7 +559,7 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturn( [ 'card' ] );
 		$this->mock_gateway->method( 'is_payment_request_enabled' )->willReturn( false );
 		$this->mock_gateway->method( 'get_option' )->willReturnCallback(
-			function ( $key, $default = null ) {
+			function ( $key, $default_value = null ) {
 				$map = [
 					'current_protection_level'       => 'standard',
 					'manual_capture'                 => 'no',
@@ -312,7 +571,7 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 				if ( strpos( $key, 'express_checkout_' ) === 0 ) {
 					return [];
 				}
-				return $default;
+				return $default_value;
 			}
 		);
 	}

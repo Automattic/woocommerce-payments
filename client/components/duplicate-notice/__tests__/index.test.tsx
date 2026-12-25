@@ -2,30 +2,39 @@
  * External dependencies
  */
 import React from 'react';
-import { render, fireEvent, screen, cleanup } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
  */
 import DuplicateNotice from '..';
 import { saveOption } from 'wcpay/data/settings/actions';
+import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 
 jest.mock( 'wcpay/data/settings/actions', () => ( {
 	saveOption: jest.fn(),
 } ) );
 
 const mockSaveOption = saveOption as jest.MockedFunction< any >;
+const noticeText =
+	'This payment method is enabled by other extensions. Review extensions to improve the shopper experience.';
 
 describe( 'DuplicateNotice', () => {
+	let restoreAnnouncements: () => void;
+	beforeEach( () => {
+		restoreAnnouncements = preserveWordPressAnnouncements();
+	} );
+
 	afterEach( () => {
-		cleanup();
+		restoreAnnouncements();
 	} );
 
 	test( 'does not render when the payment method is dismissed', () => {
 		const dismissedDuplicateNotices = {
 			bancontact: [ 'woocommerce_payments' ],
 		};
-		render(
+		const { container } = render(
 			<DuplicateNotice
 				paymentMethod="bancontact"
 				gatewaysEnablingPaymentMethod={ [ 'woocommerce_payments' ] }
@@ -34,8 +43,8 @@ describe( 'DuplicateNotice', () => {
 			/>
 		);
 		expect(
-			screen.queryByText(
-				'This payment method is enabled by other extensions. Review extensions to improve the shopper experience.'
+			within( container ).queryByText(
+				/This payment method is enabled by other extensions/
 			)
 		).not.toBeInTheDocument();
 	} );
@@ -45,7 +54,7 @@ describe( 'DuplicateNotice', () => {
 			bancontact: [ 'woocommerce_payments' ],
 		};
 
-		render(
+		const { container } = render(
 			<DuplicateNotice
 				paymentMethod="bancontact"
 				gatewaysEnablingPaymentMethod={ [
@@ -57,15 +66,17 @@ describe( 'DuplicateNotice', () => {
 			/>
 		);
 		expect(
-			screen.getByText(
-				'This payment method is enabled by other extensions. Review extensions to improve the shopper experience.'
+			within( container ).getByText(
+				/This payment method is enabled by other extensions/
 			)
+		).toHaveTextContent( noticeText );
+		expect(
+			screen.getByText( noticeText, { selector: '[aria-live="polite"]' } )
 		).toBeInTheDocument();
-		cleanup();
 	} );
 
 	test( 'renders correctly when the payment method is not dismissed', () => {
-		render(
+		const { container } = render(
 			<DuplicateNotice
 				paymentMethod="card"
 				gatewaysEnablingPaymentMethod={ [ 'woocommerce_payments' ] }
@@ -74,14 +85,16 @@ describe( 'DuplicateNotice', () => {
 			/>
 		);
 		expect(
-			screen.getByText(
-				'This payment method is enabled by other extensions. Review extensions to improve the shopper experience.'
+			within( container ).getByText(
+				/This payment method is enabled by other extensions/
 			)
+		).toHaveTextContent( noticeText );
+		expect(
+			screen.getByText( noticeText, { selector: '[aria-live="polite"]' } )
 		).toBeInTheDocument();
-		cleanup();
 	} );
 
-	test( 'dismissal process triggers appropriate actions', () => {
+	test( 'dismissal persists the payment method and its gateways', async () => {
 		const paymentMethod = 'ideal';
 		const props = {
 			paymentMethod: paymentMethod,
@@ -89,39 +102,49 @@ describe( 'DuplicateNotice', () => {
 			dismissedNotices: {},
 			setDismissedDuplicateNotices: jest.fn(),
 		};
-		const { container } = render( <DuplicateNotice { ...props } /> );
-		const dismissButton = container.querySelector(
-			'.components-button.components-notice__dismiss.has-icon'
+		const originalDismissal = Object.getOwnPropertyDescriptor(
+			wcpaySettings,
+			'dismissedDuplicateNotices'
 		);
-		if ( dismissButton ) {
-			fireEvent.click( dismissButton );
-		} else {
-			throw new Error( 'Dismiss button not found' );
+		render( <DuplicateNotice { ...props } /> );
+		try {
+			await userEvent.click(
+				screen.getByRole( 'button', { name: 'Close' } )
+			);
+			expect( props.setDismissedDuplicateNotices ).toHaveBeenCalledWith( {
+				ideal: [ 'woocommerce_payments' ],
+			} );
+			expect( mockSaveOption ).toHaveBeenCalledWith(
+				'wcpay_duplicate_payment_method_notices_dismissed',
+				{ ideal: [ 'woocommerce_payments' ] }
+			);
+		} finally {
+			if ( originalDismissal ) {
+				Object.defineProperty(
+					wcpaySettings,
+					'dismissedDuplicateNotices',
+					originalDismissal
+				);
+			} else {
+				Reflect.deleteProperty(
+					wcpaySettings,
+					'dismissedDuplicateNotices'
+				);
+			}
 		}
-
-		// Check if local state update function and Redux action dispatcher are called correctly
-		expect( props.setDismissedDuplicateNotices ).toHaveBeenCalledWith( {
-			[ paymentMethod ]: [ 'woocommerce_payments' ],
-		} );
-		expect( mockSaveOption ).toHaveBeenCalledWith(
-			'wcpay_duplicate_payment_method_notices_dismissed',
-			{ [ paymentMethod ]: [ 'woocommerce_payments' ] }
-		);
 	} );
 
-	test( 'clicking on the Review extensions link navigates correctly', () => {
-		const { getByText } = render(
+	test( 'links to the payment methods settings to review extensions', () => {
+		render(
 			<DuplicateNotice
-				{ ...{
-					paymentMethod: 'ideal',
-					gatewaysEnablingPaymentMethod: [],
-					dismissedNotices: {},
-					setDismissedDuplicateNotices: jest.fn(),
-				} }
+				paymentMethod="ideal"
+				gatewaysEnablingPaymentMethod={ [] }
+				dismissedNotices={ {} }
+				setDismissedDuplicateNotices={ jest.fn() }
 			/>
 		);
 		expect(
-			getByText( 'Review extensions' ).closest( 'a' )
+			screen.getByRole( 'link', { name: 'Review extensions' } )
 		).toHaveAttribute( 'href', 'admin.php?page=wc-settings&tab=checkout' );
 	} );
 } );

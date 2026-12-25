@@ -13,8 +13,12 @@ import { useUserPreferences } from '@woocommerce/data';
  * Internal dependencies
  */
 import Authorizations, { AuthorizationsList } from '..';
-import { useAuthorizations, useAuthorizationsSummary } from 'wcpay/data';
+import {
+	useAuthorizations,
+	useAuthorizationsSummary,
+} from 'wcpay/data/authorizations';
 import { Authorization } from 'wcpay/types/authorizations';
+import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
 
 // Workaround for mocking @wordpress/data.
 // See https://github.com/WordPress/gutenberg/issues/15031
@@ -32,7 +36,7 @@ jest.mock( '@wordpress/data', () => ( {
 	withSelect: jest.fn( () => jest.fn() ),
 } ) );
 
-jest.mock( 'wcpay/data', () => ( {
+jest.mock( 'wcpay/data/authorizations', () => ( {
 	useAuthorizations: jest.fn(),
 	useAuthorizationsSummary: jest.fn(),
 	useAuthorization: jest.fn( () => ( {
@@ -91,6 +95,7 @@ declare const global: {
 const getMockAuthorizations: () => Authorization[] = () => [
 	{
 		created: '2020-01-02 17:46:02',
+		source: PAYMENT_METHOD_IDS.KLARNA,
 		captured: false,
 		order_id: 24,
 		risk_level: 2,
@@ -173,6 +178,13 @@ describe( 'Authorizations list', () => {
 		} );
 
 		const { container } = render( <AuthorizationsList /> );
+
+		expect(
+			screen.getByText( 'Jan 29, 2020 / 7:00PM' )
+		).toBeInTheDocument();
+		expect(
+			screen.getByText( 'Jan 10, 2020 / 12:46PM' )
+		).toBeInTheDocument();
 		expect( container ).toMatchSnapshot();
 	} );
 
@@ -223,12 +235,10 @@ describe( 'Authorizations list', () => {
 			expectSortingToBe( 'created', 'asc' );
 		} );
 
-		test( 'sorts by capture by field', async () => {
-			await sortBy( 'Capture by' );
-			expectSortingToBe( 'capture_by', 'desc' );
-
-			await sortBy( 'Capture by' );
-			expectSortingToBe( 'capture_by', 'asc' );
+		test( 'does not offer to sort mixed payment methods by deadline', () => {
+			expect(
+				screen.queryByRole( 'button', { name: 'Capture by' } )
+			).not.toBeInTheDocument();
 		} );
 
 		test( 'renders table summary only when the authorization summary data is available', () => {

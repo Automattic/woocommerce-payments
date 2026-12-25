@@ -16,11 +16,37 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class WC_Payments_Payment_Request_Session {
 	/**
+	 * Nonce action that lets product-page requests use their own isolated tokenized cart session.
+	 * It lives here because this class loads even when WC_Payments::init() bails early.
+	 */
+	const TOKENIZED_CART_SESSION_NONCE_ACTION = 'woopayments_tokenized_cart_session_nonce';
+
+	/**
+	 * Issuer of the tokenized cart session tokens.
+	 */
+	private const SESSION_TOKEN_ISSUER = 'woopayments/product-page';
+
+	/**
 	 * Name of the parameter added to the "order received" page for orders placed with the custom session handler on product pages.
 	 *
 	 * @var string Name of the parameter.
 	 */
 	private static $prevent_empty_cart_parameter = 'woopayments-custom-session';
+
+	/**
+	 * Query args of requests that fill the cart from an order or subscription: paying for an order, ordering again,
+	 * and the WooCommerce Subscriptions renewal, early renewal, resubscribe and switch links.
+	 * Only these names are known; an extension that fills the cart from an order under another query arg isn't covered.
+	 */
+	private const CART_SETUP_QUERY_ARGS = [
+		'pay_for_order',
+		'order-pay',
+		'order_again',
+		'subscription_renewal',
+		'subscription_renewal_early',
+		'resubscribe',
+		'switch-subscription',
+	];
 
 	/**
 	 * Used as a temporary reference to cart data, so it can be restored later.
@@ -81,9 +107,7 @@ class WC_Payments_Payment_Request_Session {
 	}
 
 	/**
-	 * Ensuring that the return URL for the "order received" page contains a query string parameter
-	 * that can later be identified to ensure we don't clear the cart.
-	 * This function is only executed when we're using the custom session handler on Store API requests.
+	 * Mark the order-received URL so a purchase from the isolated product cart leaves the shopper's regular cart intact.
 	 *
 	 * @param string $return_url The URL for the "Order received" page.
 	 *
@@ -94,17 +118,41 @@ class WC_Payments_Payment_Request_Session {
 	}
 
 	/**
-	 * Check if the $_SERVER global has order received URL slug in its 'REQUEST_URI' value - just like `wcs_is_order_received_page`.
+	 * Whether this request is the "order received" page of an order placed from the isolated product-page cart.
 	 *
-	 * Similar to WooCommerce's is_custom_session_order_received_page(), but can be used before the $wp's query vars are setup, which is essential
-	 * when preventing the cart from being emptied on the "order received" page, if the order has been placed with WooPayments GooglePay/ApplePay on the product page.
+	 * Reads REQUEST_URI because it runs at `plugins_loaded`, before WordPress parses the URL, so `is_order_received_page()` isn't usable yet.
+	 * Only `store_api_order_received_return_url()` adds the marker, to receipt URLs, and WooCommerce always puts the order `key` on those.
+	 * Checking both avoids matching the endpoint slug, which stores rename in settings and translation plugins rename through `woocommerce_get_query_vars`.
 	 *
 	 * @return bool
 	 **/
 	private function is_custom_session_order_received_page() {
 		// ignoring because we're not storing the value anywhere, just checking its existence.
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-		return ( false !== strpos( $_SERVER['REQUEST_URI'], 'order-received' ) ) && ( false !== strpos( $_SERVER['REQUEST_URI'], self::$prevent_empty_cart_parameter ) );
+		$query = (string) wp_parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_QUERY );
+
+		// This runs on every request, so skip parsing (and the `wp_parse_str` filter) when the marker can't be there.
+		if ( false === strpos( $query, self::$prevent_empty_cart_parameter ) ) {
+			return false;
+		}
+
+		$query_args = [];
+		wp_parse_str( $query, $query_args );
+
+		if ( ! isset( $query_args[ self::$prevent_empty_cart_parameter ], $query_args['key'] )
+			|| ! is_string( $query_args['key'] )
+			|| '' === $query_args['key'] ) {
+			return false;
+		}
+
+		// These fill the cart from an order or subscription, which needs WooCommerce's cart session to empty the cart first.
+		foreach ( self::CART_SETUP_QUERY_ARGS as $cart_setup_query_arg ) {
+			if ( isset( $query_args[ $cart_setup_query_arg ] ) ) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**
@@ -116,8 +164,8 @@ class WC_Payments_Payment_Request_Session {
 		return JsonWebToken::create(
 			[
 				'session_id' => WC()->session->session_id,
-				'exp'        => time() + intval( apply_filters( 'wc_session_expiration', DAY_IN_SECONDS * 2 ) ),
-				'iss'        => 'woopayments/product-page',
+				'exp'        => time() + intval( apply_filters( 'wc_session_expiration', DAY_IN_SECONDS * 2 ) ), // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WooCommerce core hook, not defined by WooPayments.
+				'iss'        => self::SESSION_TOKEN_ISSUER,
 			],
 			'@' . wp_salt()
 		);
@@ -169,7 +217,8 @@ class WC_Payments_Payment_Request_Session {
 	 */
 	public function add_payment_request_store_api_session_handler( $default_session_handler ) {
 		$nonce = wc_clean( wp_unslash( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION_NONCE'] ?? null ) );
-		if ( ! wp_verify_nonce( $nonce, 'woopayments_tokenized_cart_session_nonce' ) ) {
+		// This runs on every request; most have no header, so skip loading the current user for the nonce check.
+		if ( empty( $nonce ) || ! wp_verify_nonce( $nonce, self::TOKENIZED_CART_SESSION_NONCE_ACTION ) ) {
 			return $default_session_handler;
 		}
 
@@ -183,9 +232,13 @@ class WC_Payments_Payment_Request_Session {
 
 		// checking if the token is valid, if it's provided.
 		// there can also be a case where the token is not provided, but we should still use the custom session handler.
+		// WooCommerce signs its own tokens, such as Store API Cart-Tokens and checkout links, with the same secret, so the issuer is checked too.
 		$cart_token = wc_clean( wp_unslash( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION'] ?? null ) );
 		if (
-			$cart_token && ! JsonWebToken::validate( $cart_token, '@' . wp_salt() )
+			$cart_token && (
+				! JsonWebToken::validate( $cart_token, '@' . wp_salt() ) ||
+				self::SESSION_TOKEN_ISSUER !== ( JsonWebToken::get_parts( $cart_token )->payload->iss ?? null )
+			)
 		) {
 			return $default_session_handler;
 		}

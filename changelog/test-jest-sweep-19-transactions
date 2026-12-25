@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Match transaction amounts to their table columns in Jest.

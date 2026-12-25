@@ -26,12 +26,12 @@ class WooCommerceProductAddOns extends BaseCompatibility {
 	public function init() {
 		// Add needed actions and filters if Product Add Ons is active.
 		if ( class_exists( 'WC_Product_Addons' ) ) {
-			if ( ! is_admin() && ! defined( 'DOING_CRON' ) ) {
+			if ( ! Utils::is_admin_request() && ! defined( 'DOING_CRON' ) ) {
 				add_filter( 'woocommerce_product_addons_option_price_raw', [ $this, 'get_addons_price' ], 50, 2 );
 				add_filter( 'woocommerce_product_addons_price_raw', [ $this, 'get_addons_price' ], 50, 2 );
 				add_filter( 'woocommerce_product_addons_params', [ $this, 'product_addons_params' ], 50, 1 );
 				add_filter( 'woocommerce_product_addons_get_item_data', [ $this, 'get_item_data' ], 50, 3 );
-				add_filter( 'woocommerce_product_addons_update_product_price', [ $this, 'update_product_price' ], 50, 4 );
+				add_filter( 'woocommerce_product_addons_update_product_price', [ $this, 'update_product_price' ], 50, 3 );
 				add_filter( 'woocommerce_product_addons_order_line_item_meta', [ $this, 'order_line_item_meta' ], 50, 4 );
 				add_filter( MultiCurrency::FILTER_PREFIX . 'should_convert_product_price', [ $this, 'should_convert_product_price' ], 50, 2 );
 			}
@@ -46,15 +46,15 @@ class WooCommerceProductAddOns extends BaseCompatibility {
 	/**
 	 * Checks to see if the product's price should be converted.
 	 *
-	 * @param bool   $return  Whether to convert the product's price or not. Default is true.
-	 * @param object $product Product object to test.
+	 * @param bool   $should_convert Whether to convert the product's price or not. Default is true.
+	 * @param object $product        Product object to test.
 	 *
 	 * @return bool True if it should be converted.
 	 */
-	public function should_convert_product_price( bool $return, $product ): bool {
+	public function should_convert_product_price( bool $should_convert, $product ): bool {
 		// If it's already false, return it.
-		if ( ! $return ) {
-			return $return;
+		if ( ! $should_convert ) {
+			return $should_convert;
 		}
 
 		// Check for cart items to see if they have already been converted.
@@ -62,7 +62,7 @@ class WooCommerceProductAddOns extends BaseCompatibility {
 			return false;
 		}
 
-		return $return;
+		return $should_convert;
 	}
 
 	/**
@@ -120,7 +120,7 @@ class WooCommerceProductAddOns extends BaseCompatibility {
 		 *
 		 * @param boolean
 		 */
-		$add_price_to_value = apply_filters( 'woocommerce_addons_add_cart_price_to_value', false, $cart_item );
+		$add_price_to_value = apply_filters( 'woocommerce_addons_add_cart_price_to_value', false, $cart_item ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle -- WooCommerce Product Add-Ons hook, not defined by WooPayments.
 
 		if ( 0.0 === (float) $addon['price'] ) {
 			$value .= '';
@@ -193,16 +193,6 @@ class WooCommerceProductAddOns extends BaseCompatibility {
 
 		// TODO: Check compat with Smart Coupons.
 		// Compatibility with Smart Coupons self declared gift amount purchase.
-		$credit_called = ! empty( $_POST['credit_called'] ) ? $_POST['credit_called'] : null;  // phpcs:ignore
-		if ( empty( $price ) && ! empty( $credit_called ) ) {
-			// Variable $_POST['credit_called'] is an array.
-			if ( isset( $credit_called[ $cart_item['data']->get_id() ] ) ) {
-				$price         = (float) $credit_called[ $cart_item['data']->get_id() ];
-				$regular_price = $price;
-				$sale_price    = $price;
-			}
-		}
-
 		if ( empty( $price ) && ! empty( $cart_item['credit_amount'] ) ) {
 			$price         = (float) $cart_item['credit_amount'];
 			$regular_price = $price;
@@ -264,6 +254,7 @@ class WooCommerceProductAddOns extends BaseCompatibility {
 	 */
 	public function order_line_item_meta( array $meta_data, array $addon, \WC_Order_Item_Product $item, array $values ): array {
 
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WooCommerce Product Add-Ons hook, not defined by WooPayments.
 		$add_price_to_value = apply_filters( 'woocommerce_addons_add_order_price_to_value', false, $item );
 
 		$value = $addon['value'];
@@ -321,11 +312,11 @@ class WooCommerceProductAddOns extends BaseCompatibility {
 	 *
 	 * @param float       $price    Price to get converted.
 	 * @param int         $quantity Quantity of the product selected.
-	 * @param \WC_Product $product  WC_Product related to the price.
+	 * @param \WC_Product $_unused_product  WC_Product related to the price.
 	 *
 	 * @return float Adjusted price.
 	 */
-	public function get_product_calculation_price( float $price, int $quantity, \WC_Product $product ): float {
+	public function get_product_calculation_price( float $price, int $quantity, \WC_Product $_unused_product ): float {
 		return $this->multi_currency->get_price( $price / $quantity, 'product' ) * $quantity;
 	}
 }

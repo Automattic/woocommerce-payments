@@ -5,36 +5,38 @@ import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 // eslint-disable-next-line import/no-unresolved
-import { addAction } from '@wordpress/hooks';
+import { addAction, removeAction } from '@wordpress/hooks';
 
 /**
  * Internal dependencies
  */
 import CheckoutPageSaveUser from '../checkout-page-save-user';
+import BlocksCheckoutPageSaveUser from '../blocks-checkout-page-save-user';
 import useWooPayUser from '../../hooks/use-woopay-user';
 import useSelectedPaymentMethod from '../../hooks/use-selected-payment-method';
 import request from '../../../../checkout/utils/request';
 import { getConfig } from 'utils/checkout';
-import { useDispatch } from '@wordpress/data';
+import { useDispatch, useSelect } from '@wordpress/data';
 
+const jQueryActions = new Set();
 const jQueryMock = ( selector ) => {
 	if ( typeof selector === 'function' ) {
 		return selector( jQueryMock );
 	}
 
 	return {
-		on: ( event, callbackOrSelector, callback2 ) =>
+		on: ( event, callbackOrSelector, callback2 ) => {
+			const delegated = typeof callbackOrSelector === 'string';
+			const hook = `payment-request-test.jquery-event.${ selector }${
+				delegated ? `.${ callbackOrSelector }` : ''
+			}.${ event }`;
+			jQueryActions.add( hook );
 			addAction(
-				`payment-request-test.jquery-event.${ selector }${
-					typeof callbackOrSelector === 'string'
-						? `.${ callbackOrSelector }`
-						: ''
-				}.${ event }`,
+				hook,
 				'tests',
-				typeof callbackOrSelector === 'string'
-					? callback2
-					: callbackOrSelector
-			),
+				delegated ? callback2 : callbackOrSelector
+			);
+		},
 		val: () => null,
 		is: () => null,
 		remove: () => null,
@@ -46,15 +48,6 @@ jest.mock( '../../hooks/use-selected-payment-method', () => jest.fn() );
 jest.mock( 'utils/checkout', () => ( {
 	getConfig: jest.fn(),
 } ) );
-jest.mock(
-	'@woocommerce/blocks-checkout',
-	() => ( {
-		ValidationInputError: () => {
-			return <div>Dummy error element</div>;
-		},
-	} ),
-	{ virtual: true }
-);
 jest.mock( '../../../../checkout/utils/request', () => jest.fn() );
 
 jest.mock( '@wordpress/data' );
@@ -82,28 +75,58 @@ jest.mock( 'tracks', () => ( {
 	},
 } ) );
 
-jest.mock(
-	'@woocommerce/block-data',
-	() => ( {
-		VALIDATION_STORE_KEY: 'wc/store/validation',
-	} ),
-	{ virtual: true }
-);
+// The block checkout stores the section reads, by key, with the given payment method active.
+const blocksCheckoutStoresWith = ( activePaymentMethod ) => ( {
+	'wc/store/checkout': {
+		isProcessing: () => false,
+		getUseShippingAsBilling: () => true,
+	},
+	'wc/store/payment': {
+		getActivePaymentMethod: () => activePaymentMethod,
+	},
+} );
 
-const BlocksCheckoutEnvironmentMock = ( { children } ) => (
+const BlocksCheckoutEnvironmentMock = ( {
+	children,
+	phoneFields = [ 'phone', 'billing-phone', 'shipping-phone' ],
+} ) => (
 	<div>
 		<button className="wc-block-components-checkout-place-order-button">
 			Place order
 		</button>
-		<input type="text" id="phone" value="+12015555551" />
-		<input type="text" id="shipping-phone" value="+12015555552" />
-		<input type="text" id="billing-phone" value="+12015555553" />
+		{ phoneFields.includes( 'phone' ) && (
+			<input type="text" id="phone" defaultValue="+12015555551" />
+		) }
+		{ phoneFields.includes( 'shipping-phone' ) && (
+			<input
+				type="text"
+				id="shipping-phone"
+				defaultValue="+12015555552"
+			/>
+		) }
+		{ phoneFields.includes( 'billing-phone' ) && (
+			<input type="text" id="billing-phone" defaultValue="+12015555553" />
+		) }
 		{ children }
 	</div>
 );
 
+const blocksCheckout = ( phoneFields ) => (
+	<BlocksCheckoutEnvironmentMock phoneFields={ phoneFields }>
+		<BlocksCheckoutPageSaveUser />
+	</BlocksCheckoutEnvironmentMock>
+);
+
 describe( 'CheckoutPageSaveUser', () => {
+	const globalKeys = [ '$', 'jQuery', 'wc', 'wcSettings', 'wcpaySettings' ];
+	let originalGlobals;
+	let blocksCheckoutStores;
+
 	beforeEach( () => {
+		originalGlobals = globalKeys.map( ( key ) => [
+			key,
+			Object.getOwnPropertyDescriptor( window, key ),
+		] );
 		global.$ = jQueryMock;
 		global.jQuery = jQueryMock;
 		useDispatch.mockImplementation( () => {
@@ -114,6 +137,17 @@ describe( 'CheckoutPageSaveUser', () => {
 				setShippingAddress: jest.fn(),
 			};
 		} );
+		blocksCheckoutStores = blocksCheckoutStoresWith(
+			'woocommerce_payments'
+		);
+		useSelect.mockImplementation( ( mapSelect ) =>
+			mapSelect( ( storeKey ) => blocksCheckoutStores[ storeKey ] )
+		);
+		window.wc = {
+			blocksCheckout: {
+				ValidationInputError: () => <div>Dummy error element</div>,
+			},
+		};
 
 		useWooPayUser.mockImplementation( () => false );
 		request.mockImplementation( () => ( { then() {} } ) );
@@ -145,6 +179,17 @@ describe( 'CheckoutPageSaveUser', () => {
 	} );
 
 	afterEach( () => {
+		for ( const hook of jQueryActions ) {
+			removeAction( hook, 'tests' );
+		}
+		jQueryActions.clear();
+		for ( const [ key, descriptor ] of originalGlobals ) {
+			if ( descriptor ) {
+				Object.defineProperty( window, key, descriptor );
+			} else {
+				delete window[ key ];
+			}
+		}
 		jest.resetAllMocks();
 	} );
 
@@ -202,6 +247,19 @@ describe( 'CheckoutPageSaveUser', () => {
 		).not.toBeInTheDocument();
 	} );
 
+	it( 'should not render checkbox for saving WooPay user on blocks checkout when another payment method is active', () => {
+		blocksCheckoutStores = blocksCheckoutStoresWith( 'cod' );
+
+		render( <BlocksCheckoutPageSaveUser />, {
+			wrapper: BlocksCheckoutEnvironmentMock,
+		} );
+		expect(
+			screen.queryByLabelText(
+				'Securely save my information for 1-click checkout'
+			)
+		).not.toBeInTheDocument();
+	} );
+
 	it( 'should render the save user form when checkbox is checked for classic checkout', async () => {
 		render( <CheckoutPageSaveUser /> );
 
@@ -222,7 +280,7 @@ describe( 'CheckoutPageSaveUser', () => {
 	} );
 
 	it( 'should render the save user form when checkbox is checked for blocks checkout', async () => {
-		render( <CheckoutPageSaveUser isBlocksCheckout={ true } />, {
+		render( <BlocksCheckoutPageSaveUser />, {
 			wrapper: BlocksCheckoutEnvironmentMock,
 		} );
 
@@ -241,6 +299,7 @@ describe( 'CheckoutPageSaveUser', () => {
 		expect( label ).toBeChecked();
 		expect( screen.queryByTestId( 'save-user-form' ) ).toBeInTheDocument();
 		expect( screen.getAllByTestId( 'save-user-form' ) ).toHaveLength( 1 );
+		expect( screen.getByText( 'Dummy error element' ) ).toBeInTheDocument();
 	} );
 
 	it( 'should not call `request` on classic checkout when checkbox is clicked', async () => {
@@ -259,7 +318,7 @@ describe( 'CheckoutPageSaveUser', () => {
 	} );
 
 	it( 'call `request` on blocks checkout when checkbox is clicked', async () => {
-		render( <CheckoutPageSaveUser isBlocksCheckout={ true } />, {
+		render( <BlocksCheckoutPageSaveUser />, {
 			wrapper: BlocksCheckoutEnvironmentMock,
 		} );
 
@@ -300,60 +359,41 @@ describe( 'CheckoutPageSaveUser', () => {
 	} );
 
 	it( 'fills the phone input on blocks checkout with phone number field fallback', async () => {
-		render( <CheckoutPageSaveUser isBlocksCheckout={ true } />, {
-			wrapper: BlocksCheckoutEnvironmentMock,
-		} );
-
+		const { rerender } = render( blocksCheckout() );
 		const saveMyInfoCheckbox = screen.getByLabelText(
 			'Securely save my information for 1-click checkout'
 		);
-		// initial state
+		const expectPhone = async ( number ) => {
+			await userEvent.click( saveMyInfoCheckbox );
+			expect( saveMyInfoCheckbox ).toBeChecked();
+			await waitFor( () =>
+				expect(
+					screen.getByLabelText( 'Mobile phone number' )
+				).toBeEnabled()
+			);
+			expect(
+				screen.getByLabelText( 'Mobile phone number' )
+			).toHaveValue( number );
+		};
+
 		expect( saveMyInfoCheckbox ).not.toBeChecked();
-
-		// click on the checkbox to show the phone field, input should be filled with the first phone input field
-		await userEvent.click( saveMyInfoCheckbox );
-		expect( saveMyInfoCheckbox ).toBeChecked();
-		expect( screen.getByLabelText( 'Mobile phone number' ).value ).toEqual(
-			'2015555551'
-		);
-
-		// click on the checkbox to hide/show it again (and reset the previously entered values)
-		await userEvent.click( saveMyInfoCheckbox );
-		document.getElementById( 'phone' ).remove();
-		await waitFor( () => expect( request ).toHaveBeenCalled() );
+		await expectPhone( '2015555551' );
 
 		await userEvent.click( saveMyInfoCheckbox );
-		expect( saveMyInfoCheckbox ).toBeChecked();
-		expect( screen.getByLabelText( 'Mobile phone number' ).value ).toEqual(
-			'2015555553'
-		);
+		rerender( blocksCheckout( [ 'billing-phone', 'shipping-phone' ] ) );
+		await expectPhone( '2015555553' );
 
 		await userEvent.click( saveMyInfoCheckbox );
-		document.getElementById( 'billing-phone' ).remove();
-		await waitFor( () => expect( request ).toHaveBeenCalled() );
-
-		// click on the checkbox to hide/show it again (and reset the previously entered values)
-		await userEvent.click( saveMyInfoCheckbox );
-		expect( saveMyInfoCheckbox ).toBeChecked();
-		expect( screen.getByLabelText( 'Mobile phone number' ).value ).toEqual(
-			'2015555552'
-		);
-
-		// click on the checkbox to hide/show it again (and reset the previously entered values)
-		await userEvent.click( saveMyInfoCheckbox );
-		document.getElementById( 'shipping-phone' ).remove();
-		await waitFor( () => expect( request ).toHaveBeenCalled() );
+		rerender( blocksCheckout( [ 'shipping-phone' ] ) );
+		await expectPhone( '2015555552' );
 
 		await userEvent.click( saveMyInfoCheckbox );
-		expect( saveMyInfoCheckbox ).toBeChecked();
-		expect( screen.getByLabelText( 'Mobile phone number' ).value ).toEqual(
-			''
-		);
-		await waitFor( () => expect( request ).toHaveBeenCalled() );
+		rerender( blocksCheckout( [] ) );
+		await expectPhone( '' );
 	} );
 
 	it( 'call `request` on blocks checkout when checkbox is clicked with a phone without country code', async () => {
-		render( <CheckoutPageSaveUser isBlocksCheckout={ true } />, {
+		render( <BlocksCheckoutPageSaveUser />, {
 			wrapper: BlocksCheckoutEnvironmentMock,
 		} );
 

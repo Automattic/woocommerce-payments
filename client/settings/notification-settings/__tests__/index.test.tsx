@@ -16,9 +16,9 @@ import {
 	useAccountCommunicationsEmail,
 	useGetSavingError,
 	useSettings,
-} from 'wcpay/data';
+} from 'wcpay/data/settings';
 
-jest.mock( 'wcpay/data', () => ( {
+jest.mock( 'wcpay/data/settings', () => ( {
 	useAccountCommunicationsEmail: jest.fn(),
 	useGetSavingError: jest.fn(),
 	useSettings: jest.fn(),
@@ -47,12 +47,6 @@ describe( 'NotificationSettings', () => {
 		} );
 	} );
 
-	it( 'renders the notification settings section', () => {
-		render( <NotificationSettings /> );
-
-		expect( screen.getByLabelText( 'Email address' ) ).toBeInTheDocument();
-	} );
-
 	it( 'renders with the communications email input', () => {
 		const testEmail = 'communications@example.com';
 		mockUseAccountCommunicationsEmail.mockReturnValue( [
@@ -63,7 +57,7 @@ describe( 'NotificationSettings', () => {
 		render( <NotificationSettings /> );
 
 		expect( screen.getByLabelText( 'Email address' ) ).toHaveValue(
-			testEmail
+			'communications@example.com'
 		);
 	} );
 } );

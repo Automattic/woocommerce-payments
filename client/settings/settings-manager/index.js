@@ -23,6 +23,7 @@ import LoadableSettingsSection from '../loadable-settings-section';
 import PaymentMethodsSection from '../payment-methods-section';
 import BuyNowPayLaterSection from '../buy-now-pay-later-section';
 import ErrorBoundary from '../../components/error-boundary';
+import FormBusyState from 'wcpay/components/form-busy-state';
 import NotificationSettings, {
 	NotificationSettingsDescription,
 } from '../notification-settings';
@@ -30,11 +31,12 @@ import {
 	useDepositDelayDays,
 	useGetDuplicatedPaymentMethodIds,
 	useSettings,
-} from '../../data';
+} from 'wcpay/data/settings';
 import FraudProtection from '../fraud-protection';
 import DuplicatedPaymentMethodsContext from './duplicated-payment-methods-context';
 import VatFormModal from '../../vat/form-modal';
 import SpotlightPromotion from 'promotions/spotlight';
+import KlarnaAutoEnablementNotice from 'promotions/klarna-auto-enablement';
 import './style.scss';
 
 const ExpressCheckoutDescription = () => (
@@ -101,7 +103,7 @@ const DepositsDescription = () => {
 			</p>
 			<ExternalLink href="https://woocommerce.com/document/woopayments/payouts/payout-schedule/">
 				{ __(
-					'Learn more about pending schedules',
+					'Learn more about payout schedules',
 					'woocommerce-payments'
 				) }
 			</ExternalLink>
@@ -146,13 +148,23 @@ const AdvancedDescription = () => {
 	);
 };
 
+const isVatDetailsModalRequested = () => {
+	const urlParams = new URLSearchParams( window.location.search );
+	return urlParams.get( 'woopayments-vat-details-modal' ) === 'true';
+};
+
+const shouldOpenVatModal = () =>
+	isVatDetailsModalRequested() &&
+	wcpaySettings.accountStatus.isDocumentsEnabled &&
+	! wcpaySettings.accountStatus.hasSubmittedVatData;
+
 const SettingsManager = () => {
 	const [ isTransactionInputsValid, setTransactionInputsValid ] =
 		useState( true );
 	const [ isNotificationEmailValid, setNotificationEmailValid ] =
 		useState( true );
 
-	const { isLoading, isDirty } = useSettings();
+	const { isLoading, isDirty, isSaving } = useSettings();
 
 	useEffect( () => {
 		if ( ! isDirty ) {
@@ -166,7 +178,13 @@ const SettingsManager = () => {
 		const scrollTo = anchor || hash;
 
 		if ( ! isLoading && scrollTo ) {
-			const element = document.querySelector( scrollTo );
+			let element = null;
+			try {
+				element = document.querySelector( scrollTo );
+			} catch ( e ) {
+				// The anchor comes from the URL and may not be a valid selector.
+				return;
+			}
 
 			if ( ! element ) {
 				return;
@@ -190,28 +208,27 @@ const SettingsManager = () => {
 
 	const [ dismissedDuplicateNotices, setDismissedDuplicateNotices ] =
 		useState( wcpaySettings.dismissedDuplicateNotices || {} );
-	const [ isVatFormModalOpen, setVatFormModalOpen ] = useState( false );
+	const [ isVatFormModalOpen, setVatFormModalOpen ] =
+		useState( shouldOpenVatModal );
 
 	useEffect( () => {
-		const urlParams = new URLSearchParams( window.location.search );
-		if ( urlParams.get( 'woopayments-vat-details-modal' ) === 'true' ) {
-			if ( ! wcpaySettings.accountStatus.isDocumentsEnabled ) {
-				dispatch( 'core/notices' ).createErrorNotice(
-					__(
-						'Tax details collection is not available for your account.',
-						'woocommerce-payments'
-					)
-				);
-			} else if ( ! wcpaySettings.accountStatus.hasSubmittedVatData ) {
-				setVatFormModalOpen( true );
-			} else {
-				dispatch( 'core/notices' ).createInfoNotice(
-					__(
-						'Tax details are already submitted.',
-						'woocommerce-payments'
-					)
-				);
-			}
+		if ( ! isVatDetailsModalRequested() ) {
+			return;
+		}
+		if ( ! wcpaySettings.accountStatus.isDocumentsEnabled ) {
+			dispatch( 'core/notices' ).createErrorNotice(
+				__(
+					'Tax details collection is not available for your account.',
+					'woocommerce-payments'
+				)
+			);
+		} else if ( wcpaySettings.accountStatus.hasSubmittedVatData ) {
+			dispatch( 'core/notices' ).createInfoNotice(
+				__(
+					'Tax details are already submitted.',
+					'woocommerce-payments'
+				)
+			);
 		}
 	}, [] );
 
@@ -230,106 +247,115 @@ const SettingsManager = () => {
 
 	return (
 		<SettingsLayout>
-			<SettingsSection
-				description={ GeneralSettingsDescription }
-				id="general"
-			>
-				<LoadableSettingsSection numLines={ 20 }>
-					<ErrorBoundary>
-						<GeneralSettings />
-					</ErrorBoundary>
-				</LoadableSettingsSection>
-			</SettingsSection>
-			<DuplicatedPaymentMethodsContext.Provider
-				value={ {
-					duplicates: useGetDuplicatedPaymentMethodIds(),
-					dismissedDuplicateNotices: dismissedDuplicateNotices,
-					setDismissedDuplicateNotices: setDismissedDuplicateNotices,
-				} }
-			>
-				<PaymentMethodsSection />
-				<BuyNowPayLaterSection />
+			<ErrorBoundary>
+				<KlarnaAutoEnablementNotice />
+			</ErrorBoundary>
+			<FormBusyState isBusy={ isSaving }>
 				<SettingsSection
-					id="express-checkouts"
-					description={ ExpressCheckoutDescription }
+					description={ GeneralSettingsDescription }
+					id="general"
 				>
 					<LoadableSettingsSection numLines={ 20 }>
 						<ErrorBoundary>
-							<ExpressCheckout />
+							<GeneralSettings />
 						</ErrorBoundary>
 					</LoadableSettingsSection>
 				</SettingsSection>
-			</DuplicatedPaymentMethodsContext.Provider>
-			<SettingsSection
-				description={ TransactionsDescription }
-				id="transactions"
-			>
-				<LoadableSettingsSection numLines={ 20 }>
-					<ErrorBoundary>
-						<Transactions
-							setTransactionInputsValid={
-								setTransactionInputsValid
-							}
-						/>
-					</ErrorBoundary>
-				</LoadableSettingsSection>
-			</SettingsSection>
-			<SettingsSection description={ DepositsDescription } id="deposits">
-				<div id="payout-schedule">
+				<DuplicatedPaymentMethodsContext.Provider
+					value={ {
+						duplicates: useGetDuplicatedPaymentMethodIds(),
+						dismissedDuplicateNotices: dismissedDuplicateNotices,
+						setDismissedDuplicateNotices:
+							setDismissedDuplicateNotices,
+					} }
+				>
+					<PaymentMethodsSection />
+					<BuyNowPayLaterSection />
+					<SettingsSection
+						id="express-checkouts"
+						description={ ExpressCheckoutDescription }
+					>
+						<LoadableSettingsSection numLines={ 20 }>
+							<ErrorBoundary>
+								<ExpressCheckout />
+							</ErrorBoundary>
+						</LoadableSettingsSection>
+					</SettingsSection>
+				</DuplicatedPaymentMethodsContext.Provider>
+				<SettingsSection
+					description={ TransactionsDescription }
+					id="transactions"
+				>
 					<LoadableSettingsSection numLines={ 20 }>
 						<ErrorBoundary>
-							<Deposits />
+							<Transactions
+								setTransactionInputsValid={
+									setTransactionInputsValid
+								}
+							/>
 						</ErrorBoundary>
 					</LoadableSettingsSection>
-				</div>
-			</SettingsSection>
-			<SettingsSection
-				description={ NotificationSettingsDescription }
-				id="notification-settings"
-			>
-				<LoadableSettingsSection numLines={ 20 }>
-					<ErrorBoundary>
-						<NotificationSettings
-							setNotificationEmailValid={
-								setNotificationEmailValid
-							}
-						/>
-					</ErrorBoundary>
-				</LoadableSettingsSection>
-			</SettingsSection>
-			<SettingsSection
-				description={ FraudProtectionDescription }
-				id="fp-settings"
-			>
-				<LoadableSettingsSection numLines={ 20 }>
-					<ErrorBoundary>
-						<FraudProtection />
-					</ErrorBoundary>
-				</LoadableSettingsSection>
-			</SettingsSection>
-			<SettingsSection
-				description={ AdvancedDescription }
-				id="advanced-settings"
-			>
-				<LoadableSettingsSection numLines={ 20 }>
-					<ErrorBoundary>
-						<AdvancedSettings />
-					</ErrorBoundary>
-				</LoadableSettingsSection>
-			</SettingsSection>
-			<SaveSettingsSection
-				disabled={
-					! isTransactionInputsValid || ! isNotificationEmailValid
-				}
-			/>
-			<VatFormModal
-				isModalOpen={ isVatFormModalOpen }
-				setModalOpen={ handleVatFormModalClose }
-				onCompleted={ handleVatFormModalCompleted }
-			/>
-			<ErrorBoundary>
-				<SpotlightPromotion />
-			</ErrorBoundary>
+				</SettingsSection>
+				<SettingsSection
+					description={ DepositsDescription }
+					id="deposits"
+				>
+					<div id="payout-schedule">
+						<LoadableSettingsSection numLines={ 20 }>
+							<ErrorBoundary>
+								<Deposits />
+							</ErrorBoundary>
+						</LoadableSettingsSection>
+					</div>
+				</SettingsSection>
+				<SettingsSection
+					description={ NotificationSettingsDescription }
+					id="notification-settings"
+				>
+					<LoadableSettingsSection numLines={ 20 }>
+						<ErrorBoundary>
+							<NotificationSettings
+								setNotificationEmailValid={
+									setNotificationEmailValid
+								}
+							/>
+						</ErrorBoundary>
+					</LoadableSettingsSection>
+				</SettingsSection>
+				<SettingsSection
+					description={ FraudProtectionDescription }
+					id="fp-settings"
+				>
+					<LoadableSettingsSection numLines={ 20 }>
+						<ErrorBoundary>
+							<FraudProtection />
+						</ErrorBoundary>
+					</LoadableSettingsSection>
+				</SettingsSection>
+				<SettingsSection
+					description={ AdvancedDescription }
+					id="advanced-settings"
+				>
+					<LoadableSettingsSection numLines={ 20 }>
+						<ErrorBoundary>
+							<AdvancedSettings />
+						</ErrorBoundary>
+					</LoadableSettingsSection>
+				</SettingsSection>
+				<SaveSettingsSection
+					disabled={
+						! isTransactionInputsValid || ! isNotificationEmailValid
+					}
+				/>
+				<VatFormModal
+					isModalOpen={ isVatFormModalOpen }
+					setModalOpen={ handleVatFormModalClose }
+					onCompleted={ handleVatFormModalCompleted }
+				/>
+				<ErrorBoundary>
+					<SpotlightPromotion />
+				</ErrorBoundary>
+			</FormBusyState>
 		</SettingsLayout>
 	);
 };

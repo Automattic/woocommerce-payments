@@ -178,15 +178,52 @@ export const maybeConvertRGBAtoRGB = ( color ) => {
 };
 
 /**
+ * Whether the theme's checkout label follows the floating-label pattern.
+ *
+ * Stock WC Blocks positions the input label absolutely inside the field, so it
+ * occupies no height and the floating-label padding compensation applies. Some
+ * themes restyle it into a static label above the input; subtracting the label
+ * height there produces a negative input padding.
+ *
+ * @param {string} labelSelector Selector of the cloned active-state label.
+ * @param {Object} scope         The document scope to search in.
+ * @return {boolean} True when the label is positioned out of the normal flow.
+ */
+export const usesFloatingLabelPattern = ( labelSelector, scope = document ) => {
+	let label;
+	try {
+		label = scope.querySelector( labelSelector );
+	} catch ( e ) {
+		return true;
+	}
+	if ( ! label ) {
+		return true;
+	}
+	const windowObject = scope.defaultView || window;
+	const position = windowObject
+		.getComputedStyle( label )
+		.getPropertyValue( 'position' );
+
+	// Default to the floating pattern when position can't be determined.
+	if ( ! position ) {
+		return true;
+	}
+
+	return position === 'absolute' || position === 'fixed';
+};
+
+/**
  * Modifies the appearance object to include styles for floating label.
  *
- * @param {Object} appearance          object to modify.
- * @param {Object} floatingLabelStyles Floating label styles.
+ * @param {Object}  appearance          object to modify.
+ * @param {Object}  floatingLabelStyles Floating label styles.
+ * @param {boolean} adjustInvalidInput  Whether `.Input--invalid` gets the same padding adjustment as `.Input`.
  * @return {Object} Modified appearance object.
  */
 export const handleAppearanceForFloatingLabel = (
 	appearance,
-	floatingLabelStyles
+	floatingLabelStyles,
+	adjustInvalidInput = false
 ) => {
 	// Add floating label styles.
 	appearance.rules[ '.Label--floating' ] = floatingLabelStyles;
@@ -210,12 +247,10 @@ export const handleAppearanceForFloatingLabel = (
 				appearance.rules[ '.Label--floating' ].lineHeight
 			);
 			const newLineHeight = Math.floor( lineHeight * scale );
-			appearance.rules[
-				'.Label--floating'
-			].lineHeight = `${ newLineHeight }px`;
-			appearance.rules[
-				'.Label--floating'
-			].fontSize = `${ newLineHeight }px`;
+			appearance.rules[ '.Label--floating' ].lineHeight =
+				`${ newLineHeight }px`;
+			appearance.rules[ '.Label--floating' ].fontSize =
+				`${ newLineHeight }px`;
 		}
 		delete appearance.rules[ '.Label--floating' ].transform;
 	}
@@ -225,25 +260,27 @@ export const handleAppearanceForFloatingLabel = (
 	// Minus 1px for each vertical padding to account for the unpredictable input height
 	// (see https://github.com/Automattic/woocommerce-payments/issues/9476#issuecomment-2374766540).
 	// When the result is less than 0, it will automatically use 0.
-	if ( appearance.rules[ '.Input' ].paddingTop ) {
-		appearance.rules[
-			'.Input'
-			// eslint-disable-next-line max-len
-		].paddingTop = `calc(${ appearance.rules[ '.Input' ].paddingTop } - ${ appearance.rules[ '.Label--floating' ].lineHeight } - 4px - 1px)`;
-	}
+	// Invalid inputs get the same adjustment when they were measured in the same state,
+	// so an error doesn't change the field height.
+	const inputSelectors = adjustInvalidInput
+		? [ '.Input', '.Input--invalid' ]
+		: [ '.Input' ];
+	inputSelectors.forEach( ( selector ) => {
+		const inputRules = appearance.rules[ selector ];
+		if ( inputRules?.paddingTop ) {
+			inputRules.paddingTop = `calc(${ inputRules.paddingTop } - ${ appearance.rules[ '.Label--floating' ].lineHeight } - 4px - 1px)`;
+		}
+		if ( inputRules?.paddingBottom ) {
+			inputRules.paddingBottom = `${
+				parseFloat( inputRules.paddingBottom ) - 1
+			}px`;
+		}
+	} );
 	if ( appearance.rules[ '.Input' ].paddingBottom ) {
-		const originalPaddingBottom = parseFloat(
-			appearance.rules[ '.Input' ].paddingBottom
-		);
-		appearance.rules[
-			'.Input'
-			// eslint-disable-next-line max-len
-		].paddingBottom = `${ originalPaddingBottom - 1 }px`;
-
 		const originalLabelMarginTop =
 			appearance.rules[ '.Label' ].marginTop ?? '0';
 		appearance.rules[ '.Label' ].marginTop = `${ Math.floor(
-			( originalPaddingBottom - 1 ) / 3
+			parseFloat( appearance.rules[ '.Input' ].paddingBottom ) / 3
 		) }px`;
 		appearance.rules[ '.Label--floating' ].marginTop =
 			originalLabelMarginTop;

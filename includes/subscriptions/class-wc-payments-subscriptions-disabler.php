@@ -37,7 +37,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * - Subscription payment processing and completion
  * - Existing subscription data or meta
  * - Backend subscription status management
- * - Payment method updates
+ * - Payment method changes made by the merchant or by Stripe Billing
  * - Regular (non-subscription) products
  *
  * This ensures merchants and customers cannot create or manage subscriptions
@@ -118,11 +118,11 @@ class WC_Payments_Subscriptions_Disabler {
 	 *
 	 * We run this at priority 99 to ensure it executes after WCS adds the meta box.
 	 *
-	 * @param string                $post_type The post type of the current post being edited.
-	 * @param WP_Post|WC_Order|null $post_or_order_object The post or order currently being edited.
+	 * @param string                $_unused_post_type The post type of the current post being edited.
+	 * @param WP_Post|WC_Order|null $_unused_post_or_order_object The post or order currently being edited.
 	 * @return void
 	 */
-	public function remove_related_orders_meta_box( $post_type, $post_or_order_object = null ) {
+	public function remove_related_orders_meta_box( $_unused_post_type, $_unused_post_or_order_object = null ) {
 		// Only process when WCS functions are available.
 		if ( ! function_exists( 'wcs_get_page_screen_id' ) ) {
 			return;
@@ -320,10 +320,9 @@ class WC_Payments_Subscriptions_Disabler {
 
 		// Check if we're on the order-pay endpoint with a subscription ID.
 		if ( ! empty( $wp->query_vars['order-pay'] ) ) {
-			$order_id  = absint( $wp->query_vars['order-pay'] );
-			$post_type = get_post_type( $order_id );
+			$order_id = absint( $wp->query_vars['order-pay'] );
 
-			if ( 'shop_subscription' === $post_type ) {
+			if ( $this->is_subscription_id( $order_id ) ) {
 				$subscription_id = $order_id;
 			}
 		}
@@ -332,9 +331,8 @@ class WC_Payments_Subscriptions_Disabler {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Nonce verified by WooCommerce core.
 		if ( ! $subscription_id && ! empty( $_GET['change_payment_method'] ) ) {
 			$change_payment_id = absint( $_GET['change_payment_method'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$post_type         = get_post_type( $change_payment_id );
 
-			if ( 'shop_subscription' === $post_type ) {
+			if ( $this->is_subscription_id( $change_payment_id ) ) {
 				$subscription_id = $change_payment_id;
 			}
 		}
@@ -343,6 +341,22 @@ class WC_Payments_Subscriptions_Disabler {
 		if ( $subscription_id ) {
 			$this->redirect( wc_get_page_permalink( 'myaccount' ) );
 		}
+	}
+
+	/**
+	 * Checks whether an ID belongs to a subscription.
+	 *
+	 * On HPOS stores a subscription is not a `shop_subscription` post, so the post type alone misses it.
+	 *
+	 * @param int $id Order or subscription ID.
+	 * @return bool
+	 */
+	private function is_subscription_id( $id ) {
+		if ( function_exists( 'wcs_is_subscription' ) && wcs_is_subscription( $id ) ) {
+			return true;
+		}
+
+		return 'shop_subscription' === get_post_type( $id );
 	}
 
 	/**

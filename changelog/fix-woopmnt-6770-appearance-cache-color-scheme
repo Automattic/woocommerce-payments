@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Refresh the card field colors when a shopper switches the storefront between light and dark mode.

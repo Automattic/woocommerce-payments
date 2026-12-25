@@ -61,18 +61,41 @@ describe( 'getDispute resolver', () => {
 	} );
 
 	describe( 'on error', () => {
-		test( 'should update state with error on error', () => {
+		test( 'should record the error without dispatching a notice', () => {
 			expect( generator.throw( errorResponse ).value ).toEqual(
-				controls.dispatch(
-					'core/notices',
-					'createErrorNotice',
-					expect.any( String )
-				)
-			);
-			expect( generator.next().value ).toEqual(
 				updateErrorForDispute( 'dp_mock1', undefined, errorResponse )
 			);
 		} );
+	} );
+} );
+
+describe( 'getDispute resolver with an invalid ID', () => {
+	const traversalId = '../../wp/v2/users';
+	const invalidId = '..';
+
+	test( 'should record an error without requesting another endpoint', () => {
+		const generator = getDispute( invalidId );
+
+		expect( generator.next().value ).toEqual(
+			updateErrorForDispute(
+				'..',
+				undefined,
+				expect.objectContaining( {
+					code: 'wcpay_invalid_path_segment',
+				} )
+			)
+		);
+		expect( generator.next().done ).toStrictEqual( true );
+	} );
+
+	test( 'should encode characters that would change the request', () => {
+		const generator = getDispute( traversalId );
+
+		expect( generator.next().value ).toEqual(
+			apiFetch( {
+				path: '/wc/v3/payments/disputes/..%2F..%2Fwp%2Fv2%2Fusers',
+			} )
+		);
 	} );
 } );
 

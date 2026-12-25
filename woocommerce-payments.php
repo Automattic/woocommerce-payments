@@ -8,11 +8,13 @@
  * Text Domain: woocommerce-payments
  * Domain Path: /languages
  * WC requires at least: 7.6
- * WC tested up to: 10.7.0
+ * WC tested up to: 11.3.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
- * Version: 10.7.1
+ * Version: 11.3.1
  * Requires Plugins: woocommerce
+ * License: GPLv3 or later
+ * License URI: https://www.gnu.org/licenses/gpl-3.0.html
  *
  * @package WooCommerce\Payments
  */
@@ -76,11 +78,6 @@ if ( ! $is_autoloading_ready ) {
 
 /**
  * Initialize the Jetpack functionalities: connection, identity crisis, etc.
- *
- * PSR-11 containers declares to throw an un-throwable interface
- * (it does not extend Throwable), and Psalm does not accept it.
- *
- * @psalm-suppress MissingThrowsDocblock
  */
 function wcpay_jetpack_init() {
 	if ( ! wcpay_check_old_jetpack_version() ) {
@@ -162,6 +159,7 @@ add_action( 'plugins_loaded', 'wcpay_jetpack_init', 1 );
 function wcpay_init() {
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments.php';
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-payment-request-session.php';
+	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-vat-redirect-service.php';
 	WC_Payments::init();
 	/**
 	 * Needs to be loaded as soon as possible
@@ -169,44 +167,8 @@ function wcpay_init() {
 	 */
 	\WCPay\WooPay\WooPay_Session::init();
 
-	/**
-	 * Only initialize the ECE product page session handler when needed to avoid interfering
-	 * with other payment methods like BNPL. This handler is specifically designed for
-	 * Express Checkout Elements (Google Pay/Apple Pay) on product pages.
-	 * See: https://github.com/Automattic/woocommerce-payments/pull/9021
-	 *
-	 * Initialize only when:
-	 * 1. On order-received page with custom session parameter (cart restoration needed), OR
-	 * 2. Store API request with ECE headers (product page ECE checkout in progress)
-	 */
-	$should_init_ece_session_handler = false;
-
-	// Check if this is an order-received page with our custom parameter (cart needs restoration).
-	// Note: We use strpos() on REQUEST_URI instead of is_order_received_page() because this runs
-	// at plugins_loaded, before WordPress parses the URL into $wp->query_vars.
-	// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-	if ( ! empty( $_SERVER['REQUEST_URI'] ) &&
-		false !== strpos( $_SERVER['REQUEST_URI'], 'order-received' ) &&
-		false !== strpos( $_SERVER['REQUEST_URI'], 'woopayments-custom-session' ) ) {
-		$should_init_ece_session_handler = true;
-	}
-	// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-
-	// Check if this is a Store API request with ECE headers (indicating product page ECE checkout).
-	// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-	if ( ! empty( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION_NONCE'] ) ) {
-		$should_init_ece_session_handler = true;
-	}
-	// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-
-	if ( $should_init_ece_session_handler ) {
-		( new WC_Payments_Payment_Request_Session() )->init();
-	}
-
-	// @todo This is a temporary solution that will be replaced by a dedicated VAT settings section.
-	// Remove this initialization when the permanent solution is implemented.
-	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-vat-redirect-service.php';
-	( new \WCPay\WC_Payments_VAT_Redirect_Service() )->init_hooks();
+	// init() only acts on product-page express checkout requests: Store API calls with its session nonce header, and its marked receipt URL.
+	( new WC_Payments_Payment_Request_Session() )->init();
 }
 
 // Make sure this is run *after* WooCommerce has a chance to initialize its packages (wc-admin, etc). That is run with priority 10.
@@ -219,7 +181,10 @@ if ( ! function_exists( 'wcpay_init_subscriptions_core' ) ) {
 	 * Initialise subscriptions-core if WC Subscriptions (the plugin) isn't loaded
 	 */
 	function wcpay_init_subscriptions_core() {
-		if ( ! class_exists( 'WooCommerce' ) || ! WC_Payments_Features::is_wcpay_subscriptions_enabled() ) {
+		// Hooked twice (see below), so it loads subscriptions-core at most once.
+		static $is_loaded = false;
+
+		if ( $is_loaded || ! class_exists( 'WooCommerce' ) || ! WC_Payments_Features::is_wcpay_subscriptions_enabled() ) {
 			return;
 		}
 
@@ -263,25 +228,28 @@ if ( ! function_exists( 'wcpay_init_subscriptions_core' ) ) {
 				}
 			}
 
-			// Check if specified $plugin_name is active on a multisite installation via site wide plugins.
-			if ( is_multisite() ) {
-				$plugins = get_site_option( 'active_sitewide_plugins' );
-				if ( isset( $plugins[ $plugin_slug ] ) ) {
-					return true;
-				}
+			// Finally check if specified $plugin_name is active, on this site or network-wide. WooCommerce's
+			// PluginsHelper::is_plugin_active() gives the same answer for a plugin path, but only after get_plugins() has
+			// read the header of every plugin file.
+			if ( ! function_exists( 'is_plugin_active' ) ) {
+				include_once ABSPATH . 'wp-admin/includes/plugin.php';
 			}
 
-			// Finally check if specified $plugin_name is active.
-			if ( class_exists( 'Automattic\WooCommerce\Admin\PluginsHelper' ) ) {
-				return Automattic\WooCommerce\Admin\PluginsHelper::is_plugin_active( $plugin_slug );
-			} else {
-				if ( ! function_exists( 'is_plugin_active' ) ) {
-					include_once ABSPATH . 'wp-admin/includes/plugin.php';
-				}
-
-				return is_plugin_active( $plugin_slug );
-			}
+			return is_plugin_active( $plugin_slug );
 		};
+
+		// The REST requests that WooCommerce > Extensions, WooCommerce.com and WordPress send to activate WooCommerce Subscriptions.
+		// Not all of them name the plugin. WordPress prefers a `rest_route` parameter over the path, so a request with one can be for another route.
+		// Other scripts also accept a path after their name, as in `/wp-cron.php/wp-json/`, and `ALTERNATE_WP_CRON` runs cron jobs in GET requests. Both need the engine.
+		$request_path = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_parse_url( esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ), PHP_URL_PATH ) : '';
+		if (
+			'index.php' === ( $GLOBALS['pagenow'] ?? '' )
+			&& 'GET' !== ( $_SERVER['REQUEST_METHOD'] ?? 'GET' ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+			&& ! isset( $_REQUEST['rest_route'] ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			&& preg_match( '#/' . rest_get_url_prefix() . '/(wc/v3/marketplace/subscriptions/(activate|activate-plugin|connect)|wccom-site/v\d+/installer|wp/v2/plugins/woocommerce-subscriptions/woocommerce-subscriptions)/?$#', $request_path )
+		) {
+			return;
+		}
 
 		$is_subscriptions_active = $is_plugin_active( 'woocommerce-subscriptions' );
 		$is_wcs_core_active      = $is_plugin_active( 'woocommerce-subscriptions-core' );
@@ -299,9 +267,45 @@ if ( ! function_exists( 'wcpay_init_subscriptions_core' ) ) {
 
 		require_once $wcs_core_path . 'includes/class-wc-subscriptions-core-plugin.php';
 		new WC_Subscriptions_Core_Plugin();
+		$is_loaded = true;
+
+		add_filter( 'wc_subscriptions_object_data', 'wcpay_prepare_subscriptions_copied_data', PHP_INT_MAX );
+
+		require_once __DIR__ . '/includes/subscriptions/class-wc-payments-subscriptions-core-payment-guard.php';
+		( new WC_Payments_Subscriptions_Core_Payment_Guard() )->init_hooks();
 	}
 }
+// Run before WooCommerce fires `woocommerce_loaded` (`plugins_loaded` priority -1): subscriptions-core attaches some of its callbacks on that action.
+add_action( 'plugins_loaded', 'wcpay_init_subscriptions_core', -2 );
+// Run again after it, for stores that turn the feature on with a `wcpay_is_wcpay_subscriptions_enabled` callback added on `woocommerce_loaded`.
+// subscriptions-core then misses its `woocommerce_loaded` callbacks, as it did when it loaded at this priority.
 add_action( 'plugins_loaded', 'wcpay_init_subscriptions_core', 0 );
+
+if ( ! function_exists( 'wcpay_prepare_subscriptions_copied_data' ) ) {
+	/**
+	 * Keeps string values copied by the subscriptions-core data copier as they are on HPOS stores.
+	 *
+	 * The copier decodes every value after this filter, but HPOS values come from the order CRUD and are already
+	 * decoded. Encoding strings once more means the copier's decode returns them unchanged.
+	 *
+	 * @param mixed $data The data the copier is about to set on the destination object.
+	 *
+	 * @return mixed
+	 */
+	function wcpay_prepare_subscriptions_copied_data( $data ) {
+		if ( ! is_array( $data ) || ! wcs_is_custom_order_tables_usage_enabled() ) {
+			return $data;
+		}
+
+		foreach ( $data as $key => $value ) {
+			if ( is_string( $value ) ) {
+				$data[ $key ] = maybe_serialize( $value );
+			}
+		}
+
+		return $data;
+	}
+}
 
 /**
  * Check if WCPay is installed alongside an old version of Jetpack (8.1 or earlier). Due to the autoloader code in those old
@@ -469,11 +473,6 @@ function wcpay_tasks_init() {
 
 add_action( 'plugins_loaded', 'wcpay_tasks_init' );
 
-/**
- * As the class is defined in later versions of WC, Psalm infers error.
- *
- * @psalm-suppress UndefinedClass
- */
 add_action(
 	'before_woocommerce_init',
 	function () {

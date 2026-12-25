@@ -15,10 +15,12 @@ import { dispatch } from '@wordpress/data';
 import {
 	useCurrentProtectionLevel,
 	useAdvancedFraudProtectionSettings,
+	useFraudPreventionProxySupport,
 	useSettings,
-} from 'wcpay/data';
+} from 'wcpay/data/settings';
 import InlineNotice from 'wcpay/components/inline-notice';
 import ErrorBoundary from 'wcpay/components/error-boundary';
+import FormBusyState from 'wcpay/components/form-busy-state';
 import { getAdminUrl, isVersionGreaterOrEqual } from 'wcpay/utils';
 import SettingsLayout from 'wcpay/settings/settings-layout';
 import AVSMismatchRuleCard from './cards/avs-mismatch';
@@ -32,6 +34,7 @@ import PurchasePriceThresholdRuleCard, {
 import OrderItemsThresholdRuleCard, {
 	OrderItemsThresholdValidation,
 } from './cards/order-items-threshold';
+import ShopperIPSourceSection from './sections/shopper-ip-source';
 import FraudPreventionSettingsContext from './context';
 import './style.scss';
 
@@ -43,6 +46,7 @@ import useConfirmNavigation from 'wcpay/utils/use-confirm-navigation';
 import SettingsSection from 'wcpay/settings/settings-section';
 
 const observerEventMapping: Record< string, string > = {
+	'shopper-ip-source': 'wcpay_fraud_protection_shopper_ip_source_viewed',
 	'avs-mismatch-card':
 		'wcpay_fraud_protection_advanced_settings_card_avs_mismatch_viewed',
 	'cvc-verification-card':
@@ -128,7 +132,9 @@ const FraudProtectionAdvancedSettingsPage: React.FC = () => {
 
 	const { saveSettings, isLoading, isSaving } = useSettings();
 
-	const cardObserver = useRef< IntersectionObserver >();
+	const cardObserver = useRef< IntersectionObserver | undefined >(
+		undefined
+	);
 
 	const [ currentProtectionLevel, updateProtectionLevel ] =
 		useCurrentProtectionLevel();
@@ -136,17 +142,44 @@ const FraudProtectionAdvancedSettingsPage: React.FC = () => {
 		advancedFraudProtectionSettings,
 		updateAdvancedFraudProtectionSettings,
 	] = useAdvancedFraudProtectionSettings();
+	const [ fraudPreventionProxySupport, updateFraudPreventionProxySupport ] =
+		useFraudPreventionProxySupport();
 	const [ validationError, setValidationError ] = useState< string | null >(
 		null
 	);
 	const [ protectionSettingsUI, setProtectionSettingsUI ] =
 		useState< ProtectionSettingsUI >( {} );
+	const [ proxySupportUI, setProxySupportUI ] = useState< boolean >(
+		fraudPreventionProxySupport
+	);
 
-	useEffect( () => {
+	// Reset the editable drafts when the server-loaded values change.
+	// Render-time state adjustment avoids a cascading render from a sync effect
+	// while preserving the original initial-empty-then-populated render order
+	// (a11y-speak announcement queue depends on this).
+	const prevAdvancedSettingsRef = useRef<
+		typeof advancedFraudProtectionSettings | undefined
+	>( undefined );
+	// While a save is in flight, suppress the render-time seed so our own optimistic
+	// and rollback dispatches don't reset the user's unsaved draft from the hook.
+	const isSavingDraftRef = useRef< boolean >( false );
+	if (
+		! isSavingDraftRef.current &&
+		prevAdvancedSettingsRef.current !== advancedFraudProtectionSettings
+	) {
+		prevAdvancedSettingsRef.current = advancedFraudProtectionSettings;
 		setProtectionSettingsUI(
 			readRuleset( advancedFraudProtectionSettings )
 		);
-	}, [ advancedFraudProtectionSettings ] );
+	}
+	const prevProxySupportRef = useRef< boolean | undefined >( undefined );
+	if (
+		! isSavingDraftRef.current &&
+		prevProxySupportRef.current !== fraudPreventionProxySupport
+	) {
+		prevProxySupportRef.current = fraudPreventionProxySupport;
+		setProxySupportUI( fraudPreventionProxySupport );
+	}
 
 	const validateSettings = (
 		fraudProtectionSettings: ProtectionSettingsUI
@@ -174,7 +207,35 @@ const FraudProtectionAdvancedSettingsPage: React.FC = () => {
 		return Object.values( settings ).some( ( setting ) => setting.enabled );
 	};
 
-	const handleSaveSettings = () => {
+	const { isFRTReviewFeatureActive } = wcpaySettings.featureFlags;
+
+	const hasRulesetChanged = (): boolean => {
+		if ( isLoading ) {
+			return false;
+		}
+		return ! isMatchWith(
+			readRuleset( advancedFraudProtectionSettings ),
+			protectionSettingsUI,
+			( source, target ) => {
+				for ( const rule in source ) {
+					// We need to skip checking the "block" property, as they are not the same with defaults.
+					if ( ! isFRTReviewFeatureActive && rule === 'block' ) {
+						continue;
+					}
+					if ( source[ rule ] !== target[ rule ] ) {
+						return false;
+					}
+				}
+
+				return true;
+			}
+		);
+	};
+
+	const hasProxySupportChanged = (): boolean =>
+		proxySupportUI !== fraudPreventionProxySupport;
+
+	const handleSaveSettings = async () => {
 		if ( ! validateSettings( protectionSettingsUI ) ) {
 			window.scrollTo( {
 				top: 0,
@@ -182,43 +243,97 @@ const FraudProtectionAdvancedSettingsPage: React.FC = () => {
 			return;
 		}
 
-		if ( ! checkAnyRuleFilterEnabled( protectionSettingsUI ) ) {
-			if ( ProtectionLevel.BASIC === currentProtectionLevel ) {
-				dispatch( 'core/notices' ).createErrorNotice(
-					__(
-						'At least one risk filter needs to be enabled for advanced protection.',
-						'woocommerce-payments'
-					)
-				);
-				return;
+		const rulesetChanged = hasRulesetChanged();
+		const proxySupportChanged = hasProxySupportChanged();
+
+		// Capture originals so we can roll back the store on a failed save.
+		const originalRuleset = advancedFraudProtectionSettings;
+		const originalProtectionLevel = currentProtectionLevel;
+		const originalProxySupport = fraudPreventionProxySupport;
+
+		let serializedSettings: string | null = null;
+
+		// When only the Shopper IP source changed, skip the ruleset validation
+		// and protection-level logic so a Basic store can save it without
+		// enabling a rule, and a Standard/High store does not get bumped to Advanced.
+		if ( rulesetChanged ) {
+			if ( ! checkAnyRuleFilterEnabled( protectionSettingsUI ) ) {
+				if ( ProtectionLevel.BASIC === currentProtectionLevel ) {
+					dispatch( 'core/notices' ).createErrorNotice(
+						__(
+							'At least one risk filter needs to be enabled for advanced protection.',
+							'woocommerce-payments'
+						)
+					);
+					return;
+				}
+
+				updateProtectionLevel( ProtectionLevel.BASIC );
+			} else if ( ProtectionLevel.ADVANCED !== currentProtectionLevel ) {
+				updateProtectionLevel( ProtectionLevel.ADVANCED );
 			}
 
-			updateProtectionLevel( ProtectionLevel.BASIC );
-		} else if ( ProtectionLevel.ADVANCED !== currentProtectionLevel ) {
-			updateProtectionLevel( ProtectionLevel.ADVANCED );
+			const settings = writeRuleset( protectionSettingsUI );
+			serializedSettings = JSON.stringify( settings );
+
+			// Persist the AVS verification setting until the account cache is updated locally.
+			if (
+				wcpaySettings?.accountStatus?.fraudProtection
+					?.declineOnAVSFailure
+			) {
+				wcpaySettings.accountStatus.fraudProtection.declineOnAVSFailure =
+					settings.some(
+						( setting ) => setting.key === 'avs_verification'
+					);
+			}
+
+			updateAdvancedFraudProtectionSettings( settings );
 		}
 
-		const settings = writeRuleset( protectionSettingsUI );
-
-		// Persist the AVS verification setting until the account cache is updated locally.
-		if (
-			wcpaySettings?.accountStatus?.fraudProtection?.declineOnAVSFailure
-		) {
-			wcpaySettings.accountStatus.fraudProtection.declineOnAVSFailure =
-				settings.some(
-					( setting ) => setting.key === 'avs_verification'
-				);
+		if ( proxySupportChanged ) {
+			updateFraudPreventionProxySupport( proxySupportUI );
 		}
 
-		updateAdvancedFraudProtectionSettings( settings );
+		// Flag the component so the render-time seed above skips any hook changes
+		// caused by the dispatches around this await and the rollback below.
+		isSavingDraftRef.current = true;
 
-		saveSettings();
+		// Avoid re-sending the ruleset (which triggers a WCPay server round-trip and a
+		// partial-save window) when the merchant only changed the Shopper IP source.
+		const saved = await saveSettings(
+			rulesetChanged ? undefined : [ 'fraud_prevention_proxy_support' ]
+		);
+
+		if ( ! saved ) {
+			// Roll back optimistic store updates so the hooks reflect the server state
+			// and the draft keeps showing as unsaved until the merchant retries.
+			if ( rulesetChanged ) {
+				updateProtectionLevel( originalProtectionLevel );
+				if ( Array.isArray( originalRuleset ) ) {
+					updateAdvancedFraudProtectionSettings( originalRuleset );
+				}
+			}
+			if ( proxySupportChanged ) {
+				updateFraudPreventionProxySupport( originalProxySupport );
+			}
+			isSavingDraftRef.current = false;
+			return;
+		}
+
+		isSavingDraftRef.current = false;
+
+		if ( rulesetChanged && serializedSettings !== null ) {
+			recordEvent( 'wcpay_fraud_protection_advanced_settings_saved', {
+				settings: serializedSettings,
+			} );
+		}
+		if ( proxySupportChanged ) {
+			recordEvent( 'wcpay_fraud_protection_shopper_ip_source_changed', {
+				enabled: proxySupportUI,
+			} );
+		}
 
 		setIsDirty( false );
-
-		recordEvent( 'wcpay_fraud_protection_advanced_settings_saved', {
-			settings: JSON.stringify( settings ),
-		} );
 	};
 
 	// Intersection observer callback for tracking card viewed events.
@@ -262,30 +377,8 @@ const FraudProtectionAdvancedSettingsPage: React.FC = () => {
 		};
 	}, [ isLoading ] );
 
-	const { isFRTReviewFeatureActive } = wcpaySettings.featureFlags;
-
 	const confirmLeaveCallback = useConfirmNavigation( () => {
-		const settingsChanged =
-			! isLoading &&
-			! isMatchWith(
-				readRuleset( advancedFraudProtectionSettings ),
-				protectionSettingsUI,
-				( source, target ) => {
-					for ( const rule in source ) {
-						// We need to skip checking the "block" property, as they are not the same with defaults.
-						if ( ! isFRTReviewFeatureActive && rule === 'block' ) {
-							continue;
-						}
-						if ( source[ rule ] !== target[ rule ] ) {
-							return false;
-						}
-					}
-
-					return true;
-				}
-			);
-
-		if ( ! settingsChanged ) {
+		if ( ! hasRulesetChanged() && ! hasProxySupportChanged() ) {
 			return;
 		}
 
@@ -302,6 +395,8 @@ const FraudProtectionAdvancedSettingsPage: React.FC = () => {
 		confirmLeaveCallback,
 		protectionSettingsUI,
 		advancedFraudProtectionSettings,
+		proxySupportUI,
+		fraudPreventionProxySupport,
 	] );
 
 	return (
@@ -309,88 +404,124 @@ const FraudProtectionAdvancedSettingsPage: React.FC = () => {
 			value={ {
 				protectionSettingsUI,
 				setProtectionSettingsUI,
+				proxySupportUI,
+				setProxySupportUI,
+				proxySupportDisabled:
+					advancedFraudProtectionSettings === 'error',
 				setIsDirty,
 			} }
 		>
 			<Breadcrumb />
 			<SettingsLayout>
-				<SettingsSection
-					description={ AdvancedFraudSettingsDescription }
-					id="advanced-fraud"
-				>
-					<ErrorBoundary>
-						{ validationError && (
-							<InlineNotice
-								className="fraud-protection-advanced-settings-error-notice"
-								status="error"
-								isDismissible
-								onRemove={ () => {
-									setValidationError( null );
-								} }
-							>
-								{ sprintf(
-									'%s %s',
-									__(
-										'Settings were not saved.',
+				<FormBusyState isBusy={ isSaving }>
+					<SettingsSection
+						description={ AdvancedFraudSettingsDescription }
+						id="advanced-fraud"
+					>
+						<ErrorBoundary>
+							{ validationError && (
+								<InlineNotice
+									className="fraud-protection-advanced-settings-error-notice"
+									status="error"
+									isDismissible
+									onRemove={ () => {
+										setValidationError( null );
+									} }
+								>
+									{ sprintf(
+										'%s %s',
+										__(
+											'Settings were not saved.',
+											'woocommerce-payments'
+										),
+										validationError
+									) }
+								</InlineNotice>
+							) }
+							{ advancedFraudProtectionSettings === 'error' && (
+								<InlineNotice
+									className="fraud-protection-advanced-settings-error-notice"
+									status="error"
+									isDismissible={ false }
+								>
+									{ __(
+										'There was an error retrieving your fraud protection settings.' +
+											' Please refresh the page to try again.',
 										'woocommerce-payments'
-									),
-									validationError
-								) }
-							</InlineNotice>
-						) }
-						{ advancedFraudProtectionSettings === 'error' && (
-							<InlineNotice
-								className="fraud-protection-advanced-settings-error-notice"
-								status="error"
-								isDismissible={ false }
+									) }
+								</InlineNotice>
+							) }
+							<LoadableBlock
+								isLoading={ isLoading }
+								numLines={ 10 }
 							>
-								{ __(
-									'There was an error retrieving your fraud protection settings.' +
-										' Please refresh the page to try again.',
-									'woocommerce-payments'
-								) }
-							</InlineNotice>
-						) }
-						<LoadableBlock isLoading={ isLoading } numLines={ 20 }>
-							<AVSMismatchRuleCard />
-						</LoadableBlock>
-						<LoadableBlock isLoading={ isLoading } numLines={ 20 }>
-							<InternationalIPAddressRuleCard />
-						</LoadableBlock>
-						<LoadableBlock isLoading={ isLoading } numLines={ 20 }>
-							<IPAddressMismatchRuleCard />
-						</LoadableBlock>
-						<LoadableBlock isLoading={ isLoading } numLines={ 20 }>
-							<AddressMismatchRuleCard />
-						</LoadableBlock>
-						<LoadableBlock isLoading={ isLoading } numLines={ 20 }>
-							<PurchasePriceThresholdRuleCard />
-						</LoadableBlock>
-						<LoadableBlock isLoading={ isLoading } numLines={ 20 }>
-							<OrderItemsThresholdRuleCard />
-						</LoadableBlock>
-						<LoadableBlock isLoading={ isLoading } numLines={ 20 }>
-							<CVCVerificationRuleCard />
-						</LoadableBlock>
+								<ShopperIPSourceSection />
+							</LoadableBlock>
+							<LoadableBlock
+								isLoading={ isLoading }
+								numLines={ 20 }
+							>
+								<AVSMismatchRuleCard />
+							</LoadableBlock>
+							<LoadableBlock
+								isLoading={ isLoading }
+								numLines={ 20 }
+							>
+								<InternationalIPAddressRuleCard />
+							</LoadableBlock>
+							<LoadableBlock
+								isLoading={ isLoading }
+								numLines={ 20 }
+							>
+								<IPAddressMismatchRuleCard />
+							</LoadableBlock>
+							<LoadableBlock
+								isLoading={ isLoading }
+								numLines={ 20 }
+							>
+								<AddressMismatchRuleCard />
+							</LoadableBlock>
+							<LoadableBlock
+								isLoading={ isLoading }
+								numLines={ 20 }
+							>
+								<PurchasePriceThresholdRuleCard />
+							</LoadableBlock>
+							<LoadableBlock
+								isLoading={ isLoading }
+								numLines={ 20 }
+							>
+								<OrderItemsThresholdRuleCard />
+							</LoadableBlock>
+							<LoadableBlock
+								isLoading={ isLoading }
+								numLines={ 20 }
+							>
+								<CVCVerificationRuleCard />
+							</LoadableBlock>
 
-						<footer className="fraud-protection-advanced-settings__footer">
-							<Button
-								variant="primary"
-								isBusy={ isSaving }
-								onClick={ handleSaveSettings }
-								disabled={
-									isSaving ||
-									isLoading ||
-									advancedFraudProtectionSettings ===
-										'error' ||
-									! isDirty
-								}
-							>
-								{ __( 'Save changes', 'woocommerce-payments' ) }
-							</Button>
-						</footer>
-					</ErrorBoundary>
-				</SettingsSection>
+							<footer className="fraud-protection-advanced-settings__footer">
+								<Button
+									variant="primary"
+									isBusy={ isSaving }
+									onClick={ handleSaveSettings }
+									disabled={
+										isSaving ||
+										isLoading ||
+										advancedFraudProtectionSettings ===
+											'error' ||
+										! isDirty
+									}
+								>
+									{ __(
+										'Save changes',
+										'woocommerce-payments'
+									) }
+								</Button>
+							</footer>
+						</ErrorBoundary>
+					</SettingsSection>
+				</FormBusyState>
 			</SettingsLayout>
 		</FraudPreventionSettingsContext.Provider>
 	);

@@ -1,8 +1,7 @@
 /**
  * Internal dependencies
  */
-import { WooPayConnectIframe } from 'wcpay/checkout/woopay/connect/woopay-connect-iframe';
-import { createRoot } from 'react-dom/client';
+import { appendWooPayConnectIframe } from 'wcpay/checkout/woopay/connect/woopay-connect-iframe';
 import { getConfig } from 'wcpay/utils/checkout';
 import {
 	INJECTED_STATE,
@@ -34,9 +33,8 @@ class WoopayConnect {
 	 */
 	attachMessageListener() {
 		const messageListener = ( event ) => {
-			const isFromWoopayHost = getConfig( 'woopayHost' ).startsWith(
-				event.origin
-			);
+			const woopayOrigin = new URL( getConfig( 'woopayHost' ) ).origin;
+			const isFromWoopayHost = event.origin === woopayOrigin;
 
 			// If the message is not from WooPay, ignore it.
 			if ( ! isFromWoopayHost ) {
@@ -111,8 +109,7 @@ class WoopayConnect {
 			self.listeners.getIframePostMessageCallback = resolve;
 		} );
 
-		const root = createRoot( hiddenDiv );
-		root.render( <WooPayConnectIframe /> );
+		appendWooPayConnectIframe( hiddenDiv );
 	}
 
 	/**

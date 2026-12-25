@@ -104,6 +104,29 @@ describe( 'Deposits selectors', () => {
 		);
 	} );
 
+	test( 'Returns the same deposits list until the deposits change', () => {
+		const first = getDeposits( filledSuccessState, mockQuery );
+
+		expect( getDeposits( filledSuccessState, mockQuery ) ).toBe( first );
+		expect( getDeposits( emptyState, mockQuery ) ).toBe(
+			getDeposits( emptyState, mockQuery )
+		);
+
+		const updatedState = {
+			deposits: {
+				...filledSuccessState.deposits,
+				byId: {
+					...filledSuccessState.deposits.byId,
+					po_mock1: { id: 'po_mock1', amount: 2500 },
+				},
+			},
+		};
+		const updated = getDeposits( updatedState, mockQuery );
+
+		expect( updated ).not.toBe( first );
+		expect( updated[ 0 ].amount ).toBe( 2500 );
+	} );
+
 	test( 'Returns empty deposits query error when error is empty', () => {
 		expect( getDepositQueryError( emptyState, mockQuery ) ).toStrictEqual(
 			{}
@@ -150,28 +173,40 @@ describe( 'Deposits overviews selectors', () => {
 		} );
 	} );
 
-	test( 'Properly groups by currency', () => {
+	test( 'Returns the same overviews for the same data', () => {
+		const state = { deposits: { overviews: { data: overviewsFixture } } };
+
+		expect( getAllDepositsOverviews( state ) ).toBe(
+			getAllDepositsOverviews( state )
+		);
+		expect( getAllDepositsOverviews( filledErrorState ) ).toBe(
+			getAllDepositsOverviews( filledErrorState )
+		);
+	} );
+
+	test( 'Groups balances by currency and puts the default currency first', () => {
+		const overviews = {
+			...overviewsFixture,
+			deposit: {
+				last_paid: overviewsFixture.deposit.last_paid.toReversed(),
+			},
+		};
 		const computed = getAllDepositsOverviews( {
 			deposits: {
 				overviews: {
-					data: overviewsFixture,
+					data: overviews,
 				},
 			},
 		} );
 
 		expect( computed.account ).toStrictEqual( overviewsFixture.account );
-		expect( computed.currencies.length ).toEqual( 2 );
+		expect(
+			computed.currencies.map( ( entry ) => entry.currency )
+		).toStrictEqual( [ 'usd', 'eur' ] );
 
 		const first = computed.currencies[ 0 ];
 		const second = computed.currencies[ 1 ];
 
-		// Verify that the default currency is always first.
-		// eslint-disable-next-line prettier/prettier
-		expect( first.currency ).toEqual(
-			overviewsFixture.account.default_currency
-		);
-
-		// Check the grouping
 		checkResult( first.lastPaid, 'deposit.last_paid', first );
 		checkResult( first.pending, 'balance.pending', first );
 		checkResult( first.available, 'balance.available', first );

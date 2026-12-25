@@ -1,4 +1,4 @@
-// Jest Snapshot v1, https://goo.gl/fbAQLP
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
 exports[`PaymentDetailsSummary capture notification and fraud buttons renders capture section correctly 1`] = `
 .emotion-0 {
@@ -133,7 +133,7 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders ca
 
 <div>
   <div
-    class="components-surface components-card emotion-0 emotion-1"
+    class="components-surface components-card wcpay-card emotion-0 emotion-1"
     data-wp-c16t="true"
     data-wp-component="Card"
   >
@@ -141,7 +141,7 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders ca
       class="emotion-2 emotion-1"
     >
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
@@ -238,30 +238,29 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders ca
         role="separator"
       />
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
         <ul
-          class="woocommerce-list woocommerce-list--horizontal"
-          role="menu"
+          class="wcpay-horizontal-list"
         >
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Date
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Sep 19, 2019, 5:24pm
                 </span>
@@ -269,21 +268,21 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders ca
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Sales channel
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span>
                     Online store
@@ -293,21 +292,21 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders ca
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Customer
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="wc-admin"
@@ -320,21 +319,21 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders ca
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Order
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="external"
@@ -347,21 +346,21 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders ca
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Payment method
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span
                     class="payment-method-details"
@@ -387,21 +386,21 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders ca
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Risk evaluation
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Normal
                 </span>
@@ -424,7 +423,7 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders ca
             You must 
             <a
               class="components-external-link"
-              href="https://woocommerce.com/document/woopayments/settings-guide/authorize-and-capture/#capturing-authorized-orders"
+              href="https://woocommerce.com/document/woopayments/settings-guide/authorize-and-capture/#capturing-authorized-payments"
               rel="external noreferrer noopener"
               target="_blank"
             >
@@ -612,7 +611,7 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders th
 
 <div>
   <div
-    class="components-surface components-card emotion-0 emotion-1"
+    class="components-surface components-card wcpay-card emotion-0 emotion-1"
     data-wp-c16t="true"
     data-wp-component="Card"
   >
@@ -620,7 +619,7 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders th
       class="emotion-2 emotion-1"
     >
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
@@ -733,30 +732,29 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders th
         role="separator"
       />
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
         <ul
-          class="woocommerce-list woocommerce-list--horizontal"
-          role="menu"
+          class="wcpay-horizontal-list"
         >
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Date
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Sep 19, 2019, 5:24pm
                 </span>
@@ -764,21 +762,21 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders th
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Sales channel
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span>
                     Online store
@@ -788,21 +786,21 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders th
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Customer
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="wc-admin"
@@ -815,21 +813,21 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders th
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Order
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="external"
@@ -842,21 +840,21 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders th
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Payment method
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span
                     class="payment-method-details"
@@ -882,21 +880,21 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders th
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Risk evaluation
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Normal
                 </span>
@@ -919,7 +917,7 @@ exports[`PaymentDetailsSummary capture notification and fraud buttons renders th
             You must 
             <a
               class="components-external-link"
-              href="https://woocommerce.com/document/woopayments/settings-guide/authorize-and-capture/#capturing-authorized-orders"
+              href="https://woocommerce.com/document/woopayments/settings-guide/authorize-and-capture/#capturing-authorized-payments"
               rel="external noreferrer noopener"
               target="_blank"
             >
@@ -1060,7 +1058,7 @@ exports[`PaymentDetailsSummary correctly renders a charge 1`] = `
 
 <div>
   <div
-    class="components-surface components-card emotion-0 emotion-1"
+    class="components-surface components-card wcpay-card emotion-0 emotion-1"
     data-wp-c16t="true"
     data-wp-component="Card"
   >
@@ -1068,7 +1066,7 @@ exports[`PaymentDetailsSummary correctly renders a charge 1`] = `
       class="emotion-2 emotion-1"
     >
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
@@ -1169,8 +1167,9 @@ exports[`PaymentDetailsSummary correctly renders a charge 1`] = `
                 <svg
                   aria-hidden="true"
                   focusable="false"
-                  size="24"
+                  height="24"
                   viewBox="0 0 24 24"
+                  width="24"
                   xmlns="http://www.w3.org/2000/svg"
                 >
                   <path
@@ -1190,30 +1189,29 @@ exports[`PaymentDetailsSummary correctly renders a charge 1`] = `
         role="separator"
       />
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
         <ul
-          class="woocommerce-list woocommerce-list--horizontal"
-          role="menu"
+          class="wcpay-horizontal-list"
         >
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Date
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Sep 19, 2019, 5:24pm
                 </span>
@@ -1221,21 +1219,21 @@ exports[`PaymentDetailsSummary correctly renders a charge 1`] = `
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Sales channel
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span>
                     Online store
@@ -1245,21 +1243,21 @@ exports[`PaymentDetailsSummary correctly renders a charge 1`] = `
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Customer
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="wc-admin"
@@ -1272,21 +1270,21 @@ exports[`PaymentDetailsSummary correctly renders a charge 1`] = `
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Order
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="external"
@@ -1299,21 +1297,21 @@ exports[`PaymentDetailsSummary correctly renders a charge 1`] = `
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Payment method
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span
                     class="payment-method-details"
@@ -1339,21 +1337,21 @@ exports[`PaymentDetailsSummary correctly renders a charge 1`] = `
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Risk evaluation
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Normal
                 </span>
@@ -1471,7 +1469,7 @@ exports[`PaymentDetailsSummary correctly renders when payment intent is missing 
 
 <div>
   <div
-    class="components-surface components-card emotion-0 emotion-1"
+    class="components-surface components-card wcpay-card emotion-0 emotion-1"
     data-wp-c16t="true"
     data-wp-component="Card"
   >
@@ -1479,7 +1477,7 @@ exports[`PaymentDetailsSummary correctly renders when payment intent is missing 
       class="emotion-2 emotion-1"
     >
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
@@ -1566,8 +1564,9 @@ exports[`PaymentDetailsSummary correctly renders when payment intent is missing 
                 <svg
                   aria-hidden="true"
                   focusable="false"
-                  size="24"
+                  height="24"
                   viewBox="0 0 24 24"
+                  width="24"
                   xmlns="http://www.w3.org/2000/svg"
                 >
                   <path
@@ -1587,30 +1586,29 @@ exports[`PaymentDetailsSummary correctly renders when payment intent is missing 
         role="separator"
       />
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
         <ul
-          class="woocommerce-list woocommerce-list--horizontal"
-          role="menu"
+          class="wcpay-horizontal-list"
         >
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Date
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Sep 19, 2019, 5:24pm
                 </span>
@@ -1618,21 +1616,21 @@ exports[`PaymentDetailsSummary correctly renders when payment intent is missing 
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Sales channel
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span>
                     Online store
@@ -1642,21 +1640,21 @@ exports[`PaymentDetailsSummary correctly renders when payment intent is missing 
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Customer
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="wc-admin"
@@ -1669,21 +1667,21 @@ exports[`PaymentDetailsSummary correctly renders when payment intent is missing 
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Order
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="external"
@@ -1696,21 +1694,21 @@ exports[`PaymentDetailsSummary correctly renders when payment intent is missing 
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Payment method
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span
                     class="payment-method-details"
@@ -1736,432 +1734,21 @@ exports[`PaymentDetailsSummary correctly renders when payment intent is missing 
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Risk evaluation
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
-                >
-                  Normal
-                </span>
-              </div>
-            </div>
-          </li>
-        </ul>
-      </div>
-    </div>
-    <div
-      aria-hidden="true"
-      class="components-elevation emotion-12 emotion-1"
-      data-wp-c16t="true"
-      data-wp-component="Elevation"
-    />
-    <div
-      aria-hidden="true"
-      class="components-elevation emotion-12 emotion-1"
-      data-wp-c16t="true"
-      data-wp-component="Elevation"
-    />
-  </div>
-</div>
-`;
-
-exports[`PaymentDetailsSummary order missing notice does not render notice if order present 1`] = `
-.emotion-0 {
-  background-color: #fff;
-  color: #1e1e1e;
-  position: relative;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1);
-  outline: none;
-  border-radius: calc(8px - 1px);
-}
-
-.emotion-2 {
-  height: 100%;
-}
-
-.emotion-4 {
-  box-sizing: border-box;
-  height: auto;
-  max-height: 100%;
-  padding: calc(4px * 4) calc(4px * 6);
-}
-
-.emotion-4:first-of-type {
-  border-top-left-radius: calc(8px - 1px);
-  border-top-right-radius: calc(8px - 1px);
-}
-
-.emotion-4:last-of-type {
-  border-bottom-left-radius: calc(8px - 1px);
-  border-bottom-right-radius: calc(8px - 1px);
-}
-
-.emotion-6 {
-  display: -webkit-box;
-  display: -webkit-flex;
-  display: -ms-flexbox;
-  display: flex;
-  -webkit-align-items: start;
-  -webkit-box-align: start;
-  -ms-flex-align: start;
-  align-items: start;
-  -webkit-flex-direction: row;
-  -ms-flex-direction: row;
-  flex-direction: row;
-  gap: calc(4px * 2);
-  -webkit-box-pack: justify;
-  -webkit-justify-content: space-between;
-  justify-content: space-between;
-  width: 100%;
-}
-
-.emotion-6>* {
-  min-width: 0;
-}
-
-.emotion-8 {
-  border: 0;
-  margin: 0;
-  border-bottom: 1px solid currentColor;
-  height: 0;
-  width: auto;
-  box-sizing: border-box;
-  display: block;
-  width: 100%;
-  border-color: rgba(0, 0, 0, 0.1);
-}
-
-.emotion-12 {
-  background: transparent;
-  display: block;
-  margin: 0!important;
-  pointer-events: none;
-  position: absolute;
-  will-change: box-shadow;
-  border-radius: inherit;
-  bottom: 0;
-  box-shadow: 0 0px 0px 0 rgba(0, 0, 0, 0);
-  opacity: 1;
-  left: 0;
-  right: 0;
-  top: 0;
-  border-radius: 8px;
-}
-
-@media not ( prefers-reduced-motion ) {
-  .emotion-12 {
-    -webkit-transition: box-shadow 200ms cubic-bezier(0.08, 0.52, 0.52, 1);
-    transition: box-shadow 200ms cubic-bezier(0.08, 0.52, 0.52, 1);
-  }
-}
-
-<div>
-  <div
-    class="components-surface components-card emotion-0 emotion-1"
-    data-wp-c16t="true"
-    data-wp-component="Card"
-  >
-    <div
-      class="emotion-2 emotion-1"
-    >
-      <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
-        data-wp-c16t="true"
-        data-wp-component="CardBody"
-      >
-        <div
-          class="components-flex emotion-6 emotion-1"
-          data-wp-c16t="true"
-          data-wp-component="Flex"
-        >
-          <div
-            class="payment-details-summary"
-          >
-            <div
-              class="payment-details-summary__section"
-            >
-              <div
-                class="payment-details-summary__amount-wrapper"
-              >
-                <p
-                  class="payment-details-summary__amount"
-                >
-                  $20.00
-                  <span
-                    class="payment-details-summary__amount-currency"
-                  >
-                    usd
-                  </span>
-                </p>
-                <span
-                  class="chip chip-success payment-details-summary__status"
-                >
-                  Paid
-                </span>
-              </div>
-              <div
-                class="payment-details-summary__breakdown"
-              >
-                <p>
-                  Fees: 
-                  -$0.70
-                </p>
-                <p>
-                  Net: 
-                  $19.30
-                </p>
-              </div>
-            </div>
-            <div
-              class="payment-details-summary__section"
-            >
-              <div
-                class="payment-details-summary__id"
-              >
-                <div
-                  class="payment-details-summary__id_wrapper"
-                >
-                  <span
-                    class="payment-details-summary__id_label"
-                  >
-                    Payment ID: 
-                  </span>
-                  <span
-                    class="payment-details-summary__id_value"
-                  >
-                    pi_abc
-                  </span>
-                </div>
-                <div
-                  class="payment-details-summary__id_wrapper"
-                >
-                  <span
-                    class="payment-details-summary__id_label"
-                  >
-                    Charge ID: 
-                  </span>
-                  <span
-                    class="payment-details-summary__id_value"
-                  >
-                    ch_38jdHA39KKA
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div
-            class="payment-details__refund-controls"
-          >
-            <div
-              class="components-dropdown components-dropdown-menu refund-controls__dropdown-menu"
-              tabindex="-1"
-            >
-              <button
-                aria-expanded="false"
-                aria-haspopup="true"
-                aria-label="Transaction actions"
-                class="components-button components-dropdown-menu__toggle has-icon"
-                type="button"
-              >
-                <svg
-                  aria-hidden="true"
-                  focusable="false"
-                  size="24"
-                  viewBox="0 0 24 24"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    d="M13 19h-2v-2h2v2zm0-6h-2v-2h2v2zm0-6h-2V5h2v2z"
-                  />
-                </svg>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-      <hr
-        aria-orientation="horizontal"
-        class="components-divider components-card__divider components-card-divider emotion-8 emotion-9"
-        data-wp-c16t="true"
-        data-wp-component="CardDivider"
-        role="separator"
-      />
-      <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
-        data-wp-c16t="true"
-        data-wp-component="CardBody"
-      >
-        <ul
-          class="woocommerce-list woocommerce-list--horizontal"
-          role="menu"
-        >
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Date
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  Sep 19, 2019, 5:24pm
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Sales channel
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  <span>
-                    Online store
-                  </span>
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Customer
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  <a
-                    data-link-type="wc-admin"
-                    href="admin.php?page=wc-admin&path=%2Fpayments%2Ftransactions&search%5B0%5D=Customer%20name%20(mock%40example.com)"
-                  >
-                    Customer name
-                  </a>
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Order
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  <a
-                    data-link-type="external"
-                    href="https://somerandomorderurl.com/?edit_order=45981"
-                  >
-                    45981
-                  </a>
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Payment method
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  <span
-                    class="payment-method-details"
-                  >
-                    <button
-                      class="wcpay-tooltip__content-wrapper"
-                      type="button"
-                    >
-                      <div
-                        class="wcpay-tooltip__content-wrapper"
-                      >
-                        <span
-                          aria-label="Visa"
-                          class="payment-method__brand payment-method__brand--visa account-country--us"
-                        />
-                      </div>
-                    </button>
-                     •••• 
-                    4242
-                  </span>
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Risk evaluation
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Normal
                 </span>
@@ -2320,7 +1907,7 @@ exports[`PaymentDetailsSummary order missing notice renders notice if order miss
 
 <div>
   <div
-    class="components-surface components-card emotion-0 emotion-1"
+    class="components-surface components-card wcpay-card emotion-0 emotion-1"
     data-wp-c16t="true"
     data-wp-component="Card"
   >
@@ -2328,7 +1915,7 @@ exports[`PaymentDetailsSummary order missing notice renders notice if order miss
       class="emotion-2 emotion-1"
     >
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
@@ -2429,8 +2016,9 @@ exports[`PaymentDetailsSummary order missing notice renders notice if order miss
                 <svg
                   aria-hidden="true"
                   focusable="false"
-                  size="24"
+                  height="24"
                   viewBox="0 0 24 24"
+                  width="24"
                   xmlns="http://www.w3.org/2000/svg"
                 >
                   <path
@@ -2450,30 +2038,29 @@ exports[`PaymentDetailsSummary order missing notice renders notice if order miss
         role="separator"
       />
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
         <ul
-          class="woocommerce-list woocommerce-list--horizontal"
-          role="menu"
+          class="wcpay-horizontal-list"
         >
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Date
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Sep 19, 2019, 5:24pm
                 </span>
@@ -2481,21 +2068,21 @@ exports[`PaymentDetailsSummary order missing notice renders notice if order miss
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Sales channel
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span>
                     Online store
@@ -2505,21 +2092,21 @@ exports[`PaymentDetailsSummary order missing notice renders notice if order miss
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Customer
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="wc-admin"
@@ -2532,21 +2119,21 @@ exports[`PaymentDetailsSummary order missing notice renders notice if order miss
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Order
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span>
                     –
@@ -2556,21 +2143,21 @@ exports[`PaymentDetailsSummary order missing notice renders notice if order miss
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Payment method
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span
                     class="payment-method-details"
@@ -2596,21 +2183,21 @@ exports[`PaymentDetailsSummary order missing notice renders notice if order miss
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Risk evaluation
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Normal
                 </span>
@@ -2754,7 +2341,7 @@ exports[`PaymentDetailsSummary renders a charge with subscriptions 1`] = `
 
 <div>
   <div
-    class="components-surface components-card emotion-0 emotion-1"
+    class="components-surface components-card wcpay-card emotion-0 emotion-1"
     data-wp-c16t="true"
     data-wp-component="Card"
   >
@@ -2762,7 +2349,7 @@ exports[`PaymentDetailsSummary renders a charge with subscriptions 1`] = `
       class="emotion-2 emotion-1"
     >
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
@@ -2863,8 +2450,9 @@ exports[`PaymentDetailsSummary renders a charge with subscriptions 1`] = `
                 <svg
                   aria-hidden="true"
                   focusable="false"
-                  size="24"
+                  height="24"
                   viewBox="0 0 24 24"
+                  width="24"
                   xmlns="http://www.w3.org/2000/svg"
                 >
                   <path
@@ -2884,30 +2472,29 @@ exports[`PaymentDetailsSummary renders a charge with subscriptions 1`] = `
         role="separator"
       />
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
         <ul
-          class="woocommerce-list woocommerce-list--horizontal"
-          role="menu"
+          class="wcpay-horizontal-list"
         >
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Date
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Sep 19, 2019, 5:24pm
                 </span>
@@ -2915,21 +2502,21 @@ exports[`PaymentDetailsSummary renders a charge with subscriptions 1`] = `
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Sales channel
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span>
                     Online store
@@ -2939,21 +2526,21 @@ exports[`PaymentDetailsSummary renders a charge with subscriptions 1`] = `
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Customer
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="wc-admin"
@@ -2966,21 +2553,21 @@ exports[`PaymentDetailsSummary renders a charge with subscriptions 1`] = `
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Order
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="external"
@@ -2993,21 +2580,21 @@ exports[`PaymentDetailsSummary renders a charge with subscriptions 1`] = `
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Subscription
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="external"
@@ -3020,21 +2607,21 @@ exports[`PaymentDetailsSummary renders a charge with subscriptions 1`] = `
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Payment method
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span
                     class="payment-method-details"
@@ -3060,21 +2647,21 @@ exports[`PaymentDetailsSummary renders a charge with subscriptions 1`] = `
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Risk evaluation
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Normal
                 </span>
@@ -3192,7 +2779,7 @@ exports[`PaymentDetailsSummary renders fully refunded information for a charge 1
 
 <div>
   <div
-    class="components-surface components-card emotion-0 emotion-1"
+    class="components-surface components-card wcpay-card emotion-0 emotion-1"
     data-wp-c16t="true"
     data-wp-component="Card"
   >
@@ -3200,7 +2787,7 @@ exports[`PaymentDetailsSummary renders fully refunded information for a charge 1
       class="emotion-2 emotion-1"
     >
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
@@ -3301,30 +2888,29 @@ exports[`PaymentDetailsSummary renders fully refunded information for a charge 1
         role="separator"
       />
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
         <ul
-          class="woocommerce-list woocommerce-list--horizontal"
-          role="menu"
+          class="wcpay-horizontal-list"
         >
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Date
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Sep 19, 2019, 5:24pm
                 </span>
@@ -3332,21 +2918,21 @@ exports[`PaymentDetailsSummary renders fully refunded information for a charge 1
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Sales channel
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span>
                     Online store
@@ -3356,21 +2942,21 @@ exports[`PaymentDetailsSummary renders fully refunded information for a charge 1
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Customer
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="wc-admin"
@@ -3383,21 +2969,21 @@ exports[`PaymentDetailsSummary renders fully refunded information for a charge 1
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Order
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="external"
@@ -3410,21 +2996,21 @@ exports[`PaymentDetailsSummary renders fully refunded information for a charge 1
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Payment method
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span
                     class="payment-method-details"
@@ -3450,21 +3036,21 @@ exports[`PaymentDetailsSummary renders fully refunded information for a charge 1
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Risk evaluation
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Normal
                 </span>
@@ -3582,7 +3168,7 @@ exports[`PaymentDetailsSummary renders loading state 1`] = `
 
 <div>
   <div
-    class="components-surface components-card emotion-0 emotion-1"
+    class="components-surface components-card wcpay-card emotion-0 emotion-1"
     data-wp-c16t="true"
     data-wp-component="Card"
   >
@@ -3590,7 +3176,7 @@ exports[`PaymentDetailsSummary renders loading state 1`] = `
       class="emotion-2 emotion-1"
     >
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
@@ -3612,9 +3198,10 @@ exports[`PaymentDetailsSummary renders loading state 1`] = `
                   class="payment-details-summary__amount"
                 >
                   <span
-                    class="payment-details-summary__amount-currency"
+                    aria-busy="true"
+                    class="is-loadable-placeholder"
                   >
-                    USD
+                    Amount placeholder
                   </span>
                 </p>
                 <span
@@ -3625,12 +3212,20 @@ exports[`PaymentDetailsSummary renders loading state 1`] = `
                 class="payment-details-summary__breakdown"
               >
                 <p>
-                  Fees: 
-                  $0.00
+                  <span
+                    aria-busy="true"
+                    class="is-loadable-placeholder"
+                  >
+                    Fee amount
+                  </span>
                 </p>
                 <p>
-                  Net: 
-                  $0.00
+                  <span
+                    aria-busy="true"
+                    class="is-loadable-placeholder"
+                  >
+                    Net amount
+                  </span>
                 </p>
               </div>
             </div>
@@ -3639,7 +3234,14 @@ exports[`PaymentDetailsSummary renders loading state 1`] = `
             >
               <div
                 class="payment-details-summary__id"
-              />
+              >
+                <span
+                  aria-busy="true"
+                  class="is-loadable-placeholder"
+                >
+                  Payment ID: pi_xxxxxxxxxxxxxxxxxxxxxxxx
+                </span>
+              </div>
             </div>
           </div>
           <div
@@ -3655,153 +3257,21 @@ exports[`PaymentDetailsSummary renders loading state 1`] = `
         role="separator"
       />
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
-        <ul
-          class="woocommerce-list woocommerce-list--horizontal"
-          role="menu"
+        <span
+          aria-busy="true"
+          aria-hidden="true"
+          class="is-loadable-placeholder is-block"
         >
-          <li
-            class="woocommerce-list__item"
+          <p
+            style="line-height: 4;"
           >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Date
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  –
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Sales channel
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  <span>
-                    Online store
-                  </span>
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Customer
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  –
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Order
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  <span>
-                    –
-                  </span>
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Payment method
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  <span>
-                    –
-                  </span>
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Risk evaluation
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  –
-                </span>
-              </div>
-            </div>
-          </li>
-        </ul>
+            Block placeholder
+          </p>
+        </span>
       </div>
     </div>
     <div
@@ -3912,7 +3382,7 @@ exports[`PaymentDetailsSummary renders partially refunded information for a char
 
 <div>
   <div
-    class="components-surface components-card emotion-0 emotion-1"
+    class="components-surface components-card wcpay-card emotion-0 emotion-1"
     data-wp-c16t="true"
     data-wp-component="Card"
   >
@@ -3920,7 +3390,7 @@ exports[`PaymentDetailsSummary renders partially refunded information for a char
       class="emotion-2 emotion-1"
     >
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
@@ -4025,8 +3495,9 @@ exports[`PaymentDetailsSummary renders partially refunded information for a char
                 <svg
                   aria-hidden="true"
                   focusable="false"
-                  size="24"
+                  height="24"
                   viewBox="0 0 24 24"
+                  width="24"
                   xmlns="http://www.w3.org/2000/svg"
                 >
                   <path
@@ -4046,30 +3517,29 @@ exports[`PaymentDetailsSummary renders partially refunded information for a char
         role="separator"
       />
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
         <ul
-          class="woocommerce-list woocommerce-list--horizontal"
-          role="menu"
+          class="wcpay-horizontal-list"
         >
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Date
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Sep 19, 2019, 5:24pm
                 </span>
@@ -4077,21 +3547,21 @@ exports[`PaymentDetailsSummary renders partially refunded information for a char
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Sales channel
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span>
                     Online store
@@ -4101,21 +3571,21 @@ exports[`PaymentDetailsSummary renders partially refunded information for a char
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Customer
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="wc-admin"
@@ -4128,21 +3598,21 @@ exports[`PaymentDetailsSummary renders partially refunded information for a char
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Order
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="external"
@@ -4155,21 +3625,21 @@ exports[`PaymentDetailsSummary renders partially refunded information for a char
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Payment method
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span
                     class="payment-method-details"
@@ -4195,843 +3665,21 @@ exports[`PaymentDetailsSummary renders partially refunded information for a char
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Risk evaluation
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
-                >
-                  Normal
-                </span>
-              </div>
-            </div>
-          </li>
-        </ul>
-      </div>
-    </div>
-    <div
-      aria-hidden="true"
-      class="components-elevation emotion-12 emotion-1"
-      data-wp-c16t="true"
-      data-wp-component="Elevation"
-    />
-    <div
-      aria-hidden="true"
-      class="components-elevation emotion-12 emotion-1"
-      data-wp-c16t="true"
-      data-wp-component="Elevation"
-    />
-  </div>
-</div>
-`;
-
-exports[`PaymentDetailsSummary renders the Tap to Pay channel from metadata with android TAP_TO_PAY_DEVICE 1`] = `
-.emotion-0 {
-  background-color: #fff;
-  color: #1e1e1e;
-  position: relative;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1);
-  outline: none;
-  border-radius: calc(8px - 1px);
-}
-
-.emotion-2 {
-  height: 100%;
-}
-
-.emotion-4 {
-  box-sizing: border-box;
-  height: auto;
-  max-height: 100%;
-  padding: calc(4px * 4) calc(4px * 6);
-}
-
-.emotion-4:first-of-type {
-  border-top-left-radius: calc(8px - 1px);
-  border-top-right-radius: calc(8px - 1px);
-}
-
-.emotion-4:last-of-type {
-  border-bottom-left-radius: calc(8px - 1px);
-  border-bottom-right-radius: calc(8px - 1px);
-}
-
-.emotion-6 {
-  display: -webkit-box;
-  display: -webkit-flex;
-  display: -ms-flexbox;
-  display: flex;
-  -webkit-align-items: start;
-  -webkit-box-align: start;
-  -ms-flex-align: start;
-  align-items: start;
-  -webkit-flex-direction: row;
-  -ms-flex-direction: row;
-  flex-direction: row;
-  gap: calc(4px * 2);
-  -webkit-box-pack: justify;
-  -webkit-justify-content: space-between;
-  justify-content: space-between;
-  width: 100%;
-}
-
-.emotion-6>* {
-  min-width: 0;
-}
-
-.emotion-8 {
-  border: 0;
-  margin: 0;
-  border-bottom: 1px solid currentColor;
-  height: 0;
-  width: auto;
-  box-sizing: border-box;
-  display: block;
-  width: 100%;
-  border-color: rgba(0, 0, 0, 0.1);
-}
-
-.emotion-12 {
-  background: transparent;
-  display: block;
-  margin: 0!important;
-  pointer-events: none;
-  position: absolute;
-  will-change: box-shadow;
-  border-radius: inherit;
-  bottom: 0;
-  box-shadow: 0 0px 0px 0 rgba(0, 0, 0, 0);
-  opacity: 1;
-  left: 0;
-  right: 0;
-  top: 0;
-  border-radius: 8px;
-}
-
-@media not ( prefers-reduced-motion ) {
-  .emotion-12 {
-    -webkit-transition: box-shadow 200ms cubic-bezier(0.08, 0.52, 0.52, 1);
-    transition: box-shadow 200ms cubic-bezier(0.08, 0.52, 0.52, 1);
-  }
-}
-
-<div>
-  <div
-    class="components-surface components-card emotion-0 emotion-1"
-    data-wp-c16t="true"
-    data-wp-component="Card"
-  >
-    <div
-      class="emotion-2 emotion-1"
-    >
-      <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
-        data-wp-c16t="true"
-        data-wp-component="CardBody"
-      >
-        <div
-          class="components-flex emotion-6 emotion-1"
-          data-wp-c16t="true"
-          data-wp-component="Flex"
-        >
-          <div
-            class="payment-details-summary"
-          >
-            <div
-              class="payment-details-summary__section"
-            >
-              <div
-                class="payment-details-summary__amount-wrapper"
-              >
-                <p
-                  class="payment-details-summary__amount"
-                >
-                  $20.00
-                  <span
-                    class="payment-details-summary__amount-currency"
-                  >
-                    usd
-                  </span>
-                </p>
-                <span
-                  class="chip chip-success payment-details-summary__status"
-                >
-                  Paid
-                </span>
-              </div>
-              <div
-                class="payment-details-summary__breakdown"
-              >
-                <p>
-                  Fees: 
-                  -$0.70
-                </p>
-                <p>
-                  Net: 
-                  $19.30
-                </p>
-              </div>
-            </div>
-            <div
-              class="payment-details-summary__section"
-            >
-              <div
-                class="payment-details-summary__id"
-              >
-                <div
-                  class="payment-details-summary__id_wrapper"
-                >
-                  <span
-                    class="payment-details-summary__id_label"
-                  >
-                    Payment ID: 
-                  </span>
-                  <span
-                    class="payment-details-summary__id_value"
-                  >
-                    pi_abc
-                  </span>
-                </div>
-                <div
-                  class="payment-details-summary__id_wrapper"
-                >
-                  <span
-                    class="payment-details-summary__id_label"
-                  >
-                    Charge ID: 
-                  </span>
-                  <span
-                    class="payment-details-summary__id_value"
-                  >
-                    ch_38jdHA39KKA
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div
-            class="payment-details__refund-controls"
-          >
-            <div
-              class="components-dropdown components-dropdown-menu refund-controls__dropdown-menu"
-              tabindex="-1"
-            >
-              <button
-                aria-expanded="false"
-                aria-haspopup="true"
-                aria-label="Transaction actions"
-                class="components-button components-dropdown-menu__toggle has-icon"
-                type="button"
-              >
-                <svg
-                  aria-hidden="true"
-                  focusable="false"
-                  size="24"
-                  viewBox="0 0 24 24"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    d="M13 19h-2v-2h2v2zm0-6h-2v-2h2v2zm0-6h-2V5h2v2z"
-                  />
-                </svg>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-      <hr
-        aria-orientation="horizontal"
-        class="components-divider components-card__divider components-card-divider emotion-8 emotion-9"
-        data-wp-c16t="true"
-        data-wp-component="CardDivider"
-        role="separator"
-      />
-      <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
-        data-wp-c16t="true"
-        data-wp-component="CardBody"
-      >
-        <ul
-          class="woocommerce-list woocommerce-list--horizontal"
-          role="menu"
-        >
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Date
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  Sep 19, 2019, 5:24pm
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Sales channel
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  <span>
-                    Tap to Pay on Android
-                  </span>
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Customer
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  <a
-                    data-link-type="wc-admin"
-                    href="admin.php?page=wc-admin&path=%2Fpayments%2Ftransactions&search%5B0%5D=Customer%20name%20(mock%40example.com)"
-                  >
-                    Customer name
-                  </a>
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Order
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  <a
-                    data-link-type="external"
-                    href="https://somerandomorderurl.com/?edit_order=45981"
-                  >
-                    45981
-                  </a>
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Payment method
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  <span
-                    class="payment-method-details"
-                  >
-                    <button
-                      class="wcpay-tooltip__content-wrapper"
-                      type="button"
-                    >
-                      <div
-                        class="wcpay-tooltip__content-wrapper"
-                      >
-                        <span
-                          aria-label="Visa"
-                          class="payment-method__brand payment-method__brand--visa account-country--us"
-                        />
-                      </div>
-                    </button>
-                     •••• 
-                    4242
-                  </span>
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Risk evaluation
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  Normal
-                </span>
-              </div>
-            </div>
-          </li>
-        </ul>
-      </div>
-    </div>
-    <div
-      aria-hidden="true"
-      class="components-elevation emotion-12 emotion-1"
-      data-wp-c16t="true"
-      data-wp-component="Elevation"
-    />
-    <div
-      aria-hidden="true"
-      class="components-elevation emotion-12 emotion-1"
-      data-wp-c16t="true"
-      data-wp-component="Elevation"
-    />
-  </div>
-</div>
-`;
-
-exports[`PaymentDetailsSummary renders the Tap to Pay channel from metadata with ios COTS_DEVICE 1`] = `
-.emotion-0 {
-  background-color: #fff;
-  color: #1e1e1e;
-  position: relative;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1);
-  outline: none;
-  border-radius: calc(8px - 1px);
-}
-
-.emotion-2 {
-  height: 100%;
-}
-
-.emotion-4 {
-  box-sizing: border-box;
-  height: auto;
-  max-height: 100%;
-  padding: calc(4px * 4) calc(4px * 6);
-}
-
-.emotion-4:first-of-type {
-  border-top-left-radius: calc(8px - 1px);
-  border-top-right-radius: calc(8px - 1px);
-}
-
-.emotion-4:last-of-type {
-  border-bottom-left-radius: calc(8px - 1px);
-  border-bottom-right-radius: calc(8px - 1px);
-}
-
-.emotion-6 {
-  display: -webkit-box;
-  display: -webkit-flex;
-  display: -ms-flexbox;
-  display: flex;
-  -webkit-align-items: start;
-  -webkit-box-align: start;
-  -ms-flex-align: start;
-  align-items: start;
-  -webkit-flex-direction: row;
-  -ms-flex-direction: row;
-  flex-direction: row;
-  gap: calc(4px * 2);
-  -webkit-box-pack: justify;
-  -webkit-justify-content: space-between;
-  justify-content: space-between;
-  width: 100%;
-}
-
-.emotion-6>* {
-  min-width: 0;
-}
-
-.emotion-8 {
-  border: 0;
-  margin: 0;
-  border-bottom: 1px solid currentColor;
-  height: 0;
-  width: auto;
-  box-sizing: border-box;
-  display: block;
-  width: 100%;
-  border-color: rgba(0, 0, 0, 0.1);
-}
-
-.emotion-12 {
-  background: transparent;
-  display: block;
-  margin: 0!important;
-  pointer-events: none;
-  position: absolute;
-  will-change: box-shadow;
-  border-radius: inherit;
-  bottom: 0;
-  box-shadow: 0 0px 0px 0 rgba(0, 0, 0, 0);
-  opacity: 1;
-  left: 0;
-  right: 0;
-  top: 0;
-  border-radius: 8px;
-}
-
-@media not ( prefers-reduced-motion ) {
-  .emotion-12 {
-    -webkit-transition: box-shadow 200ms cubic-bezier(0.08, 0.52, 0.52, 1);
-    transition: box-shadow 200ms cubic-bezier(0.08, 0.52, 0.52, 1);
-  }
-}
-
-<div>
-  <div
-    class="components-surface components-card emotion-0 emotion-1"
-    data-wp-c16t="true"
-    data-wp-component="Card"
-  >
-    <div
-      class="emotion-2 emotion-1"
-    >
-      <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
-        data-wp-c16t="true"
-        data-wp-component="CardBody"
-      >
-        <div
-          class="components-flex emotion-6 emotion-1"
-          data-wp-c16t="true"
-          data-wp-component="Flex"
-        >
-          <div
-            class="payment-details-summary"
-          >
-            <div
-              class="payment-details-summary__section"
-            >
-              <div
-                class="payment-details-summary__amount-wrapper"
-              >
-                <p
-                  class="payment-details-summary__amount"
-                >
-                  $20.00
-                  <span
-                    class="payment-details-summary__amount-currency"
-                  >
-                    usd
-                  </span>
-                </p>
-                <span
-                  class="chip chip-success payment-details-summary__status"
-                >
-                  Paid
-                </span>
-              </div>
-              <div
-                class="payment-details-summary__breakdown"
-              >
-                <p>
-                  Fees: 
-                  -$0.70
-                </p>
-                <p>
-                  Net: 
-                  $19.30
-                </p>
-              </div>
-            </div>
-            <div
-              class="payment-details-summary__section"
-            >
-              <div
-                class="payment-details-summary__id"
-              >
-                <div
-                  class="payment-details-summary__id_wrapper"
-                >
-                  <span
-                    class="payment-details-summary__id_label"
-                  >
-                    Payment ID: 
-                  </span>
-                  <span
-                    class="payment-details-summary__id_value"
-                  >
-                    pi_abc
-                  </span>
-                </div>
-                <div
-                  class="payment-details-summary__id_wrapper"
-                >
-                  <span
-                    class="payment-details-summary__id_label"
-                  >
-                    Charge ID: 
-                  </span>
-                  <span
-                    class="payment-details-summary__id_value"
-                  >
-                    ch_38jdHA39KKA
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div
-            class="payment-details__refund-controls"
-          >
-            <div
-              class="components-dropdown components-dropdown-menu refund-controls__dropdown-menu"
-              tabindex="-1"
-            >
-              <button
-                aria-expanded="false"
-                aria-haspopup="true"
-                aria-label="Transaction actions"
-                class="components-button components-dropdown-menu__toggle has-icon"
-                type="button"
-              >
-                <svg
-                  aria-hidden="true"
-                  focusable="false"
-                  size="24"
-                  viewBox="0 0 24 24"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    d="M13 19h-2v-2h2v2zm0-6h-2v-2h2v2zm0-6h-2V5h2v2z"
-                  />
-                </svg>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-      <hr
-        aria-orientation="horizontal"
-        class="components-divider components-card__divider components-card-divider emotion-8 emotion-9"
-        data-wp-c16t="true"
-        data-wp-component="CardDivider"
-        role="separator"
-      />
-      <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
-        data-wp-c16t="true"
-        data-wp-component="CardBody"
-      >
-        <ul
-          class="woocommerce-list woocommerce-list--horizontal"
-          role="menu"
-        >
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Date
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  Sep 19, 2019, 5:24pm
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Sales channel
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  <span>
-                    Tap to Pay on iPhone
-                  </span>
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Customer
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  <a
-                    data-link-type="wc-admin"
-                    href="admin.php?page=wc-admin&path=%2Fpayments%2Ftransactions&search%5B0%5D=Customer%20name%20(mock%40example.com)"
-                  >
-                    Customer name
-                  </a>
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Order
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  <a
-                    data-link-type="external"
-                    href="https://somerandomorderurl.com/?edit_order=45981"
-                  >
-                    45981
-                  </a>
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Payment method
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
-                >
-                  <span
-                    class="payment-method-details"
-                  >
-                    <button
-                      class="wcpay-tooltip__content-wrapper"
-                      type="button"
-                    >
-                      <div
-                        class="wcpay-tooltip__content-wrapper"
-                      >
-                        <span
-                          aria-label="Visa"
-                          class="payment-method__brand payment-method__brand--visa account-country--us"
-                        />
-                      </div>
-                    </button>
-                     •••• 
-                    4242
-                  </span>
-                </span>
-              </div>
-            </div>
-          </li>
-          <li
-            class="woocommerce-list__item"
-          >
-            <div
-              class="woocommerce-list__item-inner"
-            >
-              <div
-                class="woocommerce-list__item-text"
-              >
-                <span
-                  class="woocommerce-list__item-title"
-                >
-                  Risk evaluation
-                </span>
-                <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Normal
                 </span>
@@ -5221,7 +3869,7 @@ exports[`PaymentDetailsSummary renders the information of a dispute-reversal cha
 
 <div>
   <div
-    class="components-surface components-card emotion-0 emotion-1"
+    class="components-surface components-card wcpay-card emotion-0 emotion-1"
     data-wp-c16t="true"
     data-wp-component="Card"
   >
@@ -5229,7 +3877,7 @@ exports[`PaymentDetailsSummary renders the information of a dispute-reversal cha
       class="emotion-2 emotion-1"
     >
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
@@ -5330,8 +3978,9 @@ exports[`PaymentDetailsSummary renders the information of a dispute-reversal cha
                 <svg
                   aria-hidden="true"
                   focusable="false"
-                  size="24"
+                  height="24"
                   viewBox="0 0 24 24"
+                  width="24"
                   xmlns="http://www.w3.org/2000/svg"
                 >
                   <path
@@ -5351,30 +4000,29 @@ exports[`PaymentDetailsSummary renders the information of a dispute-reversal cha
         role="separator"
       />
       <div
-        class="components-card__body components-card-body emotion-4 emotion-1"
+        class="components-card__body components-card-body wcpay-card__body emotion-4 emotion-1"
         data-wp-c16t="true"
         data-wp-component="CardBody"
       >
         <ul
-          class="woocommerce-list woocommerce-list--horizontal"
-          role="menu"
+          class="wcpay-horizontal-list"
         >
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Date
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   September 19, 2019 5:24 PM
                 </span>
@@ -5382,21 +4030,21 @@ exports[`PaymentDetailsSummary renders the information of a dispute-reversal cha
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Customer
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="wc-admin"
@@ -5409,21 +4057,21 @@ exports[`PaymentDetailsSummary renders the information of a dispute-reversal cha
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Order
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <a
                     data-link-type="external"
@@ -5436,21 +4084,21 @@ exports[`PaymentDetailsSummary renders the information of a dispute-reversal cha
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Payment method
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   <span
                     class="payment-method-details"
@@ -5476,21 +4124,21 @@ exports[`PaymentDetailsSummary renders the information of a dispute-reversal cha
             </div>
           </li>
           <li
-            class="woocommerce-list__item"
+            class="wcpay-horizontal-list__item"
           >
             <div
-              class="woocommerce-list__item-inner"
+              class="wcpay-horizontal-list__item-inner"
             >
               <div
-                class="woocommerce-list__item-text"
+                class="wcpay-horizontal-list__item-text"
               >
                 <span
-                  class="woocommerce-list__item-title"
+                  class="wcpay-horizontal-list__item-title"
                 >
                   Risk evaluation
                 </span>
                 <span
-                  class="woocommerce-list__item-content"
+                  class="wcpay-horizontal-list__item-content"
                 >
                   Normal
                 </span>
@@ -5521,7 +4169,7 @@ exports[`PaymentDetailsSummary renders the information of a dispute-reversal cha
              
             <a
               class="components-external-link"
-              href="https://woocommerce.com/document/woopayments/fraud-and-disputes/"
+              href="https://woocommerce.com/document/woopayments/fraud-and-disputes/preventing-disputes/"
               rel="external noreferrer noopener"
               target="_blank"
             >
