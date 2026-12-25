@@ -371,7 +371,7 @@ export const getDiscountBadgeText = ( discountFee: DiscountFee ): string => {
 		return '';
 	}
 
-	const discountPercentage = formatFee( discountFee.discount );
+	const discountPercentage = String( formatFee( discountFee.discount ) );
 
 	if ( discountFee.end_time ) {
 		return sprintf(
@@ -394,7 +394,7 @@ export const getDiscountTooltipText = ( discountFee: DiscountFee ): string => {
 		return '';
 	}
 
-	const discountPercentage = formatFee( discountFee.discount );
+	const discountPercentage = String( formatFee( discountFee.discount ) );
 	const currencyCode = discountFee.volume_currency ?? discountFee.currency;
 
 	if ( discountFee.volume_allowance && discountFee.end_time ) {
