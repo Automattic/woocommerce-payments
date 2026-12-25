@@ -18,7 +18,7 @@ import { useGetAvailablePaymentMethodIds } from 'wcpay/data/settings';
 import methodsConfiguration from 'wcpay/payment-methods-map';
 import CardBody from 'wcpay/settings/card-body';
 
-const BuyNowPayLaterMethodsDescription = () => (
+export const BuyNowPayLaterMethodsDescription = () => (
 	<>
 		<h2>{ __( 'Buy now, pay later', 'woocommerce-payments' ) }</h2>
 		<p>
@@ -34,14 +34,41 @@ const BuyNowPayLaterMethodsDescription = () => (
 	</>
 );
 
-const BuyNowPayLaterSection = () => {
+const useAvailableBuyNowPayLaterMethodIds = () => {
 	const availablePaymentMethodIds = useGetAvailablePaymentMethodIds();
 
-	const availableBuyNowPayLaterMethodIds = availablePaymentMethodIds.filter(
-		( id ) =>
-			methodsConfiguration[ id ] &&
-			methodsConfiguration[ id ].allows_pay_later
+	return availablePaymentMethodIds.filter(
+		( id ) => methodsConfiguration[ id ]?.allows_pay_later
 	);
+};
+
+export const BuyNowPayLaterControl = ( { children } ) => {
+	const availableBuyNowPayLaterMethodIds =
+		useAvailableBuyNowPayLaterMethodIds();
+
+	if ( availableBuyNowPayLaterMethodIds.length === 0 ) {
+		return null;
+	}
+
+	return (
+		<>
+			{ children }
+			<LoadableSettingsSection numLines={ 30 }>
+				<ErrorBoundary>
+					<div className="payment-methods">
+						<PaymentMethodsList
+							methodIds={ availableBuyNowPayLaterMethodIds }
+						/>
+					</div>
+				</ErrorBoundary>
+			</LoadableSettingsSection>
+		</>
+	);
+};
+
+const BuyNowPayLaterSection = () => {
+	const availableBuyNowPayLaterMethodIds =
+		useAvailableBuyNowPayLaterMethodIds();
 
 	if ( availableBuyNowPayLaterMethodIds.length === 0 ) {
 		return null;
