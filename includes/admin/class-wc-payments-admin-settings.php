@@ -346,13 +346,18 @@ class WC_Payments_Admin_Settings {
 	/**
 	 * Returns the URL of the configuration screen for this gateway, for use in internal links.
 	 *
+	 * When the experimental settings screen is available, a `method` query arg resolves to that
+	 * method's express checkout sub-page (or the main settings page for unknown methods).
+	 *
 	 * @param array $query_args Optional additional query args to append to the URL.
 	 *
 	 * @return string URL of the configuration screen for this gateway
 	 */
 	public static function get_settings_url( $query_args = [] ) {
-		if ( SettingsScreenService::is_screen_available() && empty( $query_args['method'] ) ) {
-			$url = SettingsScreenService::get_page_url( SettingsScreenService::SCREEN_ID );
+		if ( SettingsScreenService::is_screen_available() ) {
+			$method = isset( $query_args['method'] ) && is_string( $query_args['method'] ) ? $query_args['method'] : '';
+			unset( $query_args['method'] );
+			$url = SettingsScreenService::get_url_for_method( $method );
 			return ! empty( $query_args ) ? add_query_arg( $query_args, $url ) : $url; // nosemgrep: audit.php.wp.security.xss.query-arg -- constant base URL is used.
 		}
 

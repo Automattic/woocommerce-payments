@@ -25,6 +25,8 @@ import {
 	createSettingsRegistry,
 	getCurrentEntityName,
 } from './settings-registry';
+import ExpressCheckoutButtonsPreview from '../settings/express-checkout-settings/express-checkout-buttons-preview';
+import ExpressCheckoutSettingsNotices from '../settings/express-checkout-settings/express-checkout-settings-notices';
 import { CardDescription, EditProps, Settings } from './shared';
 import { useMainPageNavigation } from './unsaved-changes-navigation';
 
@@ -34,7 +36,12 @@ const AccountContext = ( { children }: React.PropsWithChildren ) => {
 	const duplicates = useGetDuplicatedPaymentMethodIds();
 	const { isSaving } = useSettings();
 	return (
-		<WCPaySettingsContext.Provider value={ wcpaySettings }>
+		<WCPaySettingsContext.Provider
+			value={ {
+				...wcpaySettings,
+				featureFlags: wcpaySettings.featureFlags ?? {},
+			} }
+		>
 			<DuplicatedPaymentMethodsContext.Provider
 				value={ {
 					duplicates,
@@ -172,3 +179,23 @@ export const PaymentMethods = ( { onChange }: EditProps ) => {
 		</ExistingSettings>
 	);
 };
+
+/** A preview of the express checkout buttons with the style being edited. */
+export const ButtonPreview = () => (
+	<ExistingSettings>
+		<ExpressCheckoutButtonsPreview />
+	</ExistingSettings>
+);
+
+/** Warnings when button style settings also affect other enabled express checkouts. */
+export const ButtonStyleNotices = ( {
+	currentMethod,
+}: {
+	currentMethod: 'woopay' | 'google/apple' | 'amazon_pay';
+} ) => (
+	<div className="wcpay-settings-screen__button-style-notices">
+		<ExistingSettings>
+			<ExpressCheckoutSettingsNotices currentMethod={ currentMethod } />
+		</ExistingSettings>
+	</div>
+);
