@@ -216,12 +216,11 @@ export function* saveSettings( keys ) {
 			__( 'Error saving settings.', 'woocommerce-payments' )
 		);
 
-		// Surface the raw server error as a second notice only when we can't show it
+		// Surface the error reason as a second notice only when we can't show it
 		// inline next to a specific field (i.e. the response has no per-field details).
-		if ( error.server_error && ! error.data?.details ) {
-			yield dispatch( 'core/notices' ).createErrorNotice(
-				error.server_error
-			);
+		const errorDetail = error.server_error || error.message;
+		if ( errorDetail && ! error.data?.details ) {
+			yield dispatch( 'core/notices' ).createErrorNotice( errorDetail );
 		}
 	} finally {
 		yield updateIsSavingSettings( false, error );
