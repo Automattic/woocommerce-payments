@@ -39,7 +39,7 @@ import FraudPreventionSettingsContext from './context';
 import './style.scss';
 
 import { ProtectionLevel } from './constants';
-import { readRuleset, writeRuleset } from './utils';
+import { readRuleset, syncAvsFailureFlag, writeRuleset } from './utils';
 import { recordEvent } from 'tracks';
 import { ProtectionSettingsUI } from '../interfaces';
 import useConfirmNavigation from 'wcpay/utils/use-confirm-navigation';
@@ -276,16 +276,7 @@ const FraudProtectionAdvancedSettingsPage: React.FC = () => {
 			const settings = writeRuleset( protectionSettingsUI );
 			serializedSettings = JSON.stringify( settings );
 
-			// Persist the AVS verification setting until the account cache is updated locally.
-			if (
-				wcpaySettings?.accountStatus?.fraudProtection
-					?.declineOnAVSFailure
-			) {
-				wcpaySettings.accountStatus.fraudProtection.declineOnAVSFailure =
-					settings.some(
-						( setting ) => setting.key === 'avs_verification'
-					);
-			}
+			syncAvsFailureFlag( settings );
 
 			updateAdvancedFraudProtectionSettings( settings );
 		}

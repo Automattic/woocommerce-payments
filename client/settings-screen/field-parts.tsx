@@ -44,6 +44,7 @@ import {
 } from './shared';
 import TestAccountNotice from './test-account-notice';
 import InlineNotice from 'wcpay/components/inline-notice';
+import { FraudRules, getRulesError, ShopperIPSource } from './fraud-rules';
 import { FraudRulesLink } from './unsaved-changes-navigation';
 
 /** The parts of a field that PHP can't describe. They're merged into the field registered with the Fields API. */
@@ -711,6 +712,13 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 		isVisible: ( item ) =>
 			item.current_protection_level === 'advanced' &&
 			item.advanced_fraud_protection_settings !== 'error',
+	},
+	fraud_prevention_proxy_support: {
+		Edit: ShopperIPSource,
+	},
+	advanced_fraud_protection_settings: {
+		Edit: FraudRules,
+		isValid: { custom: getRulesError },
 	},
 	enabled_payment_method_ids: {
 		Edit: PaymentMethods,
