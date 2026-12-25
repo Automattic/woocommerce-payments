@@ -51,6 +51,8 @@ interface PaymentMethodProps {
 	label: string;
 	// eslint-disable-next-line @typescript-eslint/naming-convention
 	Icon: () => JSX.Element | null;
+	// eslint-disable-next-line @typescript-eslint/naming-convention
+	SquareIcon?: () => JSX.Element | null;
 	description: string;
 	onCheckClick: ( id: string ) => void;
 	onUncheckClick: ( id: string ) => void;
@@ -141,6 +143,7 @@ const PaymentMethod = ( {
 	id,
 	label,
 	Icon = () => null,
+	SquareIcon,
 	description,
 	onCheckClick,
 	onUncheckClick,
@@ -203,6 +206,7 @@ const PaymentMethod = ( {
 			<PaymentMethodItem.Body>
 				<PaymentMethodItem.Subgroup
 					Icon={ Icon }
+					SquareIcon={ SquareIcon }
 					label={
 						<PaymentMethodLabel
 							label={ label }

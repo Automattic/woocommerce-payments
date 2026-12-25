@@ -49,7 +49,8 @@ const LinkExpressCheckoutItem = (): React.ReactElement | null => {
 		return null;
 	}
 
-	const { icon: LinkIcon } = methodsConfiguration.link;
+	const { icon: LinkIcon, squareIcon: LinkSquareIcon } =
+		methodsConfiguration.link;
 
 	return (
 		<PaymentMethodItem
@@ -67,6 +68,7 @@ const LinkExpressCheckoutItem = (): React.ReactElement | null => {
 				<div>
 					<PaymentMethodItem.Subgroup
 						Icon={ LinkIcon }
+						SquareIcon={ LinkSquareIcon }
 						label={ methodsConfiguration.link.label }
 					>
 						{ methodsConfiguration.link.description }
