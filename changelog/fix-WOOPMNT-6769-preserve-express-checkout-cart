@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Preserve the shopper’s cart when a product-page express payment requires authentication.

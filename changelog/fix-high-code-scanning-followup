@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Skip the WooPay account lookup for emails with invalid dots or domain hyphens.

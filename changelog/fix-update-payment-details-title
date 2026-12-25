@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Show "Update payment details" on the change payment method page only to the signed-in subscriber who can update them.

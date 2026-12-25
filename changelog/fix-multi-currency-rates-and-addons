@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Multi-Currency uses the store currency for a shopper's selected currency while it has no exchange rate, and the Product Add-Ons compatibility prices a Smart Coupons store credit from the cart item.

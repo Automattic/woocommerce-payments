@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Prevent integer overflow when preparing very large order totals.

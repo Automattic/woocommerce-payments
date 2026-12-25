@@ -1,3 +1,0 @@
-Significance: patch
-Type: fix
-Comment: Refuse a Store API payment for a failed WooPayments subscription renewal before the request updates the renewal order's address. Adjusts an unreleased change.
