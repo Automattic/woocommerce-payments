@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "386d248dd6c3f0af281ce696c09c7ccf",
+    "content-hash": "37fe9809186583f230c0f5c075a233f9",
     "packages": [
         {
             "name": "automattic/jetpack-a8c-mc-stats",
@@ -5746,16 +5746,16 @@
         },
         {
             "name": "woocommerce/qit-cli",
-            "version": "1.3.4",
+            "version": "1.4.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/woocommerce/qit-cli.git",
-                "reference": "9b4ff30f52fe911411b3f652c9abb602fc11ce27"
+                "reference": "fe6116f769d315a449c7d67353f5882a41b54f41"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/woocommerce/qit-cli/zipball/9b4ff30f52fe911411b3f652c9abb602fc11ce27",
-                "reference": "9b4ff30f52fe911411b3f652c9abb602fc11ce27",
+                "url": "https://api.github.com/repos/woocommerce/qit-cli/zipball/fe6116f769d315a449c7d67353f5882a41b54f41",
+                "reference": "fe6116f769d315a449c7d67353f5882a41b54f41",
                 "shasum": ""
             },
             "require": {
@@ -5773,9 +5773,9 @@
             "description": "A command line interface for WooCommerce Quality Insights Toolkit (QIT).",
             "support": {
                 "issues": "https://github.com/woocommerce/qit-cli/issues",
-                "source": "https://github.com/woocommerce/qit-cli/tree/1.3.4"
+                "source": "https://github.com/woocommerce/qit-cli/tree/1.4.0"
             },
-            "time": "2026-11-13T16:34:35+00:00"
+            "time": "2026-12-15T17:04:33+00:00"
         },
         {
             "name": "woocommerce/woocommerce-sniffs",
