@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import apiFetch from '@wordpress/api-fetch';
 import { Button, ExternalLink } from '@wordpress/components';
-import { Link } from '@wordpress/ui';
+import { Link, Stack, Text } from '@wordpress/ui';
 import { __, sprintf } from '@wordpress/i18n';
 import interpolateComponents from '@automattic/interpolate-components';
 
@@ -34,15 +34,10 @@ import {
 	ProtectionLevelField,
 	StripeBillingField,
 } from './main-page-controls';
-import {
-	CardDescription,
-	EditProps,
-	Settings,
-	isTestAccount,
-	isTestModeActive,
-	isTestModeLocked,
-} from './shared';
+import { EditProps, Settings, isTestAccount, isTestModeLocked } from './shared';
 import TestAccountNotice from './test-account-notice';
+// Shown by read-only fields, since DataForm card descriptions can only be text.
+import { CardDescription } from './card-description';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { FraudRules, getRulesError, ShopperIPSource } from './fraud-rules';
 import { FraudRulesLink } from './unsaved-changes-navigation';
@@ -270,19 +265,27 @@ const AccountStatusNotice = () => {
 	}
 	const overviewUrl = wcpaySettingsScreenConfig.overviewUrl;
 	return (
-		<InlineNotice
-			status={ notice.status }
-			isDismissible={ false }
-			icon
-			className="wcpay-settings-screen__test-account-notice"
-		>
-			<strong>{ notice.title }</strong>
-			<p>{ notice.message }</p>
-			{ overviewUrl && (
-				<Button variant="secondary" size="compact" href={ overviewUrl }>
-					{ __( 'View payments overview', 'woocommerce-payments' ) }
-				</Button>
-			) }
+		<InlineNotice status={ notice.status } isDismissible={ false } icon>
+			<Stack direction="column" gap="md">
+				<Stack direction="column" gap="xs">
+					<strong>{ notice.title }</strong>
+					<Text render={ <p /> }>{ notice.message }</Text>
+				</Stack>
+				{ overviewUrl && (
+					<Stack direction="row" gap="md" align="center" wrap="wrap">
+						<Button
+							variant="secondary"
+							size="compact"
+							href={ overviewUrl }
+						>
+							{ __(
+								'View payments overview',
+								'woocommerce-payments'
+							) }
+						</Button>
+					</Stack>
+				) }
+			</Stack>
 		</InlineNotice>
 	);
 };
@@ -376,10 +379,10 @@ const PayoutBankAccount = () => {
 	}, [ accountLink ] );
 
 	return (
-		<div className="wcpay-settings-screen__bank-account">
-			<p className="wcpay-settings-screen__bank-account-title">
+		<Stack direction="column" gap="xs">
+			<Text variant="body-md" render={ <p /> }>
 				{ __( 'Manage your bank account', 'woocommerce-payments' ) }
-			</p>
+			</Text>
 			{ hasErroredExternalAccount ? (
 				<DepositFailureNotice updateAccountLink={ accountLink } />
 			) : (
@@ -401,10 +404,9 @@ const PayoutBankAccount = () => {
 					}
 				/>
 			) }
-		</div>
+		</Stack>
 	);
 };
-
 const getCardDescriptions = (): Record< string, FieldParts > => ( {
 	fraud_protection_description: {
 		render: () => (
@@ -656,7 +658,7 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 	...getExpressCheckoutParts(),
 	...getExpressCheckoutLocations(),
 	is_test_mode_enabled: {
-		getValue: ( { item } ) => isTestModeActive( item ),
+		// Test accounts and development mode set the mode, so merchants can't switch it.
 		isDisabled: ( { item } ) => isTestModeLocked( item ),
 		render: ConnectionStatusBadge,
 		Edit: ConnectionDetails,
