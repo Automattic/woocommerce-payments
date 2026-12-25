@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { speak } from '@wordpress/a11y';
@@ -10,31 +10,70 @@ import { speak } from '@wordpress/a11y';
  * Internal dependencies
  */
 import { beforeSaveFraudRules } from '../../fraud-rules';
+import { Draft } from '../draft';
 import { stage as Stage } from '../stage';
 
 const loadError = new Error( 'The WooPay settings could not load.' );
 const viewConfigErrorObj = new Error( 'Layout config failed to load.' );
 const savedRecord = { is_woopay_enabled: true };
-const editedDraftRecord = { is_woopay_enabled: false };
+const editedDraftEdits = { is_woopay_enabled: false };
 
 let fieldsError: unknown;
 let viewConfigError: unknown;
 let fieldsLoaded = false;
 let formConfig: { fields: string[] } | undefined;
 let hasFinishedResolution = false;
-let isSavingRecord = false;
 let isFormValid = true;
 let formValidity: Record< string, unknown > | undefined;
 let currentSubpage = 'woopay';
-let pendingEntityEdits: Record< string, unknown > = {};
+let draftState: Draft = { edits: {}, isSaving: false };
+let draftVersion = 0;
+const draftListeners = new Set< () => void >();
+const notifyDraft = () => {
+	draftVersion += 1;
+	draftListeners.forEach( ( listener ) => listener() );
+};
+const subscribeDraft = ( listener: () => void ) => {
+	draftListeners.add( listener );
+	return () => draftListeners.delete( listener );
+};
 let entityRecordState: {
 	record: Record< string, unknown > | false;
-	editedRecord: Record< string, unknown > | false;
-	hasEdits: boolean;
-	edit: jest.Mock;
-	save: jest.Mock;
 };
 const mockInvalidateResolution = jest.fn();
+const mockSaveEntityRecord = jest.fn();
+const mockEditDraft = jest.fn(
+	( page: string, edits: Record< string, unknown > ) => {
+		void page;
+		draftState = {
+			...draftState,
+			edits: { ...draftState.edits, ...edits },
+			notice: undefined,
+		};
+		notifyDraft();
+	}
+);
+const mockReconcileDraft = jest.fn();
+const mockDiscardDraft = jest.fn( () => {
+	draftState = { ...draftState, edits: {}, notice: undefined };
+	notifyDraft();
+} );
+const mockSetDraftSaving = jest.fn( ( page: string, isSaving: boolean ) => {
+	void page;
+	draftState = { ...draftState, isSaving };
+	notifyDraft();
+} );
+const mockFinishDraftSave = jest.fn( () => {
+	draftState = { ...draftState, edits: {}, isSaving: false };
+	notifyDraft();
+} );
+const mockSetDraftNotice = jest.fn(
+	( page: string, notice: Draft[ 'notice' ] ) => {
+		void page;
+		draftState = { ...draftState, notice };
+		notifyDraft();
+	}
+);
 const mockResolveGetEntityRecord = jest.fn();
 const mockResolveGetViewConfig = jest.fn();
 const mockNavigate = jest.fn();
@@ -95,24 +134,34 @@ jest.mock( '@wordpress/core-data', () => ( {
 	useEntityRecord: () => entityRecordState,
 } ) );
 jest.mock( '@wordpress/data', () => ( {
-	useDispatch: () => ( { invalidateResolution: mockInvalidateResolution } ),
+	useDispatch: () => ( {
+		invalidateResolution: mockInvalidateResolution,
+		saveEntityRecord: mockSaveEntityRecord,
+		editDraft: mockEditDraft,
+		reconcileDraft: mockReconcileDraft,
+		discardDraft: mockDiscardDraft,
+		setDraftSaving: mockSetDraftSaving,
+		finishDraftSave: mockFinishDraftSave,
+		setDraftNotice: mockSetDraftNotice,
+	} ),
 	useRegistry: () => ( {
 		resolveSelect: () => ( {
 			getEntityRecord: mockResolveGetEntityRecord,
 			getViewConfig: mockResolveGetViewConfig,
 		} ),
 		select: () => ( {
-			getEntityRecordNonTransientEdits: () => pendingEntityEdits,
-			getEntityRecordEdits: () => pendingEntityEdits,
+			getEntityRecord: () => entityRecordState.record || undefined,
 		} ),
 	} ),
-	useSelect: ( callback: ( select: () => unknown ) => unknown ) =>
-		callback( () => ( {
+	useSelect: ( callback: ( select: () => unknown ) => unknown ) => {
+		useSyncExternalStore( subscribeDraft, () => draftVersion );
+		return callback( () => ( {
 			hasFinishedResolution: () => hasFinishedResolution,
 			getResolutionError: ( selector: string ) =>
 				selector === 'getViewConfig' ? viewConfigError : undefined,
-			isSavingEntityRecord: () => isSavingRecord,
-		} ) ),
+			getDraft: () => draftState,
+		} ) );
+	},
 } ) );
 // WordPress provides the editor package at runtime; it is not installed.
 jest.mock( '@wordpress/editor', () => ( { store: 'core/editor' } ), {
@@ -160,10 +209,10 @@ describe( 'SubPageStage', () => {
 		formConfig = { fields: [] };
 		entityRecordState = {
 			record: savedRecord,
-			editedRecord: hasEdits ? editedDraftRecord : savedRecord,
-			hasEdits,
-			edit: jest.fn(),
-			save: jest.fn().mockResolvedValue( undefined ),
+		};
+		draftState = {
+			edits: hasEdits ? { ...editedDraftEdits } : {},
+			isSaving: false,
 		};
 	};
 
@@ -173,22 +222,24 @@ describe( 'SubPageStage', () => {
 		fieldsLoaded = false;
 		formConfig = undefined;
 		hasFinishedResolution = false;
-		isSavingRecord = false;
 		isFormValid = true;
 		formValidity = undefined;
 		currentSubpage = 'woopay';
-		pendingEntityEdits = {};
+		draftState = { edits: {}, isSaving: false };
 		mockInvalidateResolution.mockReset();
+		mockSaveEntityRecord.mockReset().mockResolvedValue( undefined );
+		mockEditDraft.mockClear();
+		mockReconcileDraft.mockReset();
+		mockDiscardDraft.mockClear();
+		mockSetDraftSaving.mockClear();
+		mockFinishDraftSave.mockClear();
+		mockSetDraftNotice.mockClear();
 		mockResolveGetEntityRecord.mockReset().mockResolvedValue( savedRecord );
 		mockResolveGetViewConfig.mockReset().mockResolvedValue( undefined );
 		mockNavigate.mockReset();
 		( speak as jest.Mock ).mockReset();
 		entityRecordState = {
 			record: false,
-			editedRecord: false,
-			hasEdits: false,
-			edit: jest.fn(),
-			save: jest.fn().mockResolvedValue( undefined ),
 		};
 		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
 			kind: 'woo_settings_payments',
@@ -291,7 +342,7 @@ describe( 'SubPageStage', () => {
 			screen.getByRole( 'button', { name: 'Discard changes' } )
 		);
 
-		expect( entityRecordState.edit ).toHaveBeenCalledWith( savedRecord );
+		expect( mockDiscardDraft ).toHaveBeenCalledWith( 'woopayments/woopay' );
 		expect( mockNavigate ).toHaveBeenCalledWith( {
 			to: '/settings/payments/woopayments',
 		} );
@@ -328,7 +379,7 @@ describe( 'SubPageStage', () => {
 
 	it( 'shows an error notice when saving rejects', async () => {
 		makeReady( true );
-		entityRecordState.save.mockRejectedValue(
+		mockSaveEntityRecord.mockRejectedValue(
 			new Error( 'Request failed.' )
 		);
 		render( <Stage /> );
@@ -356,7 +407,7 @@ describe( 'SubPageStage', () => {
 			await screen.findByRole( 'button', { name: 'Discard changes' } )
 		);
 
-		expect( entityRecordState.edit ).toHaveBeenCalledWith( savedRecord );
+		expect( mockDiscardDraft ).toHaveBeenCalledWith( 'woopayments/woopay' );
 		expect( speak ).toHaveBeenCalledWith( 'Changes discarded.', 'polite' );
 	} );
 
@@ -421,10 +472,10 @@ describe( 'SubPageStage', () => {
 		hasFinishedResolution = true;
 		entityRecordState = {
 			record: savedRecord,
-			editedRecord: editedDraftRecord,
-			hasEdits: true,
-			edit: jest.fn(),
-			save: jest.fn().mockResolvedValue( undefined ),
+		};
+		draftState = {
+			edits: { ...editedDraftEdits },
+			isSaving: false,
 		};
 		let resolveReload: ( value?: unknown ) => void = () => undefined;
 		mockResolveGetEntityRecord.mockImplementation(
@@ -467,7 +518,7 @@ describe( 'SubPageStage', () => {
 
 	it( 'does not open the discard dialog or navigate while a save is running', async () => {
 		makeReady( true );
-		isSavingRecord = true;
+		draftState = { ...draftState, isSaving: true };
 		render( <Stage /> );
 
 		await userEvent.click(
@@ -500,9 +551,11 @@ describe( 'SubPageStage', () => {
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Edit field' } )
 		);
-		expect( entityRecordState.edit ).toHaveBeenCalledWith( {
-			is_woopay_enabled: false,
-		} );
+		expect( mockEditDraft ).toHaveBeenCalledWith(
+			'woopayments/woopay',
+			{ is_woopay_enabled: false },
+			savedRecord
+		);
 
 		makeReady( true );
 		isFormValid = false;
@@ -515,7 +568,7 @@ describe( 'SubPageStage', () => {
 		).not.toHaveAttribute( 'aria-disabled', 'true' );
 
 		isFormValid = true;
-		isSavingRecord = true;
+		draftState = { ...draftState, isSaving: true };
 		rerender( <Stage /> );
 		expect(
 			screen.getByRole( 'button', { name: 'Save changes' } )
@@ -524,11 +577,15 @@ describe( 'SubPageStage', () => {
 			screen.getByRole( 'button', { name: 'Discard changes' } )
 		).toHaveAttribute( 'aria-disabled', 'true' );
 
-		entityRecordState.edit.mockClear();
+		mockEditDraft.mockClear();
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Edit field' } )
 		);
-		expect( entityRecordState.edit ).not.toHaveBeenCalled();
+		expect( mockEditDraft ).toHaveBeenCalledWith(
+			'woopayments/woopay',
+			{ is_woopay_enabled: false },
+			savedRecord
+		);
 	} );
 
 	it( 'invalidates the shared record and triggers a reload when reopening an already-loaded sub-page', async () => {
@@ -554,15 +611,20 @@ describe( 'SubPageStage', () => {
 			.wcpaySettings;
 		currentSubpage = 'fraud-protection';
 		makeReady( true );
-		const editedData = {
-			advanced_fraud_protection_settings: [],
+		const savedFraudRecord = {
+			advanced_fraud_protection_settings: [ { key: 'avs_verification' } ],
 			current_protection_level: 'basic',
 		};
-		entityRecordState.editedRecord = editedData;
-		pendingEntityEdits = { advanced_fraud_protection_settings: [] };
+		const pendingFraudEdits = { advanced_fraud_protection_settings: [] };
+		const editedData = {
+			...savedFraudRecord,
+			...pendingFraudEdits,
+		};
+		entityRecordState.record = savedFraudRecord;
+		draftState = { edits: pendingFraudEdits, isSaving: false };
 
 		let avsFlagDuringSave: boolean | undefined;
-		entityRecordState.save = jest.fn( async () => {
+		mockSaveEntityRecord.mockImplementation( async () => {
 			avsFlagDuringSave =
 				wcpaySettings.accountStatus.fraudProtection
 					?.declineOnAVSFailure;
@@ -596,7 +658,7 @@ describe( 'SubPageStage', () => {
 			await waitFor( () => {
 				expect( afterSave ).toHaveBeenCalledWith(
 					editedData,
-					pendingEntityEdits
+					pendingFraudEdits
 				);
 			} );
 			// The flag was updated BEFORE save() resolved so reloading cards sees false.
@@ -606,9 +668,10 @@ describe( 'SubPageStage', () => {
 			// Verify rollback restores declineOnAVSFailure and skips afterSave when save() rejects.
 			afterSave.mockClear();
 			fraudProtection.declineOnAVSFailure = true;
-			entityRecordState.save = jest
-				.fn()
-				.mockRejectedValue( new Error( 'Save failed.' ) );
+			draftState = { edits: pendingFraudEdits, isSaving: false };
+			mockSaveEntityRecord.mockRejectedValue(
+				new Error( 'Save failed.' )
+			);
 			rerender( <Stage /> );
 
 			await userEvent.click(

@@ -23,7 +23,6 @@ import {
 import {
 	BorderRadiusControl,
 	isWooPayGlobalThemeSupportEligible,
-	StoreLogoControl,
 	WooPayCheckoutPreview,
 	WooPayGlobalThemeSupportControl,
 } from './express-checkout-controls';
@@ -42,6 +41,7 @@ import {
 	isTestModeActive,
 	isTestModeLocked,
 } from './shared';
+import { StoreLogoControl } from './store-logo-control';
 import TestAccountNotice from './test-account-notice';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { FraudRules, getRulesError, ShopperIPSource } from './fraud-rules';

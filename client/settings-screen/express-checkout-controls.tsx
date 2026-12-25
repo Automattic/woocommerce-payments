@@ -10,14 +10,12 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalNumberControl as NumberControl,
 } from '@wordpress/components';
-import { useSelect } from '@wordpress/data';
 import { Badge, Stack } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
  */
-import WooPayFileUpload from '../settings/express-checkout-settings/file-upload';
 import WooPayPreview from '../settings/express-checkout-settings/woopay-preview';
 import type { EditProps, Settings } from './shared';
 
@@ -151,48 +149,6 @@ export const BorderRadiusControl = ( { data, onChange }: EditProps ) => {
 				/>
 			</div>
 		</BaseControl>
-	);
-};
-
-/** The WooPay checkout logo upload. */
-export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
-	const isSaving = useSelect( ( select ) => {
-		const config = (
-			globalThis as {
-				wcpaySettingsScreenConfig?: { kind: string; recordId: string };
-			}
-		 ).wcpaySettingsScreenConfig;
-		if ( ! config ) {
-			return false;
-		}
-		const core = select( 'core' ) as
-			| { isSavingEntityRecord?: ( ...args: string[] ) => boolean }
-			| undefined;
-		return Boolean(
-			core?.isSavingEntityRecord?.(
-				config.kind,
-				`${ config.recordId }/woopay`,
-				config.recordId
-			)
-		);
-	}, [] );
-
-	return (
-		<WooPayFileUpload
-			fieldKey="woopay-store-logo"
-			label={ __( 'Checkout logo', 'woocommerce-payments' ) }
-			accept="image/png, image/jpeg"
-			disabled={ isSaving }
-			help={ __(
-				'Upload a custom logo. Upload a horizontal image with a white' +
-					' or transparent background for best results. Use a PNG or JPG' +
-					' image format. Recommended width: 512 pixels minimum.',
-				'woocommerce-payments'
-			) }
-			purpose="business_logo"
-			fileID={ String( data.woopay_store_logo ?? '' ) }
-			updateFileID={ ( id ) => onChange( { woopay_store_logo: id } ) }
-		/>
 	);
 };
 
