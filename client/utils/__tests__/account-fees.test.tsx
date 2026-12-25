@@ -337,6 +337,113 @@ describe( 'Account fees utility functions', () => {
 	} );
 
 	describe( 'formatMethodFeesTooltip()', () => {
+		const cardRate = {
+			percentage_rate: 0.029,
+			fixed_rate: 30,
+			currency: 'USD',
+		};
+
+		it( 'separates possible extra fees without presenting their sum as a transaction total', () => {
+			const fees = mockAccountFees( cardRate );
+			fees.additional.percentage_rate = 0.015;
+			fees.fx.percentage_rate = 0.01;
+
+			const { container, getByText } = render(
+				formatMethodFeesTooltip( fees )
+			);
+
+			expect( container ).not.toHaveTextContent(
+				'Total per transaction'
+			);
+			expect( container ).not.toHaveTextContent( '5.4% + $0.30' );
+			expect( getByText( 'Fees details' ) ).toBeVisible();
+			expect( getByText( '2.9% + $0.30' ) ).toBeVisible();
+			expect(
+				getByText( 'Additional fees that may apply:' )
+			).toBeVisible();
+			expect( getByText( '1.5%' ) ).toBeVisible();
+			expect( getByText( '1%' ) ).toBeVisible();
+			expect( container ).toHaveTextContent(
+				'about WooPayments fees in your country'
+			);
+		} );
+
+		it.each( [
+			[
+				'additional',
+				'International payment method fee',
+				'Currency conversion fee',
+			],
+			[
+				'fx',
+				'Currency conversion fee',
+				'International payment method fee',
+			],
+		] as const )(
+			'only lists the applicable %s fee',
+			( key, shown, hidden ) => {
+				const fees = mockAccountFees( cardRate );
+				fees[ key ].percentage_rate = 0.01;
+				const { container } = render( formatMethodFeesTooltip( fees ) );
+
+				expect( container ).toHaveTextContent(
+					'Additional fees that may apply:'
+				);
+				expect( container ).toHaveTextContent( shown );
+				expect( container ).not.toHaveTextContent( hidden );
+			}
+		);
+
+		it( 'omits the extra fees section when only the base fee applies', () => {
+			const { container } = render(
+				formatMethodFeesTooltip( mockAccountFees( cardRate ) )
+			);
+
+			expect( container ).toHaveTextContent( '2.9% + $0.30' );
+			expect( container ).not.toHaveTextContent( 'Additional fees' );
+			expect( container ).not.toHaveTextContent(
+				'Total per transaction'
+			);
+		} );
+
+		it( 'uses the same custom base rate as the payment method pill', () => {
+			const fees = mockAccountFees( cardRate, [
+				{ percentage_rate: 0.02, fixed_rate: 20 },
+			] );
+			const { container } = render(
+				<>
+					{ formatMethodFeesDescription( fees ) }
+					{ formatMethodFeesTooltip( fees ) }
+				</>
+			);
+
+			expect( container ).toHaveTextContent( 'From 2% + $0.20' );
+			expect(
+				within( container ).getByText( '2% + $0.20' )
+			).toBeVisible();
+		} );
+
+		it( 'matches the pill when the base fee is fixed only', () => {
+			const fees = mockAccountFees( {
+				...cardRate,
+				percentage_rate: 0,
+			} );
+			const { getByText } = render(
+				<>
+					{ formatMethodFeesDescription( fees ) }
+					{ formatMethodFeesTooltip( fees ) }
+				</>
+			);
+
+			expect( getByText( 'From 0% + $0.30' ) ).toBeVisible();
+			expect( getByText( '0% + $0.30' ) ).toBeVisible();
+		} );
+
+		it( 'does not render a tooltip without fee data', () => {
+			const { container } = render( formatMethodFeesTooltip() );
+			expect( container ).toBeEmptyDOMElement();
+		} );
+
 		it( 'displays base percentage and fixed fee - no custom fee nor discount', () => {
 			const methodFees = mockAccountFees( {
 				percentage_rate: 0.123,
@@ -389,6 +496,11 @@ describe( 'Account fees utility functions', () => {
 				formatMethodFeesTooltip( methodFees )
 			);
 
+			expect(
+				within( container ).getByText( '9.84% + $3.65' )
+			).toBeVisible();
+			expect( within( container ).getByText( '0.8%' ) ).toBeVisible();
+			expect( within( container ).getByText( '1%' ) ).toBeVisible();
 			expect( container ).toMatchSnapshot();
 		} );
 	} );
@@ -511,7 +623,7 @@ describe( 'Account fees utility functions', () => {
 			expect(
 				container.querySelector( '.wcpay-fees-tooltip__hint-text' )
 					?.textContent
-			).toMatch( /Learn more.* about WooPayments Fees$/ );
+			).toMatch( /Learn more.* about WooPayments fees$/ );
 		} );
 	} );
 
