@@ -1209,6 +1209,19 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		}
 	}
 
+	public function test_settings_screen_register_scripts_ignores_unregistered_handle(): void {
+		$this->mock_account->expects( $this->never() )->method( 'get_publishable_key' );
+		wp_register_style( 'WCPAY_ADMIN_SETTINGS', 'https://example.com/settings.css', [], '1.0' );
+
+		try {
+			$this->payments_admin->add_settings_screen_data( 'unregistered-handle' );
+			$this->assertFalse( wp_style_is( 'WCPAY_ADMIN_SETTINGS', 'enqueued' ) );
+		} finally {
+			wp_dequeue_style( 'WCPAY_ADMIN_SETTINGS' );
+			wp_deregister_style( 'WCPAY_ADMIN_SETTINGS' );
+		}
+	}
+
 	/**
 	 * Reads back an object localized onto a script handle.
 	 *

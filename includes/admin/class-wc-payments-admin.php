@@ -958,7 +958,7 @@ class WC_Payments_Admin {
 	 * @param mixed $handle The settings screen's script handle.
 	 */
 	public function add_settings_screen_data( $handle ): void {
-		if ( ! is_string( $handle ) ) {
+		if ( ! is_string( $handle ) || ! wp_script_is( $handle, 'registered' ) ) {
 			return;
 		}
 		wp_add_inline_script( $handle, new Woo_Payments_Payment_Method_Definitions(), 'before' );
