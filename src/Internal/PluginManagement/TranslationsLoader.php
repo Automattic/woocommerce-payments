@@ -8,6 +8,7 @@
 namespace WCPay\Internal\PluginManagement;
 
 use DateTime;
+use WC_Payments;
 use WCPay\Internal\Logger;
 use WCPay\Internal\Proxy\HooksProxy;
 
@@ -113,7 +114,7 @@ class TranslationsLoader {
 		];
 
 		$request_body['plugins'][ $plugin_name ] = [
-			'version' => WCPAY_VERSION_NUMBER,
+			'version' => WC_Payments::get_code_version(),
 		];
 
 		$raw_response = wp_remote_post(
