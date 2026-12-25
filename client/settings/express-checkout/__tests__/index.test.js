@@ -23,7 +23,7 @@ import {
 } from 'wcpay/data/settings';
 import methodsConfiguration from 'wcpay/payment-methods-map';
 import WCPaySettingsContext from '../../wcpay-settings-context';
-import { PaymentMethodItemToggleContext } from 'wcpay/components/payment-method-item';
+import { PaymentMethodItemSettingsScreenContext } from 'wcpay/components/payment-method-item';
 import { upeCapabilityStatuses } from 'wcpay/settings/constants';
 
 jest.mock( 'wcpay/data/settings', () => ( {
@@ -566,14 +566,16 @@ describe( 'ExpressCheckout', () => {
 						featureFlags: { woopay: true, amazonPay: true },
 					} }
 				>
-					<PaymentMethodItemToggleContext.Provider value={ isModern }>
+					<PaymentMethodItemSettingsScreenContext.Provider
+						value={ isModern ? { Checkbox: () => null } : null }
+					>
 						<ExpressCheckout />
-					</PaymentMethodItemToggleContext.Provider>
+					</PaymentMethodItemSettingsScreenContext.Provider>
 				</WCPaySettingsContext.Provider>
 			);
 		};
 
-		it( 'renders classic icons when PaymentMethodItemToggleContext is false', () => {
+		it( 'renders classic icons when PaymentMethodItemSettingsScreenContext is null', () => {
 			renderWithToggleContext( false );
 
 			expect(
@@ -584,7 +586,7 @@ describe( 'ExpressCheckout', () => {
 			).toHaveAttribute( 'src', 'assets/images/icon-amazon_pay.svg' );
 		} );
 
-		it( 'renders square icons when PaymentMethodItemToggleContext is true', () => {
+		it( 'renders square icons when PaymentMethodItemSettingsScreenContext is provided', () => {
 			renderWithToggleContext( true );
 
 			expect(

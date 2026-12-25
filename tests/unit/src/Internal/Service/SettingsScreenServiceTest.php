@@ -49,11 +49,14 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 					'methods'             => 'GET',
 					'permission_callback' => '__return_true',
 					'callback'            => static fn() => new WP_REST_Response(
-						[
-							'is_debug_log_enabled' => (bool) get_option( 'wcpay_settings_screen_test', false ),
-							'deposit_schedule_monthly_anchor' => '15',
-							'payment_request_button_border_radius' => '8',
-						]
+						array_merge(
+							[
+								'is_debug_log_enabled' => (bool) get_option( 'wcpay_settings_screen_test', false ),
+								'deposit_schedule_monthly_anchor' => '15',
+								'payment_request_button_border_radius' => '8',
+							],
+							get_option( 'wcpay_settings_screen_test_settings', [] )
+						)
 					),
 				],
 				[
@@ -79,6 +82,8 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 
 	public function tear_down(): void {
 		$GLOBALS['wp_rest_server'] = $this->previous_server;
+		delete_option( 'wcpay_settings_screen_test' );
+		delete_option( 'wcpay_settings_screen_test_settings' );
 		parent::tear_down();
 	}
 
@@ -113,6 +118,39 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			],
 			$response->get_data()
 		);
+	}
+
+	public function test_read_returns_numeric_strings_of_integer_fields_as_integers(): void {
+		update_option(
+			'wcpay_settings_screen_test_settings',
+			[
+				'payment_request_button_border_radius' => '0',
+				'deposit_schedule_monthly_anchor'      => '15',
+				'account_statement_descriptor'         => '123',
+			]
+		);
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings-dataform/woopayments' ) );
+
+		$this->assertSame(
+			[
+				'is_debug_log_enabled'                 => false,
+				'deposit_schedule_monthly_anchor'      => 15,
+				'payment_request_button_border_radius' => 0,
+				'account_statement_descriptor'         => '123',
+				'decline_on_avs_failure'               => false,
+				'id'                                   => 'woopayments',
+			],
+			$response->get_data()
+		);
+	}
+
+	public function test_read_keeps_fractional_strings_of_integer_fields(): void {
+		update_option( 'wcpay_settings_screen_test_settings', [ 'payment_request_button_border_radius' => '4.5' ] );
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings-dataform/woopayments' ) );
+
+		$this->assertSame( '4.5', $response->get_data()['payment_request_button_border_radius'] );
 	}
 
 	public function test_head_request_reads_without_writing(): void {
@@ -887,6 +925,47 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			wp_deregister_script( 'wcpay-settings-screen' );
 			wp_dequeue_style( 'wcpay-settings-screen' );
 			wp_deregister_style( 'wcpay-settings-screen' );
+		}
+	}
+
+	/**
+	 * @testWith ["woopay"]
+	 *           ["payment_request"]
+	 *
+	 * @param string $method The express checkout method.
+	 */
+	public function test_corner_radius_is_a_required_number_from_0_to_30( string $method ): void {
+		$original_cache = WC_Payments::get_database_cache()->get( \WCPay\Database_Cache::ACCOUNT_KEY, true );
+		$original_flag  = get_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME );
+		WC_Payments::get_database_cache()->add(
+			\WCPay\Database_Cache::ACCOUNT_KEY,
+			[ 'platform_checkout_eligible' => true ]
+		);
+		update_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME, '1' );
+
+		try {
+			$fields = array_column( $this->sut->get_subpage_fields( $method ), null, 'id' );
+
+			$this->assertSame( 'integer', $fields['payment_request_button_border_radius']['type'] );
+			$this->assertSame(
+				[
+					'required' => true,
+					'min'      => 0,
+					'max'      => 30,
+				],
+				$fields['payment_request_button_border_radius']['isValid']
+			);
+		} finally {
+			if ( false === $original_flag ) {
+				delete_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME );
+			} else {
+				update_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME, $original_flag );
+			}
+			if ( null === $original_cache ) {
+				WC_Payments::get_database_cache()->delete( \WCPay\Database_Cache::ACCOUNT_KEY );
+			} else {
+				WC_Payments::get_database_cache()->add( \WCPay\Database_Cache::ACCOUNT_KEY, $original_cache );
+			}
 		}
 	}
 

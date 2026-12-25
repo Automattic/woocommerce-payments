@@ -10,21 +10,37 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import { PaymentMethods } from '../existing-controls';
+import { polyfillPointerEvent } from 'jest-utils/pointer-event';
+import { ButtonPreview, PaymentMethods } from '../existing-controls';
+import PaymentMethodItem from '../../components/payment-method-item';
 import { useEnabledPaymentMethodIds } from 'wcpay/data/settings';
 
 let mockBuyNowPayLaterMethodIds: string[] = [];
+const mockCheckboxOnChange = jest.fn();
 
 jest.mock( 'wcpay/settings/payment-methods-section', () => ( {
 	PaymentMethodsControl: () => {
 		const [ , setEnabledMethods ] = useEnabledPaymentMethodIds();
 		return (
-			<button
-				type="button"
-				onClick={ () => setEnabledMethods( [ 'card', 'klarna' ] ) }
-			>
-				Toggle checkout method
-			</button>
+			<>
+				<PaymentMethodItem.Checkbox
+					label="Card"
+					checked={ false }
+					onChange={ mockCheckboxOnChange }
+				/>
+				<PaymentMethodItem.Checkbox
+					label="Bancontact"
+					checked={ true }
+					disabled
+					onChange={ mockCheckboxOnChange }
+				/>
+				<button
+					type="button"
+					onClick={ () => setEnabledMethods( [ 'card', 'klarna' ] ) }
+				>
+					Toggle checkout method
+				</button>
+			</>
 		);
 	},
 } ) );
@@ -48,6 +64,11 @@ jest.mock( 'wcpay/settings/express-checkout', () => ( {
 		</div>
 	),
 } ) );
+
+jest.mock(
+	'wcpay/settings/express-checkout-settings/express-checkout-buttons-preview',
+	() => () => <div>Express checkout buttons</div>
+);
 
 const createSettingsParentRegistry = () => {
 	const parent = createRegistry();
@@ -85,6 +106,8 @@ const createSettingsParentRegistry = () => {
 };
 
 describe( 'PaymentMethods', () => {
+	polyfillPointerEvent();
+
 	const originalWcpaySettings = ( global as Record< string, unknown > )
 		.wcpaySettings;
 	const originalConfig = ( global as Record< string, unknown > )
@@ -92,6 +115,7 @@ describe( 'PaymentMethods', () => {
 
 	beforeEach( () => {
 		mockBuyNowPayLaterMethodIds = [];
+		mockCheckboxOnChange.mockClear();
 		( global as Record< string, unknown > ).wcpaySettings = {
 			dismissedDuplicateNotices: {},
 		};
@@ -123,6 +147,42 @@ describe( 'PaymentMethods', () => {
 			screen.queryByRole( 'tab', { name: 'Buy now, pay later' } )
 		).not.toBeInTheDocument();
 		expect( screen.getAllByRole( 'tab' ) ).toHaveLength( 2 );
+	} );
+
+	it( 'enables a payment method with a checkbox named after it', async () => {
+		const parent = createSettingsParentRegistry();
+		render(
+			<RegistryProvider value={ parent }>
+				<PaymentMethods data={ {} } onChange={ jest.fn() } />
+			</RegistryProvider>
+		);
+
+		const card = screen.getByRole( 'checkbox', { name: 'Card' } );
+		// The row shows the method's name, so the checkbox has no visible label of its own.
+		expect( screen.queryByText( 'Card' ) ).not.toBeInTheDocument();
+
+		await userEvent.click( card );
+
+		expect( mockCheckboxOnChange ).toHaveBeenCalledWith( true );
+	} );
+
+	it( 'keeps a locked payment method’s checkbox disabled', async () => {
+		const parent = createSettingsParentRegistry();
+		render(
+			<RegistryProvider value={ parent }>
+				<PaymentMethods data={ {} } onChange={ jest.fn() } />
+			</RegistryProvider>
+		);
+
+		const bancontact = screen.getByRole( 'checkbox', {
+			name: 'Bancontact',
+		} );
+		expect( bancontact ).toBeChecked();
+		expect( bancontact ).toHaveAttribute( 'aria-disabled', 'true' );
+
+		await userEvent.click( bancontact );
+
+		expect( mockCheckboxOnChange ).not.toHaveBeenCalled();
 	} );
 
 	it( 'switches between payment method tabs, forwards edits through onChange, and guards express checkout sub-page links', async () => {
@@ -174,5 +234,39 @@ describe( 'PaymentMethods', () => {
 		} finally {
 			window.wcpaySettingsScreen = originalScreen;
 		}
+	} );
+} );
+
+describe( 'ButtonPreview', () => {
+	const originalWcpaySettings = ( global as Record< string, unknown > )
+		.wcpaySettings;
+	const originalConfig = ( global as Record< string, unknown > )
+		.wcpaySettingsScreenConfig;
+
+	afterEach( () => {
+		( global as Record< string, unknown > ).wcpaySettings =
+			originalWcpaySettings;
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
+			originalConfig;
+	} );
+
+	it( 'labels the preview', () => {
+		( global as Record< string, unknown > ).wcpaySettings = {
+			dismissedDuplicateNotices: {},
+		};
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
+			kind: 'woo_settings_payments',
+			recordId: 'woopayments',
+		};
+		const parent = createSettingsParentRegistry();
+		render(
+			<RegistryProvider value={ parent }>
+				<ButtonPreview />
+			</RegistryProvider>
+		);
+
+		expect(
+			screen.getByRole( 'group', { name: 'Preview' } )
+		).toHaveTextContent( 'Express checkout buttons' );
 	} );
 } );

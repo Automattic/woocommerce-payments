@@ -7,13 +7,14 @@ import React, { useContext } from 'react';
 /**
  * Internal dependencies
  */
-import PaymentMethodItemToggleContext from './toggle-context';
+import PaymentMethodItemSettingsScreenContext from './settings-screen-context';
 import type { PaymentMethodItemSubgroupProps } from './types';
 
 const PaymentMethodItemSubgroup: React.FC<
 	PaymentMethodItemSubgroupProps
 > = ( { Icon, SquareIcon, label, children, className } ) => {
-	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
+	const isSettingsScreen =
+		useContext( PaymentMethodItemSettingsScreenContext ) !== null;
 	const useSquareIcon = isSettingsScreen && Boolean( SquareIcon );
 
 	return (

@@ -14,7 +14,7 @@ import PaymentMethod from '../payment-method';
 import PaymentMethodsList from '..';
 import DuplicatedPaymentMethodsContext from '../../settings-manager/duplicated-payment-methods-context';
 import WCPaySettingsContext from '../../wcpay-settings-context';
-import { PaymentMethodItemToggleContext } from 'wcpay/components/payment-method-item';
+import { PaymentMethodItemSettingsScreenContext } from 'wcpay/components/payment-method-item';
 import { usePmPromotions } from 'wcpay/data/pm-promotions';
 import {
 	useEnabledPaymentMethodIds,
@@ -229,14 +229,16 @@ describe( 'PaymentMethod', () => {
 
 	it( 'leaves out the required label and card brand logos on the settings screen', () => {
 		const { container } = render(
-			<PaymentMethodItemToggleContext.Provider value={ true }>
+			<PaymentMethodItemSettingsScreenContext.Provider
+				value={ { Checkbox: () => null } }
+			>
 				<PaymentMethod
 					id="card"
 					label="Card"
 					description="Bar"
 					locked={ false }
 				/>
-			</PaymentMethodItemToggleContext.Provider>
+			</PaymentMethodItemSettingsScreenContext.Provider>
 		);
 
 		expect( screen.queryByText( '(Required)' ) ).not.toBeInTheDocument();
@@ -751,11 +753,11 @@ describe( 'PaymentMethod', () => {
 	} );
 
 	describe( 'square icons', () => {
-		it( 'renders classic icons when PaymentMethodItemToggleContext is false', () => {
+		it( 'renders classic icons when PaymentMethodItemSettingsScreenContext is null', () => {
 			render(
-				<PaymentMethodItemToggleContext.Provider value={ false }>
+				<PaymentMethodItemSettingsScreenContext.Provider value={ null }>
 					<PaymentMethodsList methodIds={ [ 'bancontact' ] } />
-				</PaymentMethodItemToggleContext.Provider>
+				</PaymentMethodItemSettingsScreenContext.Provider>
 			);
 
 			expect(
@@ -765,11 +767,13 @@ describe( 'PaymentMethod', () => {
 
 		it( 'renders square icons in modern mode and falls back to the classic icon when none exists', () => {
 			render(
-				<PaymentMethodItemToggleContext.Provider value={ true }>
+				<PaymentMethodItemSettingsScreenContext.Provider
+					value={ { Checkbox: () => null } }
+				>
 					<PaymentMethodsList
 						methodIds={ [ 'bancontact', 'giropay' ] }
 					/>
-				</PaymentMethodItemToggleContext.Provider>
+				</PaymentMethodItemSettingsScreenContext.Provider>
 			);
 
 			expect(

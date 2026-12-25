@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Use WordPress Design System components for the notices, links, checkboxes, loading spinner and previews on the new payment settings screen, use a number field for the express checkout button corner radius, offer to activate payments only to test accounts outside development mode, and show WooPay global theme support to eligible stores.

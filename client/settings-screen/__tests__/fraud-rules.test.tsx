@@ -150,9 +150,7 @@ describe( 'FraudRules', () => {
 		);
 
 		expect(
-			screen.getByText( /error retrieving your fraud protection/, {
-				selector: '.wcpay-inline-notice__content',
-			} )
+			screen.getByText( /error retrieving your fraud protection/ )
 		).toBeInTheDocument();
 		expect(
 			screen.queryByLabelText( 'Enable AVS Mismatch filter' )
@@ -530,8 +528,7 @@ describe( 'FraudRules', () => {
 
 			expect(
 				screen.getByText(
-					/AVS Mismatch protection is currently enabled at the account level/,
-					{ selector: '.wcpay-inline-notice__content' }
+					/AVS Mismatch protection is currently enabled at the account level/
 				)
 			).toBeInTheDocument();
 			const avsToggle = screen.getByLabelText(
