@@ -9,6 +9,14 @@ let expressCheckoutElementId = null;
 
 const get$Container = () => jQuery( expressCheckoutElementId );
 
+// A row not shown yet is closed and transparent, but Stripe's iframes in it
+// would still take keyboard focus and appear to assistive technology.
+const keepClosedRowInert = ( $container ) => {
+	if ( ! $container.hasClass( 'is-ready' ) ) {
+		$container.attr( 'inert', '' );
+	}
+};
+
 const expressCheckoutButtonUi = {
 	init: ( { elementId, $separator } ) => {
 		expressCheckoutElementId = elementId;
@@ -47,11 +55,7 @@ const expressCheckoutButtonUi = {
 	renderButton: ( eceButton ) => {
 		const $container = get$Container();
 		if ( $container.length ) {
-			// A row not shown yet is closed and transparent, but Stripe's iframe in
-			// it would still take keyboard focus and appear to assistive technology.
-			if ( ! $container.hasClass( 'is-ready' ) ) {
-				$container.attr( 'inert', '' );
-			}
+			keepClosedRowInert( $container );
 			eceButton.mount( expressCheckoutElementId );
 		}
 	},
@@ -59,6 +63,26 @@ const expressCheckoutButtonUi = {
 	// The node the button is mounted in. WooCommerce replaces it when it
 	// re-renders the classic cart totals.
 	getContainer: () => get$Container().get( 0 ) ?? null,
+
+	// One child per Stripe Element when the wallets are split over several.
+	// They stay in the layout while mounting, so Stripe can measure their width.
+	createGroupContainers: ( count ) => {
+		const container = expressCheckoutButtonUi.getContainer();
+
+		if ( ! container ) {
+			return [];
+		}
+
+		keepClosedRowInert( jQuery( container ) );
+
+		return Array.from( { length: count }, () => {
+			const groupContainer = document.createElement( 'div' );
+			groupContainer.className = 'wcpay-express-checkout-element__group';
+			container.appendChild( groupContainer );
+
+			return groupContainer;
+		} );
+	},
 
 	hideContainer: () => {
 		get$Container().removeClass( 'is-ready' ).hide();
