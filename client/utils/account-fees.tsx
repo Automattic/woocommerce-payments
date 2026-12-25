@@ -122,34 +122,139 @@ export const getCurrentBaseFee = (
 		: accountFees.base;
 };
 
-export const formatMethodFeesTooltip = (
-	accountFees?: FeeStructure
-): JSX.Element => {
-	if ( ! accountFees ) return <></>;
+/**
+ * The base fee a payment method's transactions pay on the new settings screen, and the percentage
+ * discount behind it.
+ *
+ * A discount entry with a `discount` takes that share off the standard base fee. One without is
+ * custom pricing, whose rates replace the standard base fee. Amounts stay in the standard base
+ * fee's currency, because custom pricing entries carry none. The classic formatters keep their
+ * own rules, which the classic settings page must not change.
+ *
+ * @param accountFees The payment method's fees.
+ */
+const getEffectiveBaseFee = (
+	accountFees: FeeStructure
+): { fee: BaseFee; discount?: number } => {
+	const baseFee = accountFees.base;
+	// TODO: Figure out how the UI should work if there are several "discount" fees stacked.
+	const discountFee = accountFees.discount[ 0 ];
+	if ( ! discountFee ) {
+		return { fee: baseFee };
+	}
+	const { discount } = discountFee;
+	if ( discount ) {
+		return {
+			fee: {
+				percentage_rate: baseFee.percentage_rate * ( 1 - discount ),
+				fixed_rate: baseFee.fixed_rate * ( 1 - discount ),
+				currency: baseFee.currency,
+			},
+			discount,
+		};
+	}
+	return {
+		fee: {
+			percentage_rate: discountFee.percentage_rate,
+			fixed_rate: discountFee.fixed_rate,
+			currency: baseFee.currency,
+		},
+	};
+};
 
-	const discountAdjustedFeeRate: number =
-		accountFees.discount.length && accountFees.discount[ 0 ].discount
-			? 1 - accountFees.discount[ 0 ].discount
-			: 1;
+const hasFees = ( fee: BaseFee ): boolean =>
+	fee.fixed_rate > 0.0 || fee.percentage_rate > 0.0;
 
-	// Per https://woocommerce.com/terms-conditions/woopayments-promotion-2023/ we exclude FX fees from discounts.
+/** A fee that applies to some of a payment method's transactions only. */
+export interface AdditionalMethodFee {
+	id: 'international' | 'currency-conversion';
+	label: string;
+	fee: string;
+}
+
+/** A payment method's fees, formatted for display. */
+export interface MethodFeeDetails {
+	/** The base fee per transaction, with any discount or custom pricing applied. */
+	baseFee: string;
+	/** Fees that apply on top of the base fee, in display order. Only fees that are not zero. */
+	additionalFees: AdditionalMethodFee[];
+	/** The base fee plus every additional fee. */
+	total: string;
+	/** The fees documentation, at the account country's section when the page has one. */
+	docsUrl: string;
+	/** Whether `docsUrl` points at the account country's section. */
+	isCountryDocsUrl: boolean;
+}
+
+/**
+ * Breaks a payment method's fees down for display.
+ *
+ * The base fee follows `getEffectiveBaseFee`. A percentage discount also applies to the
+ * international fee. It never applies to the currency conversion fee:
+ * https://woocommerce.com/terms-conditions/woopayments-promotion-2023/
+ *
+ * @param accountFees                 The payment method's fees.
+ * @param options                     Options.
+ * @param options.matchClassicTooltip Keep the classic tooltip's output, which the classic settings
+ *                                    page must not change: the standard base fee under custom
+ *                                    pricing, the international fee listed even when a discount
+ *                                    waives it, and empty values for zero fees.
+ */
+export const getMethodFeeDetails = (
+	accountFees: FeeStructure,
+	{ matchClassicTooltip = false }: { matchClassicTooltip?: boolean } = {}
+): MethodFeeDetails => {
+	const effectiveBaseFee = getEffectiveBaseFee( accountFees );
+	const discount = matchClassicTooltip
+		? accountFees.discount[ 0 ]?.discount
+		: effectiveBaseFee.discount;
+	const discountAdjustedFeeRate = discount ? 1 - discount : 1;
+	// The classic tooltip applies the discount to the standard base fee when it formats it.
+	const [ baseFee, baseFeeRate ] = matchClassicTooltip
+		? [ accountFees.base, discountAdjustedFeeRate ]
+		: [ effectiveBaseFee.fee, 1 ];
+	const formatOrZero = ( fee: BaseFee, rate = 1 ) =>
+		getFeeDescriptionString( fee, rate ) ||
+		( matchClassicTooltip ? '' : sprintf( '%1$f%%', formatFee( 0 ) ) );
+
 	const total = {
 		percentage_rate:
-			accountFees.base.percentage_rate * discountAdjustedFeeRate +
+			baseFee.percentage_rate * baseFeeRate +
 			accountFees.additional.percentage_rate * discountAdjustedFeeRate +
 			accountFees.fx.percentage_rate,
 		fixed_rate:
-			accountFees.base.fixed_rate * discountAdjustedFeeRate +
+			baseFee.fixed_rate * baseFeeRate +
 			accountFees.additional.fixed_rate * discountAdjustedFeeRate +
 			accountFees.fx.fixed_rate,
 		currency: accountFees.base.currency,
 	};
 
-	const hasFees = ( fee: BaseFee ): boolean => {
-		return fee.fixed_rate > 0.0 || fee.percentage_rate > 0.0;
-	};
+	const additionalFees: AdditionalMethodFee[] = [];
+	if (
+		hasFees( accountFees.additional ) &&
+		( matchClassicTooltip || discountAdjustedFeeRate > 0 )
+	) {
+		additionalFees.push( {
+			id: 'international',
+			label: __(
+				'International payment method fee',
+				'woocommerce-payments'
+			),
+			fee: getFeeDescriptionString(
+				accountFees.additional,
+				discountAdjustedFeeRate
+			),
+		} );
+	}
+	if ( hasFees( accountFees.fx ) ) {
+		additionalFees.push( {
+			id: 'currency-conversion',
+			label: __( 'Currency conversion fee', 'woocommerce-payments' ),
+			fee: getFeeDescriptionString( accountFees.fx ),
+		} );
+	}
 
-	// The fees above this link come from the Stripe account, so the link has to
+	// The fees above come from the Stripe account, so the docs link has to
 	// describe the account's country. Not `connect.country` — that namespace is
 	// the onboarding form's data (country, availableCountries, availableStates),
 	// where the store address is the only country signal available because no
@@ -158,57 +263,91 @@ export const formatMethodFeesTooltip = (
 	const countryFeeDocsUrl = country
 		? getCountryFeeDocsUrl( country )
 		: undefined;
-	// Use the un-anchored fees page when the country has no documented section.
-	const feeDocsUrl = countryFeeDocsUrl || countryFeeDocsBaseLink;
+
+	return {
+		baseFee: formatOrZero( baseFee, baseFeeRate ),
+		additionalFees,
+		total: formatOrZero( total ),
+		// Use the un-anchored fees page when the country has no documented section.
+		docsUrl: countryFeeDocsUrl || countryFeeDocsBaseLink,
+		isCountryDocsUrl: !! countryFeeDocsUrl,
+	};
+};
+
+/**
+ * The "Learn more about WooPayments Fees" sentence, with `link` around "Learn more".
+ * `link` must point at `details.docsUrl`.
+ */
+export const formatFeeDocsLink = (
+	{ isCountryDocsUrl }: MethodFeeDetails,
+	link: React.ReactElement
+): React.ReactNode =>
+	interpolateComponents( {
+		mixedString: isCountryDocsUrl
+			? sprintf(
+					/* translators: %s: WooPayments */
+					__(
+						'{{linkToStripePage}}Learn more{{/linkToStripePage}} about %s Fees in your country',
+						'woocommerce-payments'
+					),
+					'WooPayments'
+				)
+			: sprintf(
+					/* translators: %s: WooPayments */
+					__(
+						'{{linkToStripePage}}Learn more{{/linkToStripePage}} about %s Fees',
+						'woocommerce-payments'
+					),
+					'WooPayments'
+				),
+		components: { linkToStripePage: link },
+	} );
+
+/**
+ * A payment method's fee text on the new settings screen, such as "From 2.9% + $0.30". It uses the
+ * base fee that `getMethodFeeDetails` shows, with the wording of `formatMethodFeesDescription`.
+ *
+ * @param accountFees The payment method's fees.
+ */
+export const formatEffectiveMethodFeesDescription = (
+	accountFees: FeeStructure
+): string => {
+	const { fee } = getEffectiveBaseFee( accountFees );
+	return sprintf(
+		/* translators: %1: Percentage part of the fee. %2: Fixed part of the fee */
+		__( 'From %1$f%% + %2$s', 'woocommerce-payments' ),
+		formatFee( fee.percentage_rate ),
+		formatCurrency( fee.fixed_rate, fee.currency )
+	);
+};
+
+export const formatMethodFeesTooltip = (
+	accountFees?: FeeStructure
+): JSX.Element => {
+	if ( ! accountFees ) return <></>;
+
+	const details = getMethodFeeDetails( accountFees, {
+		matchClassicTooltip: true,
+	} );
 
 	return (
 		<div className={ 'wcpay-fees-tooltip' }>
 			<div>
 				<div>{ __( 'Base fee', 'woocommerce-payments' ) }</div>
-				<div>
-					{ getFeeDescriptionString(
-						accountFees.base,
-						discountAdjustedFeeRate
-					) }
-				</div>
+				<div>{ details.baseFee }</div>
 			</div>
-			{ hasFees( accountFees.additional ) ? (
-				<div>
-					<div>
-						{ __(
-							'International payment method fee',
-							'woocommerce-payments'
-						) }
-					</div>
-					<div>
-						{ getFeeDescriptionString(
-							accountFees.additional,
-							discountAdjustedFeeRate
-						) }
-					</div>
+			{ details.additionalFees.map( ( { id, label, fee } ) => (
+				<div key={ id }>
+					<div>{ label }</div>
+					<div>{ fee }</div>
 				</div>
-			) : (
-				''
-			) }
-			{ hasFees( accountFees.fx ) ? (
-				<div>
-					<div>
-						{ __(
-							'Currency conversion fee',
-							'woocommerce-payments'
-						) }
-					</div>
-					<div>{ getFeeDescriptionString( accountFees.fx ) }</div>
-				</div>
-			) : (
-				''
-			) }
+			) ) }
 			<div>
 				<div>
 					{ __( 'Total per transaction', 'woocommerce-payments' ) }
 				</div>
 				<div className={ 'wcpay-fees-tooltip__bold' }>
-					{ getFeeDescriptionString( total ) }
+					{ details.total }
 				</div>
 			</div>
 			{ /* No country gate: an account whose country is unknown still gets
@@ -216,31 +355,11 @@ export const formatMethodFeesTooltip = (
 			     no section for. Fees are on screen either way. */ }
 			<div className="wcpay-fees-tooltip__hint-text">
 				<span>
-					{ interpolateComponents( {
-						mixedString: countryFeeDocsUrl
-							? sprintf(
-									/* translators: %s: WooPayments */
-									__(
-										'{{linkToStripePage}}Learn more{{/linkToStripePage}} about %s Fees in your country',
-										'woocommerce-payments'
-									),
-									'WooPayments'
-								)
-							: sprintf(
-									/* translators: %s: WooPayments */
-									__(
-										'{{linkToStripePage}}Learn more{{/linkToStripePage}} about %s Fees',
-										'woocommerce-payments'
-									),
-									'WooPayments'
-								),
-						components: {
-							linkToStripePage: (
-								// @ts-expect-error: children is provided when interpolating the component
-								<ExternalLink href={ feeDocsUrl } />
-							),
-						},
-					} ) }
+					{ formatFeeDocsLink(
+						details,
+						// @ts-expect-error: children is provided when interpolating the component
+						<ExternalLink href={ details.docsUrl } />
+					) }
 				</span>
 			</div>
 		</div>
