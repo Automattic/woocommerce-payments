@@ -21,10 +21,7 @@ import {
 } from '../data/settings';
 import FormBusyState from '../components/form-busy-state';
 import { PaymentMethodItemToggleContext } from '../components/payment-method-item';
-import {
-	createSettingsRegistry,
-	getCurrentEntityName,
-} from './settings-registry';
+import { getSettingsRegistry, getCurrentEntityName } from './settings-registry';
 import ExpressCheckoutButtonsPreview from '../settings/express-checkout-settings/express-checkout-buttons-preview';
 import ExpressCheckoutSettingsNotices from '../settings/express-checkout-settings/express-checkout-settings-notices';
 import { CardDescription, EditProps, Settings } from './shared';
@@ -63,14 +60,17 @@ const ExistingSettings = ( {
 	const name = getCurrentEntityName();
 	const registry = useMemo(
 		() =>
-			createSettingsRegistry( parent, name ) as ReturnType<
-				typeof createSettingsRegistry
+			getSettingsRegistry( parent, name ) as ReturnType<
+				typeof getSettingsRegistry
 			> & {
 				setOnChange: ( fn?: ( edits: Settings ) => void ) => void;
 			},
 		[ parent, name ]
 	);
 	useEffect( () => {
+		if ( ! onChange ) {
+			return;
+		}
 		registry.setOnChange( onChange );
 		return () => registry.setOnChange( undefined );
 	}, [ registry, onChange ] );

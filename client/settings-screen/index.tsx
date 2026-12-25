@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { dispatch } from '@wordpress/data';
+import { dispatch, register } from '@wordpress/data';
 import { store as coreStore } from '@wordpress/core-data';
 import { __ } from '@wordpress/i18n';
 
@@ -11,6 +11,7 @@ import { __ } from '@wordpress/i18n';
 import { getFieldParts, FieldParts } from './field-parts';
 import { afterSaveFraudRules, beforeSaveFraudRules } from './fraud-rules';
 import type { Settings } from './shared';
+import { createDraftStore } from './subpages/draft';
 import './style.scss';
 
 declare global {
@@ -42,6 +43,8 @@ declare global {
 }
 
 const { kind, baseURL, recordId, entities } = wcpaySettingsScreenConfig;
+// The sub-pages' drafts, which the sub-pages' script modules share with this script's controls.
+register( createDraftStore() );
 const fieldParts = getFieldParts();
 window.wcpaySettingsScreen = {
 	fieldParts,

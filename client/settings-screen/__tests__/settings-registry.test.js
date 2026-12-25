@@ -13,9 +13,22 @@ import {
 	createSettingsRegistry,
 	getCurrentEntityName,
 	getEntityTuple,
+	getSettingsRegistry,
 } from '../settings-registry';
 import { SETTINGS_STORE_NAME } from '../../data/store-names';
 import AppleGooglePayExpressCheckoutItem from '../../settings/express-checkout/apple-google-pay-item';
+import { createDraftStore, draftStoreName } from '../subpages/draft';
+
+// WordPress loads one `wp-data` script, whose `subscribe` can listen to one store. Resolve the copy
+// that core-data uses, as the project's own copy is older and always listens to every store.
+jest.mock( '@wordpress/data', () => {
+	const { createRequire } = jest.requireActual( 'node:module' );
+	return jest.requireActual(
+		createRequire( require.resolve( '@wordpress/core-data' ) ).resolve(
+			'@wordpress/data'
+		)
+	);
+} );
 
 const entity = [ 'woo_settings_payments', 'woopayments', 'woopayments' ];
 const saved = {
@@ -29,6 +42,7 @@ const setup = ( entityName = 'woopayments', record = saved ) => {
 	const target = [ 'woo_settings_payments', entityName, 'woopayments' ];
 	const parent = createRegistry();
 	parent.register( coreStore );
+	parent.register( createDraftStore() );
 	parent.dispatch( coreStore ).addEntities( [
 		{
 			kind: target[ 0 ],
@@ -143,12 +157,15 @@ it( 'ignores setters while the entity record is saving and exposes save and reso
 	).toEqual( { is_woopay_enabled: false } );
 } );
 
-it( 'edits a non-default sub-page entity name against the shared record', () => {
+it( 'edits a non-default sub-page entity name in its draft store', () => {
 	const { parent, target, registry } = setup( 'woopayments/woopay' );
 	registry.dispatch( SETTINGS_STORE_NAME ).updateIsWooPayEnabled( false );
 	expect(
-		parent.select( coreStore ).getEntityRecordEdits( ...target )
+		parent.select( draftStoreName ).getDraft( target[ 1 ] ).edits
 	).toEqual( { is_woopay_enabled: false } );
+	expect(
+		parent.select( coreStore ).getEntityRecordEdits( ...target )
+	).toBeUndefined();
 } );
 
 it( 'routes edits through setOnChange when provided so DataForm can clear saved notices', () => {
@@ -206,6 +223,67 @@ it( 'reuses the real express component and reacts to the shared Discard operatio
 		parent.dispatch( coreStore ).editEntityRecord( ...entity, saved );
 	} );
 	expect( checkbox ).toBeChecked();
+} );
+
+it( 'reads and writes a sub-page draft instead of the entity', () => {
+	const subPage = 'woopayments/woopay';
+	const parent = createRegistry();
+	parent.register( coreStore );
+	// The sub-page form and the existing controls come from different bundles, and share this store.
+	parent.register( createDraftStore() );
+	parent.dispatch( coreStore ).addEntities( [
+		{
+			kind: entity[ 0 ],
+			name: subPage,
+			key: 'id',
+			baseURL: '/test/settings',
+		},
+	] );
+	parent.dispatch( coreStore ).receiveEntityRecords( entity[ 0 ], subPage, {
+		...saved,
+		payment_request_button_theme: 'dark',
+	} );
+	const registry = createSettingsRegistry( parent, subPage );
+	// The adapter's own subscription, which the existing controls' hooks listen to.
+	const listener = jest.fn();
+	registry.stores[ SETTINGS_STORE_NAME ].subscribe( listener );
+
+	// Such as the button preview, while the merchant changes the button theme.
+	parent
+		.dispatch( draftStoreName )
+		.editDraft( subPage, { payment_request_button_theme: 'light' }, saved );
+
+	expect( listener ).toHaveBeenCalled();
+	expect(
+		registry.select( SETTINGS_STORE_NAME ).getPaymentRequestButtonTheme()
+	).toBe( 'light' );
+
+	// A sub-page keeps edits made during a save as unsaved changes.
+	parent.dispatch( draftStoreName ).setDraftSaving( subPage, true );
+	registry.dispatch( SETTINGS_STORE_NAME ).updateIsWooPayEnabled( false );
+
+	expect( parent.select( draftStoreName ).getDraft( subPage ).edits ).toEqual(
+		{
+			payment_request_button_theme: 'light',
+			is_woopay_enabled: false,
+		}
+	);
+	expect(
+		parent
+			.select( coreStore )
+			.getEntityRecordEdits( entity[ 0 ], subPage, 'woopayments' )
+	).toBeUndefined();
+} );
+
+it( 'reuses one adapter per registry and page', () => {
+	const { parent } = setup();
+
+	expect( getSettingsRegistry( parent, 'woopayments/woopay' ) ).toBe(
+		getSettingsRegistry( parent, 'woopayments/woopay' )
+	);
+	expect( getSettingsRegistry( parent, 'woopayments/woopay' ) ).not.toBe(
+		getSettingsRegistry( parent, 'woopayments/amazon-pay' )
+	);
 } );
 
 describe( 'getCurrentEntityName', () => {

@@ -11,9 +11,11 @@ import { afterSaveFraudRules, beforeSaveFraudRules } from '../fraud-rules';
 const mockAddEntities = jest.fn();
 
 jest.mock( '@wordpress/data', () => ( {
+	createReduxStore: jest.fn( ( name, config ) => ( { name, config } ) ),
 	dispatch: jest.fn( () => ( {
 		addEntities: mockAddEntities,
 	} ) ),
+	register: jest.fn(),
 } ) );
 
 jest.mock( '@wordpress/core-data', () => ( {

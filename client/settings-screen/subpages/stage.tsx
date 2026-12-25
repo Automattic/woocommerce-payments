@@ -22,6 +22,7 @@ import type { Field, Form, FormValidity } from 'dataviews-settings-screen';
 import type { Settings } from '../shared';
 import { useUnsavedChangesNavigation } from '../unsaved-changes-navigation';
 import { getEntityFieldsState } from './entity-fields';
+import { Draft, draftStoreName, DraftActions, getChanges } from './draft';
 import { getCrumbs, getSubPage, SubPage } from './pages';
 
 const emptyForm: Form = { fields: [] };
@@ -100,6 +101,15 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[]
 	);
+	const wasSaving = useSelect(
+		( select ) =>
+			( select( draftStoreName ).getDraft( name ) as Draft ).isSaving,
+		// Only whether a save was already running when the page opens.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+		[]
+	);
+	// Skip the reopen reload while a save holds core-data's exclusive record lock; the save will update the record.
+	const shouldReloadOnOpen = wasLoaded && ! wasSaving;
 	const hadViewConfigError = useSelect(
 		( select ) => {
 			const core = select( 'core' );
@@ -116,19 +126,28 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[]
 	);
-	const [ isReloading, setIsReloading ] = useState( wasLoaded );
-	const { invalidateResolution } = useDispatch( 'core' );
+	const [ isReloading, setIsReloading ] = useState( shouldReloadOnOpen );
+	const { invalidateResolution, saveEntityRecord } = useDispatch( 'core' );
 	const registry = useRegistry();
-	const { record, editedRecord, hasEdits, edit, save } =
-		useEntityRecord< Settings >( kind, name, recordId );
+	const { record } = useEntityRecord< Settings >( kind, name, recordId );
+	const draft: Draft = useSelect(
+		( select ) => select( draftStoreName ).getDraft( name ),
+		[ name ]
+	);
+	const {
+		editDraft,
+		reconcileDraft,
+		discardDraft,
+		setDraftSaving,
+		finishDraftSave,
+		setDraftNotice,
+	} = useDispatch( draftStoreName ) as unknown as DraftActions;
 	const navigate = useNavigate();
 	const isNarrow = useViewportMatch( 'medium', '<' );
 	const { form } = useViewConfig( { kind, name } );
-	const [ notice, setNotice ] = useState< {
-		status: 'success' | 'error';
-		message: string;
-	} >();
-	const { fields, hasFields, hasRecord, isSaving, loadError } = useSelect(
+	// Discarding mounts the fields again, so work a field started, such as an upload, stops with it.
+	const [ formKey, setFormKey ] = useState( 0 );
+	const { fields, hasFields, hasRecord, loadError } = useSelect(
 		( select ) => {
 			const core = select( 'core' );
 			const editor = select( editorStore );
@@ -148,7 +167,6 @@ function SubPageForm( { page }: { page: SubPage } ) {
 					name,
 					recordId,
 				] ),
-				isSaving: core.isSavingEntityRecord( kind, name, recordId ),
 				loadError:
 					core.getResolutionError( 'getEntityRecord', [
 						kind,
@@ -175,7 +193,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 				};
 			}
 		 ).resolveSelect?.( 'core' );
-		if ( wasLoaded ) {
+		if ( shouldReloadOnOpen ) {
 			invalidateResolution( 'getEntityRecord', [ kind, name, recordId ] );
 			Promise.resolve(
 				coreResolveSelect?.getEntityRecord?.( kind, name, recordId )
@@ -201,67 +219,89 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [] );
 	// The record is `false` until it loads. Validate without fields until then, so their getters never read it.
-	const data = ( editedRecord as Settings | false ) || undefined;
+	const savedRecord = ( record as Settings | false ) || undefined;
+	const data = savedRecord && { ...savedRecord, ...draft.edits };
+	const changes = savedRecord ? getChanges( draft.edits, savedRecord ) : {};
+	const hasEdits = Object.keys( changes ).length > 0;
+	const isBusy = draft.isSaving;
+	// The message belongs to the page, so one that arrives after the page closed shows when it opens again.
+	const { notice } = draft;
+	// The draft keeps only edits that differ from the saved record, except during a save, which is
+	// about to change it. This applies the rule again whenever the record or the save changes, such
+	// as after a save that succeeds or fails, or a reload.
+	useEffect( () => {
+		if ( savedRecord && ! isBusy ) {
+			reconcileDraft( name, savedRecord );
+		}
+	}, [ savedRecord, isBusy, name, reconcileDraft ] );
 	const { validity, isValid } = useFormValidity(
 		data ?? {},
 		data ? fields : emptyFields,
 		form ?? emptyForm
 	);
 	const discardChanges = () => {
-		if ( record ) {
-			edit( record );
-			setNotice( undefined );
+		discardDraft( name );
+		setFormKey( ( key ) => key + 1 );
+	};
+	// A field can call this long after it rendered, such as when an upload finishes, so it reads the
+	// saved record as it is now.
+	const editSettings = ( edits: Settings ) => {
+		const current = registry
+			.select( 'core' )
+			.getEntityRecord( kind, name, recordId ) as Settings | undefined;
+		if ( current ) {
+			editDraft( name, edits, current );
 		}
 	};
 	const saveSettings = async () => {
-		if ( isSaving || ! hasEdits || ! isValid ) {
+		if ( isBusy || ! hasEdits || ! isValid ) {
 			return;
 		}
-		setNotice( undefined );
-		const coreSelectors = registry.select( 'core' ) as
-			| {
-					getEntityRecordNonTransientEdits?: (
-						...args: string[]
-					) => Settings;
-					getEntityRecordEdits?: ( ...args: string[] ) => Settings;
-			  }
-			| undefined;
-		const pendingEdits =
-			coreSelectors?.getEntityRecordNonTransientEdits?.(
-				kind,
-				name,
-				recordId
-			) ??
-			coreSelectors?.getEntityRecordEdits?.( kind, name, recordId ) ??
-			{};
 		const rollback = window.wcpaySettingsScreen?.beforeSave?.[ name ]?.(
 			data ?? {},
-			pendingEdits
+			changes
 		);
+		setDraftSaving( name, true );
 		try {
-			await save();
+			// A copy of the changes: edits made during the save stay in the draft.
+			await saveEntityRecord(
+				kind,
+				name,
+				{ id: recordId, ...changes },
+				{ throwOnError: true }
+			);
 			window.wcpaySettingsScreen?.afterSave?.[ name ]?.(
 				data ?? {},
-				pendingEdits
+				changes
 			);
 			invalidateResolution( 'getEntityRecord', [
 				kind,
 				recordId,
 				recordId,
 			] );
-			setNotice( {
+			setDraftNotice( name, {
 				status: 'success',
 				message: __( 'Settings saved.', 'woocommerce-payments' ),
 			} );
+			finishDraftSave( name, changes );
 		} catch ( error ) {
 			rollback?.();
-			setNotice( {
+			setDraftNotice( name, {
 				status: 'error',
 				message: getErrorMessage(
 					error,
 					__( 'Unable to save settings.', 'woocommerce-payments' )
 				),
 			} );
+			setDraftSaving( name, false );
+		}
+		// The page may have closed during the save, so apply the draft's rule here too, with the
+		// saved record as it is now.
+		const current = registry
+			.select( 'core' )
+			.getEntityRecord( kind, name, recordId ) as Settings | undefined;
+		if ( current ) {
+			reconcileDraft( name, current );
 		}
 	};
 	const contentRef = useRef< HTMLDivElement >( null );
@@ -274,7 +314,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		dialog: unsavedChangesDialog,
 	} = useUnsavedChangesNavigation( {
 		hasEdits: () => hasEdits,
-		isSaving: () => isSaving,
+		isSaving: () => isBusy,
 		onDiscard: discardChanges,
 		navigate,
 		guardExternalLinks: true,
@@ -305,7 +345,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 			<Button
 				variant="outline"
 				size="compact"
-				disabled={ isSaving || ! hasEdits }
+				disabled={ isBusy || ! hasEdits }
 				onClick={ () => {
 					discardChanges();
 					speak(
@@ -319,8 +359,8 @@ function SubPageForm( { page }: { page: SubPage } ) {
 			<Button
 				variant="solid"
 				size="compact"
-				loading={ isSaving }
-				disabled={ isSaving || ! hasEdits || ! isValid }
+				loading={ isBusy }
+				disabled={ isBusy || ! hasEdits || ! isValid }
 				onClick={ () => void saveSettings() }
 			>
 				{ __( 'Save changes', 'woocommerce-payments' ) }
@@ -390,7 +430,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 								</Notice.Description>
 								<Notice.CloseIconButton
 									onClick={ () => {
-										setNotice( undefined );
+										setDraftNotice( name, undefined );
 										contentRef.current?.focus();
 									} }
 								/>
@@ -416,16 +456,12 @@ function SubPageForm( { page }: { page: SubPage } ) {
 							) }
 							{ isReady && (
 								<DataForm
+									key={ formKey }
 									data={ data }
 									fields={ fields }
 									form={ form }
 									validity={ validity }
-									onChange={ ( edits ) => {
-										if ( ! isSaving ) {
-											setNotice( undefined );
-											edit( edits );
-										}
-									} }
+									onChange={ editSettings }
 								/>
 							) }
 							{ isReady && isNarrow && formActions }
