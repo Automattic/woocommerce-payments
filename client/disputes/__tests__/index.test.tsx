@@ -133,6 +133,7 @@ const mockDisputes = [
 		created: '2019-11-01 23:59:59',
 		due_by: '2019-11-10 02:46:00',
 		order: {
+			id: 101,
 			number: '1',
 			customer_url: 'https://shop.local',
 			url: 'http://test.local/order/1',
@@ -169,6 +170,7 @@ const mockDisputes = [
 		created: '2019-11-01 23:59:59',
 		due_by: '2019-11-08 02:46:00',
 		order: {
+			id: 103,
 			number: '3',
 			url: 'http://test.local/order/3',
 		} as any,
@@ -334,6 +336,88 @@ describe( 'Disputes list', () => {
 				name: /Country/i,
 			} )
 		).toBeInTheDocument();
+	} );
+
+	describe( 'Order ID column', () => {
+		const mockHiddenColumns = ( hiddenColumns: string | string[] ) => {
+			mockUseUserPreferences.mockReturnValue( {
+				updateUserPreferences: jest.fn(),
+				isRequesting: false,
+				wc_payments_disputes_hidden_columns: hiddenColumns,
+			} as any );
+		};
+
+		const getOrderIdCell = ( rowIndex: number ) => {
+			const header = screen.getByRole< HTMLTableCellElement >(
+				'columnheader',
+				{ name: /^Order ID$/ }
+			);
+			const rows = screen.getAllByRole< HTMLTableRowElement >( 'row' );
+			return rows[ rowIndex ].cells[ header.cellIndex ];
+		};
+
+		test( 'hides the Order ID column by default', () => {
+			mockHiddenColumns( '' );
+
+			render( <DisputesList /> );
+
+			expect(
+				screen.queryByRole( 'columnheader', { name: /Order ID/i } )
+			).not.toBeInTheDocument();
+		} );
+
+		test( 'shows the order ID when the Order ID column is turned on', () => {
+			mockHiddenColumns( [] );
+
+			render( <DisputesList /> );
+
+			const orderIdCell = getOrderIdCell( 1 );
+			expect(
+				within( orderIdCell ).getByRole( 'link', { name: '101' } )
+			).toHaveAttribute( 'href', 'http://test.local/order/1' );
+			expect(
+				within( screen.getAllByRole( 'row' )[ 1 ] ).getByRole( 'link', {
+					name: '1',
+				} )
+			).toBeInTheDocument();
+		} );
+
+		test( 'shows the Order ID column for merchants with saved preferences', () => {
+			mockHiddenColumns( [ 'customerEmail' ] );
+
+			render( <DisputesList /> );
+
+			expect(
+				screen.getByRole( 'columnheader', { name: /Order ID/i } )
+			).toBeInTheDocument();
+		} );
+
+		test.each( [
+			[ 'the exported order ID', 945, /^945$/ ],
+			[ 'a dash', null, /^–$/ ],
+		] )(
+			'shows %s in the Order ID column when the order is not found on the store',
+			( description, exportedOrderId, expectedText ) => {
+				mockHiddenColumns( [] );
+				mockUseDisputes.mockReturnValue( {
+					isLoading: false,
+					disputes: [
+						{
+							...mockDisputes[ 1 ],
+							order_number: exportedOrderId as number,
+						},
+					],
+				} );
+
+				render( <DisputesList /> );
+
+				const orderIdCell = getOrderIdCell( 1 );
+				expect( orderIdCell ).toHaveTextContent( expectedText );
+				expect(
+					within( orderIdCell ).queryByRole( 'link' )
+				).not.toBeInTheDocument();
+			}
+		);
 	} );
 
 	describe( 'Download button', () => {

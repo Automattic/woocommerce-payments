@@ -212,6 +212,7 @@ export interface DisputesTableHeader extends TableCardColumn {
 		| 'reason'
 		| 'source'
 		| 'order'
+		| 'orderId'
 		| 'customerName'
 		| 'customerEmail'
 		| 'customerCountry'
