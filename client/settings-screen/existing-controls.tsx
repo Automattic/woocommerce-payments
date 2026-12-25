@@ -25,8 +25,8 @@ import {
 	createSettingsRegistry,
 	getCurrentEntityName,
 } from './settings-registry';
-import ExpressCheckoutButtonsPreview from '../settings/express-checkout-settings/express-checkout-buttons-preview';
 import { CardDescription, EditProps, Settings } from './shared';
+import { useMainPageNavigation } from './unsaved-changes-navigation';
 
 const AccountContext = ( { children }: React.PropsWithChildren ) => {
 	const [ dismissedDuplicateNotices, setDismissedDuplicateNotices ] =
@@ -98,77 +98,77 @@ const getMethodTabs = () => [
 const learnMore = () => __( 'Learn more', 'woocommerce-payments' );
 
 /** The payment method, buy now pay later and express checkout lists, in tabs inside the Payment methods card. */
-export const PaymentMethods = ( { onChange }: EditProps ) => (
-	<ExistingSettings onChange={ onChange }>
-		<Tabs.Root
-			defaultValue="checkout"
-			className="wcpay-settings-screen__method-tabs"
-		>
-			<Tabs.List>
-				{ getMethodTabs().map( ( tab ) => (
-					<Tabs.Tab key={ tab.name } value={ tab.name }>
-						{ tab.title }
-					</Tabs.Tab>
-				) ) }
-			</Tabs.List>
-			<Tabs.Panel value="checkout">
-				<div className="wcpay-settings-screen__payment-methods-tab">
-					<CardDescription
-						className="wcpay-settings-screen__tab-description"
-						text={ __(
-							'Add and edit payments available to customers at checkout. ' +
-								'Based on their device type, location, and purchase history, ' +
-								'your customers will only see the most relevant payment methods.',
-							'woocommerce-payments'
-						) }
-						link={ {
-							href: 'https://woocommerce.com/document/woopayments/fees/',
-							label: __(
-								'Learn about WooPayments fees in your country',
+export const PaymentMethods = ( { onChange }: EditProps ) => {
+	const { handleLinkClick, dialog } = useMainPageNavigation();
+	return (
+		<ExistingSettings onChange={ onChange }>
+			<Tabs.Root
+				defaultValue="checkout"
+				className="wcpay-settings-screen__method-tabs"
+			>
+				<Tabs.List>
+					{ getMethodTabs().map( ( tab ) => (
+						<Tabs.Tab key={ tab.name } value={ tab.name }>
+							{ tab.title }
+						</Tabs.Tab>
+					) ) }
+				</Tabs.List>
+				<Tabs.Panel value="checkout">
+					<div className="wcpay-settings-screen__payment-methods-tab">
+						<CardDescription
+							className="wcpay-settings-screen__tab-description"
+							text={ __(
+								'Add and edit payments available to customers at checkout. ' +
+									'Based on their device type, location, and purchase history, ' +
+									'your customers will only see the most relevant payment methods.',
 								'woocommerce-payments'
-							),
-						} }
-					/>
-					<PaymentMethodsControl />
-				</div>
-			</Tabs.Panel>
-			<Tabs.Panel value="buy-now-pay-later">
-				<BuyNowPayLaterControl>
+							) }
+							link={ {
+								href: 'https://woocommerce.com/document/woopayments/fees/',
+								label: __(
+									'Learn about WooPayments fees in your country',
+									'woocommerce-payments'
+								),
+							} }
+						/>
+						<PaymentMethodsControl />
+					</div>
+				</Tabs.Panel>
+				<Tabs.Panel value="buy-now-pay-later">
+					<BuyNowPayLaterControl>
+						<CardDescription
+							className="wcpay-settings-screen__tab-description"
+							text={ __(
+								'Boost sales by offering customers additional buying power and flexible payment options.',
+								'woocommerce-payments'
+							) }
+							link={ {
+								href: 'https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/',
+								label: learnMore(),
+							} }
+						/>
+					</BuyNowPayLaterControl>
+				</Tabs.Panel>
+				<Tabs.Panel value="express-checkouts">
 					<CardDescription
 						className="wcpay-settings-screen__tab-description"
 						text={ __(
-							'Boost sales by offering customers additional buying power and flexible payment options.',
+							'Let your customers use their favorite express payment methods and digital wallets ' +
+								'for faster, more secure checkouts across different parts of your store.',
 							'woocommerce-payments'
 						) }
 						link={ {
-							href: 'https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/',
+							href: 'https://woocommerce.com/document/woopayments/settings-guide/#express-checkouts',
 							label: learnMore(),
 						} }
 					/>
-				</BuyNowPayLaterControl>
-			</Tabs.Panel>
-			<Tabs.Panel value="express-checkouts">
-				<CardDescription
-					className="wcpay-settings-screen__tab-description"
-					text={ __(
-						'Let your customers use their favorite express payment methods and digital wallets ' +
-							'for faster, more secure checkouts across different parts of your store.',
-						'woocommerce-payments'
-					) }
-					link={ {
-						href: 'https://woocommerce.com/document/woopayments/settings-guide/#express-checkouts',
-						label: learnMore(),
-					} }
-				/>
-				<ExpressCheckoutControl />
-			</Tabs.Panel>
-		</Tabs.Root>
-	</ExistingSettings>
-);
-
-/** A preview of the express checkout buttons with the style being edited. */
-export const ButtonPreview = () => (
-	<ExistingSettings>
-		<ExpressCheckoutButtonsPreview />
-	</ExistingSettings>
-);
+					{ /* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Delegates clicks from the Customize links inside ExpressCheckoutControl. */ }
+					<div onClick={ handleLinkClick }>
+						<ExpressCheckoutControl />
+					</div>
+				</Tabs.Panel>
+			</Tabs.Root>
+			{ dialog }
+		</ExistingSettings>
+	);
+};
