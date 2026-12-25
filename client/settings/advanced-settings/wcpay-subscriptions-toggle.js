@@ -26,12 +26,11 @@ const WCPaySubscriptionsToggle = () => {
 	};
 
 	/**
-	 * Show the toggle if the site doesn't have WC Subscriptions active.
+	 * Only rendered when WC Subscriptions is inactive (see AdvancedSettings).
 	 * The toggle is disabled to prevent enabling bundled subscriptions.
 	 * However, if subscriptions are currently enabled, allow disabling them.
 	 */
-	return ! wcpaySettings.isSubscriptionsActive &&
-		isWCPaySubscriptionsEligible ? (
+	return isWCPaySubscriptionsEligible ? (
 		<CheckboxControl
 			label={ sprintf(
 				/* translators: %s: WooPayments */
