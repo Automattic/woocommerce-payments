@@ -212,9 +212,7 @@ describe( 'FeeDetailsPopover', () => {
 			act( () => link.focus() );
 			expect( link ).toHaveFocus();
 
-			// Focus moving back to the button updates its tooltip, and user-event 13 does not wrap
-			// its events in act().
-			act( () => user.keyboard( '{Escape}' ) );
+			await user.keyboard( '{Escape}' );
 
 			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 			await waitFor( () => expect( getTrigger() ).toHaveFocus() );
