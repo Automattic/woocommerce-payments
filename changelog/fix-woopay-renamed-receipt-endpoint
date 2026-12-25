@@ -1,0 +1,5 @@
+Significance: patch
+Type: fix
+Comment: fix: Keep WooPay available on block checkout when a store renames the order-received endpoint.
+
+

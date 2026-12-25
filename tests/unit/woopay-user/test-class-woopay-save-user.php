@@ -62,6 +62,41 @@ class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( [ 'wc-settings' ], $this->get_dependencies_declared_beyond_the_build( $scripts ) );
 	}
 
+	public function test_checkout_block_loads_save_user_for_the_old_receipt_slug() {
+		$this->rename_receipt_endpoint();
+		$this->view_checkout_endpoint( [ 'order-received' => '' ] );
+
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $this->save_user, 'register_checkout_page_scripts' ] );
+
+		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY', 'enqueued' ) );
+		$this->assertTrue( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
+		$this->assertSame( [ 'wc-settings', 'wc-blocks-checkout', 'wc-blocks-data-store' ], $this->get_dependencies_declared_beyond_the_build( $scripts ) );
+	}
+
+	public function test_checkout_block_skips_save_user_on_the_renamed_receipt() {
+		$this->rename_receipt_endpoint();
+		$this->view_checkout_endpoint( [ 'thanks' => '7725' ] );
+
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $this->save_user, 'register_checkout_page_scripts' ] );
+
+		$this->assertNotFalse( $scripts->query( 'WCPAY_WOOPAY', 'registered' ) );
+		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY', 'enqueued' ) );
+		$this->assertNotFalse( $styles->query( 'WCPAY_WOOPAY', 'registered' ) );
+		$this->assertFalse( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
+	}
+
+	public function test_classic_checkout_still_treats_the_old_receipt_slug_as_a_receipt() {
+		$this->rename_receipt_endpoint();
+		$this->view_checkout_endpoint( [ 'order-received' => '' ], '[woocommerce_checkout]' );
+
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $this->save_user, 'register_checkout_page_scripts' ] );
+
+		$this->assertNotFalse( $scripts->query( 'WCPAY_WOOPAY', 'registered' ) );
+		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY', 'enqueued' ) );
+		$this->assertNotFalse( $styles->query( 'WCPAY_WOOPAY', 'registered' ) );
+		$this->assertFalse( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
+	}
+
 	public function test_order_received_page_registers_the_save_user_assets_without_loading_them() {
 		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
 
@@ -101,6 +136,23 @@ class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 
 		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY', 'enqueued' ) );
 		$this->assertTrue( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
+	}
+
+	private function rename_receipt_endpoint() {
+		add_filter(
+			'woocommerce_get_query_vars',
+			static function ( $vars ) {
+				$vars['order-received'] = 'thanks';
+				return $vars;
+			}
+		);
+		add_filter(
+			'query_vars',
+			static function ( $vars ) {
+				$vars[] = 'thanks';
+				return $vars;
+			}
+		);
 	}
 
 	/**
