@@ -5,6 +5,8 @@
  * @package WooCommerce\Payments
  */
 
+use WCPay\Internal\PluginManagement\AssetLocator;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -56,7 +58,7 @@ class WC_Payments_Subscriptions_Plugin_Notice_Manager {
 
 		wp_register_script(
 			'wcpay-subscriptions-plugin',
-			plugins_url( 'includes/subscriptions/assets/js/plugin-page.js', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'includes/subscriptions/assets/js/plugin-page.js' ),
 			[ 'jquery', 'wc-backbone-modal' ],
 			WCPAY_VERSION_NUMBER,
 			true
@@ -66,7 +68,7 @@ class WC_Payments_Subscriptions_Plugin_Notice_Manager {
 
 		WC_Payments_Utils::enqueue_style(
 			'wcpay-subscriptions-plugin-styles',
-			plugins_url( 'includes/subscriptions/assets/css/plugin-page.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'includes/subscriptions/assets/css/plugin-page.css' ),
 			[],
 			WCPAY_VERSION_NUMBER,
 			'all'
