@@ -2,10 +2,9 @@
  * External dependencies
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Button } from '@wordpress/components';
 import { useRegistry } from '@wordpress/data';
 import { __ } from '@wordpress/i18n';
-import { AlertDialog } from '@wordpress/ui';
+import { AlertDialog, ButtonLink } from '@wordpress/ui';
 
 type PendingNavigation =
 	{ type: 'route'; to: string } | { type: 'external'; href: string };
@@ -245,8 +244,8 @@ export const FraudRulesLink = () => {
 
 	return (
 		<>
-			<Button
-				variant="secondary"
+			<ButtonLink
+				variant="outline"
 				className="wcpay-settings-screen__fraud-rules-link"
 				href={ wcpaySettingsScreenConfig.fraudRulesUrl }
 				aria-label={ __(
@@ -256,7 +255,7 @@ export const FraudRulesLink = () => {
 				onClick={ handleLinkClick }
 			>
 				{ __( 'Configure', 'woocommerce-payments' ) }
-			</Button>
+			</ButtonLink>
 			{ dialog }
 		</>
 	);

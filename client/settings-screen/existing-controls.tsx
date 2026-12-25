@@ -1,9 +1,9 @@
 /**
  * External dependencies
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { SlotFillProvider } from '@wordpress/components';
-import { Stack, Tabs } from '@wordpress/ui';
+import { Checkbox, Field, Stack, Tabs } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
 import { RegistryProvider, useRegistry } from '@wordpress/data';
 
@@ -23,7 +23,10 @@ import {
 	useSettings,
 } from '../data/settings';
 import FormBusyState from '../components/form-busy-state';
-import { PaymentMethodItemToggleContext } from '../components/payment-method-item';
+import {
+	PaymentMethodItemSettingsScreenContext,
+	type PaymentMethodItemSettingsScreen,
+} from '../components/payment-method-item';
 import {
 	createSettingsRegistry,
 	getCurrentEntityName,
@@ -59,6 +62,25 @@ const AccountContext = ( { children }: React.PropsWithChildren ) => {
 	);
 };
 
+/** The method lists show each method's name beside its checkbox, so the name labels it. */
+const settingsScreenParts: PaymentMethodItemSettingsScreen = {
+	Checkbox: ( {
+		label,
+		checked,
+		disabled,
+		onChange,
+		'data-testid': dataTestId,
+	} ) => (
+		<Checkbox
+			aria-label={ label }
+			checked={ checked }
+			disabled={ disabled }
+			onCheckedChange={ ( isChecked ) => onChange( isChecked ) }
+			data-testid={ dataTestId }
+		/>
+	),
+};
+
 const ExistingSettings = ( {
 	children,
 	onChange,
@@ -84,11 +106,13 @@ const ExistingSettings = ( {
 	return (
 		<RegistryProvider value={ registry }>
 			<SlotFillProvider>
-				<PaymentMethodItemToggleContext.Provider value={ true }>
+				<PaymentMethodItemSettingsScreenContext.Provider
+					value={ settingsScreenParts }
+				>
 					<div className="wcpay-settings-screen__controls">
 						<AccountContext>{ children }</AccountContext>
 					</div>
-				</PaymentMethodItemToggleContext.Provider>
+				</PaymentMethodItemSettingsScreenContext.Provider>
 			</SlotFillProvider>
 		</RegistryProvider>
 	);
@@ -215,11 +239,21 @@ export const PaymentMethods = ( { onChange }: EditProps ) => {
 };
 
 /** A preview of the express checkout buttons with the style being edited. */
-export const ButtonPreview = () => (
-	<ExistingSettings>
-		<ExpressCheckoutButtonsPreview />
-	</ExistingSettings>
-);
+export const ButtonPreview = () => {
+	const labelId = useId();
+	return (
+		<ExistingSettings>
+			<Stack direction="column" gap="sm">
+				<Field.VisualLabel id={ labelId }>
+					{ __( 'Preview', 'woocommerce-payments' ) }
+				</Field.VisualLabel>
+				<div role="group" aria-labelledby={ labelId }>
+					<ExpressCheckoutButtonsPreview />
+				</div>
+			</Stack>
+		</ExistingSettings>
+	);
+};
 
 /** Warnings when button style settings also affect other enabled express checkouts. */
 export const ButtonStyleNotices = ( {

@@ -4,14 +4,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { speak } from '@wordpress/a11y';
 import { Breadcrumbs, Page } from '@wordpress/admin-ui';
-import { Spinner, VisuallyHidden } from '@wordpress/components';
 import { useViewportMatch } from '@wordpress/compose';
 import { useEntityRecord } from '@wordpress/core-data';
 import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { __ } from '@wordpress/i18n';
 import { useNavigate, useParams } from '@wordpress/route';
-import { Button, Notice, Stack } from '@wordpress/ui';
+import { Button, Notice, Spinner, Stack, VisuallyHidden } from '@wordpress/ui';
 import { useViewConfig } from '@wordpress/views';
 import { DataForm, useFormValidity } from 'dataviews-settings-screen';
 import type { Field, Form, FormValidity } from 'dataviews-settings-screen';
@@ -300,6 +299,9 @@ function SubPageForm( { page }: { page: SubPage } ) {
 			? getFirstValidationError( validity )
 			: null;
 	const showValidationError = hasNoticeList && !! validationError;
+	// The spinner is decorative. Like the notices, the loading text waits for its status region to mount, so it's announced.
+	// Only the start of loading is announced; the form that replaces the spinner isn't, and a failure shows the error notice.
+	const showLoading = hasNoticeList && ! hasLoadError && ! isReady;
 	const formActions = (
 		<Stack direction="row" gap="sm" justify="end">
 			<Button
@@ -397,21 +399,15 @@ function SubPageForm( { page }: { page: SubPage } ) {
 							</Notice.Root>
 						) }
 					</Notice.List>
+					<VisuallyHidden role="status">
+						{ showLoading &&
+							__( 'Loading settings…', 'woocommerce-payments' ) }
+					</VisuallyHidden>
 					{ ! hasLoadError && (
 						<Stack direction="column" gap="lg">
 							{ ! isReady && (
-								<Stack
-									direction="row"
-									justify="center"
-									role="status"
-								>
+								<Stack direction="row" justify="center">
 									<Spinner />
-									<VisuallyHidden>
-										{ __(
-											'Loading settings…',
-											'woocommerce-payments'
-										) }
-									</VisuallyHidden>
 								</Stack>
 							) }
 							{ isReady && (

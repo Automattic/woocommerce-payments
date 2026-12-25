@@ -17,6 +17,7 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
+import { polyfillPointerEvent } from 'jest-utils/pointer-event';
 import {
 	ConnectionDetails,
 	ConnectionStatusBadge,
@@ -48,14 +49,7 @@ jest.mock( '@wordpress/core-data', () => ( {
 } ) );
 
 describe( 'ConnectionDetails', () => {
-	// jsdom has no PointerEvent, which the checkbox creates on click.
-	const originalPointerEvent = window.PointerEvent;
-	beforeAll( () => {
-		window.PointerEvent ??= MouseEvent as typeof PointerEvent;
-	} );
-	afterAll( () => {
-		window.PointerEvent = originalPointerEvent;
-	} );
+	polyfillPointerEvent();
 
 	const originalWcpaySettings = ( global as Record< string, unknown > )
 		.wcpaySettings;

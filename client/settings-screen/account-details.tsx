@@ -3,9 +3,8 @@
  */
 import React, { useState } from 'react';
 import { speak } from '@wordpress/a11y';
-import { ExternalLink } from '@wordpress/components';
 import { useCopyToClipboard, useDebounce } from '@wordpress/compose';
-import { IconButton, Stack, Text } from '@wordpress/ui';
+import { IconButton, Link, Stack, Text } from '@wordpress/ui';
 import { check, copy } from '@wordpress/icons';
 import { __ } from '@wordpress/i18n';
 
@@ -119,15 +118,16 @@ export const AccountDetails = () => {
 					value={ businessName }
 					action={
 						accountLink && (
-							<ExternalLink
+							<Link
 								href={ accountLink }
+								openInNewTab
 								aria-label={ __(
 									'Edit business name',
 									'woocommerce-payments'
 								) }
 							>
 								{ __( 'Edit', 'woocommerce-payments' ) }
-							</ExternalLink>
+							</Link>
 						)
 					}
 				/>
@@ -138,15 +138,16 @@ export const AccountDetails = () => {
 					value={ country }
 					action={
 						accountLink && (
-							<ExternalLink
+							<Link
 								href={ accountLink }
+								openInNewTab
 								aria-label={ __(
 									'Edit country',
 									'woocommerce-payments'
 								) }
 							>
 								{ __( 'Edit', 'woocommerce-payments' ) }
-							</ExternalLink>
+							</Link>
 						)
 					}
 				/>

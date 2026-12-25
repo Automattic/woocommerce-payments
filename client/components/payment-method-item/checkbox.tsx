@@ -2,28 +2,29 @@
  * External dependencies
  */
 import React, { useContext } from 'react';
-import { CheckboxControl, FormToggle } from '@wordpress/components';
+import { CheckboxControl } from '@wordpress/components';
 
 /**
  * Internal dependencies
  */
 import type { PaymentMethodItemCheckboxProps } from './types';
-import PaymentMethodItemToggleContext from './toggle-context';
+import PaymentMethodItemSettingsScreenContext from './settings-screen-context';
 
-const PaymentMethodItemCheckbox: React.FC<
-	PaymentMethodItemCheckboxProps
-> = ( { label, checked, disabled, onChange, 'data-testid': dataTestId } ) => {
-	const isToggle = useContext( PaymentMethodItemToggleContext );
+const PaymentMethodItemCheckbox: React.FC< PaymentMethodItemCheckboxProps > = (
+	props
+) => {
+	const settingsScreen = useContext( PaymentMethodItemSettingsScreenContext );
+	const {
+		label,
+		checked,
+		disabled,
+		onChange,
+		'data-testid': dataTestId,
+	} = props;
 	return (
 		<div className="payment-method-item__checkbox">
-			{ isToggle ? (
-				<FormToggle
-					aria-label={ label }
-					checked={ checked }
-					disabled={ disabled }
-					onChange={ ( event ) => onChange( event.target.checked ) }
-					data-testid={ dataTestId }
-				/>
+			{ settingsScreen ? (
+				<settingsScreen.Checkbox { ...props } />
 			) : (
 				<CheckboxControl
 					label={ label }

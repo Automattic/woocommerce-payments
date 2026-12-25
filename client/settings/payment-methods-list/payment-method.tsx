@@ -41,7 +41,7 @@ import InlineNotice from 'wcpay/components/inline-notice';
 import { usePmPromotions } from 'wcpay/data/pm-promotions';
 import { useEnabledPaymentMethodIds } from 'wcpay/data/settings';
 import PaymentMethodItem, {
-	PaymentMethodItemToggleContext,
+	PaymentMethodItemSettingsScreenContext,
 } from 'wcpay/components/payment-method-item';
 import KlarnaAutoEnablementMethodNotice from 'promotions/klarna-auto-enablement/method-notice';
 import { dismissKlarnaAutoEnablementNotices } from 'promotions/klarna-auto-enablement/hooks';
@@ -102,7 +102,8 @@ const PaymentMethodLabel = ( {
 	};
 
 	const badgeContent = getBadgeContent();
-	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
+	const isSettingsScreen =
+		useContext( PaymentMethodItemSettingsScreenContext ) !== null;
 
 	return (
 		<>
@@ -157,7 +158,8 @@ const PaymentMethod = ( {
 		noticeType = 'warning' as const,
 	} = usePaymentMethodAvailability( id );
 	const [ enabledMethodIds ] = useEnabledPaymentMethodIds();
-	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
+	const isSettingsScreen =
+		useContext( PaymentMethodItemSettingsScreenContext ) !== null;
 
 	const { accountFees }: { accountFees?: Record< string, FeeStructure > } =
 		useContext( WCPaySettingsContext );
