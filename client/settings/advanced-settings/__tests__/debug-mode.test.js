@@ -9,17 +9,18 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import { useDebugLog, useDevMode } from 'wcpay/data';
+import { useDebugLog, useDevMode } from 'wcpay/data/settings';
 import DebugMode from '../debug-mode';
 
-jest.mock( '../../../data', () => ( {
-	useDevMode: jest.fn().mockReturnValue( false ),
-	useDebugLog: jest.fn().mockReturnValue( [ false, jest.fn() ] ),
+jest.mock( 'wcpay/data/settings', () => ( {
+	useDevMode: jest.fn(),
+	useDebugLog: jest.fn(),
 } ) );
 
 describe( 'DebugMode', () => {
-	afterEach( () => {
-		jest.clearAllMocks();
+	beforeEach( () => {
+		useDevMode.mockReturnValue( false );
+		useDebugLog.mockReturnValue( [ false, jest.fn() ] );
 	} );
 
 	it( 'toggles the logging checkbox', async () => {
@@ -45,8 +46,10 @@ describe( 'DebugMode', () => {
 		expect( setDebugLogMock ).toHaveBeenCalledWith( true );
 	} );
 
-	it( 'prevents toggling the logging checkbox when sandbox mode is active', () => {
+	it( 'forces logging on and prevents toggling it in sandbox mode', async () => {
+		const setDebugLogMock = jest.fn();
 		useDevMode.mockReturnValue( true );
+		useDebugLog.mockReturnValue( [ false, setDebugLogMock ] );
 
 		render( <DebugMode /> );
 
@@ -56,5 +59,7 @@ describe( 'DebugMode', () => {
 
 		expect( loggingCheckbox ).toBeChecked();
 		expect( loggingCheckbox ).toBeDisabled();
+		await userEvent.click( loggingCheckbox );
+		expect( setDebugLogMock ).not.toHaveBeenCalled();
 	} );
 } );

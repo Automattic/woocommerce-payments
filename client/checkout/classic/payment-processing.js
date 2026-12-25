@@ -1,9 +1,4 @@
 /**
- * External dependencies
- */
-import { __ } from '@wordpress/i18n';
-
-/**
  * Internal dependencies
  */
 import { getUPEConfig } from 'wcpay/utils/checkout';
@@ -20,6 +15,7 @@ import {
 	getFingerprint,
 } from 'wcpay/checkout/utils/fingerprint';
 import {
+	getLinkEmail,
 	getPaymentMethodTypes,
 	getTerms,
 	isLinkEnabled,
@@ -31,10 +27,24 @@ import {
 	appendPaymentMethodErrorDataToForm,
 	getSelectedUPEGatewayPaymentMethod,
 	getUpeSettings,
+	isUsingSavedPaymentMethod,
 } from './upe-utils';
 import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
 import { SHORTCODE_BILLING_ADDRESS_FIELDS } from './constants';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
+import {
+	getPaymentDetailsLoadingMessage,
+	isStripeJsWaitError,
+} from 'wcpay/checkout/utils/stripe-js-load';
+import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
+import {
+	announceWhenFieldsLoad,
+	clearStripeJsSlowNotice,
+	getBlockedMethodMessage,
+	restoreStripeJsSlowNotices as restoreNotices,
+	showStripeLoadError,
+	startStripeJsSlowNotice as startNotice,
+} from './stripe-js-notice';
 
 // It looks like on file import there are some side effects. Should probably be fixed.
 const gatewayUPEComponents = {};
@@ -147,7 +157,10 @@ function isMissingRequiredAddressFieldsForBNPL( params, paymentMethodType ) {
 		}
 	}
 
-	if ( paymentMethodType === PAYMENT_METHOD_IDS.AFFIRM && ! params.name ) {
+	if (
+		paymentMethodType === PAYMENT_METHOD_IDS.AFFIRM &&
+		! params.billing_details?.name
+	) {
 		// Name is required for Affirm.
 		return true;
 	}
@@ -250,14 +263,21 @@ async function createStripePaymentMethod(
  * @param {Object} api               The API object used to create the Stripe payment element.
  * @param {string} paymentMethodType The type of Stripe payment method to create.
  * @param {string} elementsLocation  The location of the UPE elements.
- * @return {Object} A promise that resolves with the created Stripe payment element.
+ * @return {Object} A promise that resolves with the Stripe payment element: the one another mount loop
+ *                  stored while Stripe.js loaded, if any, else a new one.
  */
 async function createStripePaymentElement(
 	api,
 	paymentMethodType,
 	elementsLocation
 ) {
-	const amount = Number( getUPEConfig( 'cartTotal' ) );
+	// Nothing is charged when adding a payment method, so the cart total
+	// must not switch the element to payment mode or count towards
+	// Stripe's amount limits.
+	const amount =
+		elementsLocation === 'add_payment_method'
+			? 0
+			: Number( getUPEConfig( 'cartTotal' ) );
 	const paymentMethodTypes = getPaymentMethodTypes( paymentMethodType );
 	const appearance = initializeAppearance( elementsLocation );
 	document
@@ -278,21 +298,37 @@ async function createStripePaymentElement(
 
 	const stripe = await api.getStripeForUPE( paymentMethodType );
 
+	// When WooCommerce replaces the payment boxes while Stripe.js loads, the
+	// mount loops for the old and new boxes both wait here. Creating a second
+	// element would replace the one already mounted in the live box with one
+	// that is never mounted, so reuse it.
+	const existingElement =
+		gatewayUPEComponents[ paymentMethodType ].upeElement;
+	if ( existingElement ) {
+		return existingElement;
+	}
+
 	const elements = stripe.elements( options );
+	const upeSettings = getUpeSettings( paymentMethodType );
 	const createdStripePaymentElement = elements.create( 'payment', {
-		...getUpeSettings( paymentMethodType ),
+		...upeSettings,
+		layout: 'tabs',
 		wallets: {
 			applePay: 'never',
 			googlePay: 'never',
-			link: isLinkEnabled( getUPEConfig( 'paymentMethodsConfig' ) )
-				? 'auto'
-				: 'never',
+			link:
+				isLinkEnabled( getUPEConfig( 'paymentMethodsConfig' ) ) &&
+				elementsLocation !== 'add_payment_method'
+					? 'auto'
+					: 'never',
 		},
 	} );
 
 	gatewayUPEComponents[ paymentMethodType ].elements = elements;
 	gatewayUPEComponents[ paymentMethodType ].upeElement =
 		createdStripePaymentElement;
+	gatewayUPEComponents[ paymentMethodType ].linkEmail =
+		upeSettings.defaultValues?.billingDetails?.email;
 	return createdStripePaymentElement;
 }
 
@@ -311,6 +347,16 @@ function appendSetupIntentToForm( $form, confirmedIntent ) {
 
 	$form.append( input );
 }
+
+const getComponents = ( domElement ) =>
+	gatewayUPEComponents[ domElement.dataset.paymentMethodType ];
+
+/** See `startStripeJsSlowNotice()` in `stripe-js-notice.js`. */
+export const startStripeJsSlowNotice = ( domElements ) =>
+	startNotice( domElements, getComponents );
+
+/** See `restoreStripeJsSlowNotices()` in `stripe-js-notice.js`. */
+export const restoreStripeJsSlowNotices = () => restoreNotices( getComponents );
 
 /**
  * Mounts the existing Stripe Payment Element to the DOM element.
@@ -359,26 +405,66 @@ export async function mountStripePaymentElement(
 			paymentMethodType,
 			elementsLocation
 		) );
+	// WooCommerce can replace the payment boxes while Stripe.js loads, and
+	// the mount loop for the old box can wake after the live box mounted.
+	// Mounting the shared element into the removed box would take the
+	// fields off the page. Another update that keeps the box can start a
+	// second loop on it, which must not mount the element a second time.
+	const components = gatewayUPEComponents[ paymentMethodType ];
+	if ( ! domElement.isConnected || components.mountedIn === domElement ) {
+		return;
+	}
+	clearStripeJsSlowNotice( domElement, components );
 	upeElement.mount( domElement );
-	upeElement.on( 'loaderror', ( e ) => {
-		// setting the flag to true to prevent the form from being submitted.
-		gatewayUPEComponents[ paymentMethodType ].hasLoadError = true;
-		// unset any styling to ensure the WC error message wrapper can take more width.
-		domElement.style.padding = '0';
-		// creating a new element to be added to the DOM, so that the message can be displayed.
-		const messageWrapper = document.createElement( 'div' );
-		messageWrapper.classList.add( 'woocommerce-error' );
-		messageWrapper.innerHTML = e.error.message;
-		messageWrapper.style.margin = '0';
-		domElement.appendChild( messageWrapper );
-		// hiding any "save payment method" checkboxes.
-		const savePaymentMethodWrapper = domElement
-			.closest( '.payment_box' )
-			?.querySelector( '.woocommerce-SavedPaymentMethods-saveNew' );
-		if ( savePaymentMethodWrapper ) {
-			savePaymentMethodWrapper.style.display = 'none';
+	components.mountedIn = domElement;
+	upeElement.on( 'loaderror', ( e ) =>
+		showStripeLoadError( domElement, components, e.error.message )
+	);
+}
+
+/**
+ * Mounts each payment method's element in turn. If Stripe.js hasn't loaded
+ * after a few seconds, the boxes still waiting explain why.
+ *
+ * @param {Object}        api              The API object.
+ * @param {HTMLElement[]} domElements      The UPE elements to mount.
+ * @param {string}        elementsLocation The location of the UPE elements.
+ */
+export async function mountStripePaymentElements(
+	api,
+	domElements,
+	elementsLocation
+) {
+	const cancelSlowNotice = startStripeJsSlowNotice( domElements );
+	try {
+		for ( const domElement of domElements ) {
+			await mountStripePaymentElement(
+				api,
+				domElement,
+				elementsLocation
+			);
 		}
-	} );
+	} catch ( error ) {
+		// Only a failed wait for a Stripe.js that isn't ready is what the
+		// notice explains: the timer keeps running so the boxes still get
+		// it, and the loop stops because every remaining method waits on the
+		// same Stripe.js. Anything else, such as missing checkout config or
+		// a foreign Stripe.js that did load, isn't an ad blocker, so the
+		// notice would mislead: the error surfaces as it did before this loop.
+		if ( isStripeJsReady() || ! isStripeJsWaitError( error ) ) {
+			cancelSlowNotice();
+			throw error;
+		}
+		// The notice tells the shopper; this keeps the cause for whoever
+		// debugs the empty box.
+		// eslint-disable-next-line no-console
+		console.warn(
+			'WooPayments: the payment fields could not be mounted because Stripe.js did not load.',
+			error
+		);
+		return;
+	}
+	cancelSlowNotice();
 }
 
 /**
@@ -391,9 +477,11 @@ export async function mountStripePaymentElement(
  * @return {Promise} A promise that resolves when the setup intent is confirmed and appended to the form.
  */
 export const createAndConfirmSetupIntent = ( { id }, $form, api ) => {
-	return api.setupIntent( id ).then( function ( confirmedSetupIntent ) {
-		appendSetupIntentToForm( $form, confirmedSetupIntent );
-	} );
+	return api
+		.setupIntent( id, fingerprint ?? '' )
+		.then( function ( confirmedSetupIntent ) {
+			appendSetupIntentToForm( $form, confirmedSetupIntent );
+		} );
 };
 
 /**
@@ -415,6 +503,38 @@ export async function renderTerms( event ) {
 		} );
 	}
 }
+
+/**
+ * Passes the checkout email to the card Payment Element so Link can recognize returning customers.
+ *
+ * @param {string} email The email entered at checkout.
+ */
+export async function updateLinkEmail( email ) {
+	const cardComponents = gatewayUPEComponents.card;
+	const linkEmail = getLinkEmail( email );
+	if (
+		! cardComponents?.upeElement ||
+		! linkEmail ||
+		linkEmail === cardComponents.linkEmail ||
+		! isLinkEnabled( getUPEConfig( 'paymentMethodsConfig' ) )
+	) {
+		return;
+	}
+
+	cardComponents.linkEmail = linkEmail;
+	await cardComponents.upeElement.update( {
+		defaultValues: getUpeSettings( 'card' ).defaultValues,
+	} );
+}
+
+export const processPaymentIfNotUsingSavedMethod = ( api, $form ) => {
+	const paymentMethodType = getSelectedUPEGatewayPaymentMethod();
+	if ( ! isUsingSavedPaymentMethod( paymentMethodType ) ) {
+		return processPayment( api, $form, paymentMethodType );
+	}
+
+	appendFraudPreventionTokenInputToForm( $form );
+};
 
 /**
  * Handles the checkout process for the provided jQuery form and Stripe payment method type. The function blocks the
@@ -443,16 +563,16 @@ export const processPayment = (
 		try {
 			await blockUI( $form );
 
-			const { elements, hasLoadError } =
-				gatewayUPEComponents[ paymentMethodType ];
-
-			if ( hasLoadError ) {
-				throw new Error(
-					__(
-						'Invalid or missing payment details. Please ensure the provided payment method is correctly entered.',
-						'woocommerce-payments'
-					)
-				);
+			const components = gatewayUPEComponents[ paymentMethodType ];
+			const blockedMessage = getBlockedMethodMessage( components );
+			if ( blockedMessage ) {
+				throw new Error( blockedMessage );
+			}
+			const { elements } = components;
+			// The fields don't exist yet: Stripe.js or the order review is still loading.
+			if ( ! elements ) {
+				announceWhenFieldsLoad();
+				throw new Error( getPaymentDetailsLoadingMessage() );
 			}
 
 			await validateElements( elements );
@@ -462,6 +582,15 @@ export const processPayment = (
 				$form,
 				paymentMethodType
 			);
+
+			// There is no order on the add payment method page, so a submission
+			// has nothing to record: show the error without leaving the page.
+			if (
+				paymentMethodObject.error &&
+				$form.attr( 'id' ) === 'add_payment_method'
+			) {
+				throw paymentMethodObject.error;
+			}
 
 			if ( paymentMethodObject.error ) {
 				appendPaymentMethodIdToForm( $form, PAYMENT_METHOD_ERROR );
@@ -496,24 +625,10 @@ export const processPayment = (
 };
 
 /**
- * Used only for testing, resets the hasCheckoutCompleted value.
- *
- * @return {void}
+ * Makes the next submission create a payment method, even if the last one never reached `processPayment()`.
  */
-export function __resetHasCheckoutCompleted() {
+export const resetCheckoutCompleted = () => {
 	hasCheckoutCompleted = false;
-}
-
-/**
- * Used only for testing, resets the gatewayUPEComponents internal cache of elements for a given property.
- *
- * @param {string} paymentMethodType The paymentMethodType we want to remove the upeElement from.
- * @return {void}
- */
-export function __resetGatewayUPEComponentsElement( paymentMethodType ) {
-	if ( gatewayUPEComponents[ paymentMethodType ]?.upeElement ) {
-		delete gatewayUPEComponents[ paymentMethodType ].upeElement;
-	}
-}
+};
 
 export { isMissingRequiredAddressFieldsForBNPL };

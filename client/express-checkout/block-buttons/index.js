@@ -10,28 +10,34 @@ import { lazy, Suspense } from 'react';
 import { PAYMENT_METHOD_NAME_EXPRESS_CHECKOUT_ELEMENT } from 'wcpay/checkout/constants';
 import { getConfig } from 'wcpay/utils/checkout';
 import ExpressCheckoutContainer from './components/express-checkout-container';
+import LazyAmazonPayPreview from './components/lazy-amazon-pay-preview';
 import { checkPaymentMethodIsAvailable } from '../utils/checkPaymentMethodIsAvailable';
-import { getExpressCheckoutData } from '../utils';
+import { getExpressCheckoutData, filterCartMethodsByLocation } from '../utils';
 import '../compatibility/wc-order-attribution';
 import '../compatibility/wc-subscriptions';
 
-const LazyApplePayPreview = lazy( () =>
-	import(
-		/* webpackChunkName: "express-checkout-previews" */ './components/apple-pay-preview'
-	)
+const LazyApplePayPreview = lazy(
+	() =>
+		import(
+			/* webpackChunkName: "express-checkout-previews" */ './components/apple-pay-preview'
+		)
 );
-const LazyGooglePayPreview = lazy( () =>
-	import(
-		/* webpackChunkName: "express-checkout-previews" */ './components/google-pay-preview'
-	)
+const LazyGooglePayPreview = lazy(
+	() =>
+		import(
+			/* webpackChunkName: "express-checkout-previews" */ './components/google-pay-preview'
+		)
 );
-const LazyAmazonPayPreview = lazy( () =>
-	import(
-		/* webpackChunkName: "express-checkout-previews" */ './components/amazon-pay-preview'
-	)
-);
-
 const PreviewFallback = () => <div style={ { minHeight: '40px' } } />;
+
+const getEnabledMethodsForCart = ( cart ) => {
+	const fromCart = cart?.extensions?.wcpay?.express_checkout_methods;
+	if ( Array.isArray( fromCart ) ) {
+		return filterCartMethodsByLocation( fromCart );
+	}
+
+	return getExpressCheckoutData( 'enabled_methods' ) ?? [];
+};
 
 const ApplePayPreview = ( props ) => (
 	<Suspense fallback={ <PreviewFallback /> }>
@@ -45,11 +51,7 @@ const GooglePayPreview = ( props ) => (
 	</Suspense>
 );
 
-const AmazonPayPreview = ( props ) => (
-	<Suspense fallback={ <PreviewFallback /> }>
-		<LazyAmazonPayPreview { ...props } />
-	</Suspense>
-);
+const AmazonPayPreview = ( props ) => <LazyAmazonPayPreview { ...props } />;
 
 export const expressCheckoutElementApplePay = ( api ) => ( {
 	paymentMethodId: PAYMENT_METHOD_NAME_EXPRESS_CHECKOUT_ELEMENT,
@@ -73,13 +75,17 @@ export const expressCheckoutElementApplePay = ( api ) => ( {
 			return false;
 		}
 
-		const enabledMethods =
-			getExpressCheckoutData( 'enabled_methods' ) ?? [];
+		const enabledMethods = getEnabledMethodsForCart( cart );
 		if ( ! enabledMethods.includes( 'payment_request' ) ) {
 			return false;
 		}
 
-		return checkPaymentMethodIsAvailable( 'applePay', cart, api );
+		return checkPaymentMethodIsAvailable(
+			'applePay',
+			cart,
+			api,
+			enabledMethods
+		);
 	},
 } );
 
@@ -108,13 +114,17 @@ export const expressCheckoutElementGooglePay = ( api ) => ( {
 			return false;
 		}
 
-		const enabledMethods =
-			getExpressCheckoutData( 'enabled_methods' ) ?? [];
+		const enabledMethods = getEnabledMethodsForCart( cart );
 		if ( ! enabledMethods.includes( 'payment_request' ) ) {
 			return false;
 		}
 
-		return checkPaymentMethodIsAvailable( 'googlePay', cart, api );
+		return checkPaymentMethodIsAvailable(
+			'googlePay',
+			cart,
+			api,
+			enabledMethods
+		);
 	},
 } );
 
@@ -140,12 +150,16 @@ export const expressCheckoutElementAmazonPay = ( api ) => ( {
 			return false;
 		}
 
-		const enabledMethods =
-			getExpressCheckoutData( 'enabled_methods' ) ?? [];
+		const enabledMethods = getEnabledMethodsForCart( cart );
 		if ( ! enabledMethods.includes( 'amazon_pay' ) ) {
 			return false;
 		}
 
-		return checkPaymentMethodIsAvailable( 'amazonPay', cart, api );
+		return checkPaymentMethodIsAvailable(
+			'amazonPay',
+			cart,
+			api,
+			enabledMethods
+		);
 	},
 } );

@@ -1,93 +1,182 @@
 /**
- * Internal dependencies
- */
-import EmbeddedKyc from '../embedded-kyc';
-import { useOnboardingContext } from 'wcpay/onboarding/context';
-import { isInDevMode } from 'wcpay/utils';
-
-/**
  * External dependencies
  */
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
-import '@testing-library/jest-dom';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import apiFetch from '@wordpress/api-fetch';
 
-jest.mock( 'wcpay/embedded-components', () => {
-	return {
-		EmbeddedAccountOnboarding: () => (
-			<div data-testid="embedded-account-onboarding" />
-		),
-	};
-} );
-jest.mock( 'wcpay/onboarding/context', () => ( {
-	useOnboardingContext: jest.fn(),
+/**
+ * Internal dependencies
+ */
+import EmbeddedKyc from '../embedded-kyc';
+import { OnboardingContextProvider } from 'wcpay/onboarding/context';
+import { redirectTo } from 'wcpay/utils/navigation';
+
+jest.mock( '@wordpress/api-fetch', () => jest.fn() );
+jest.mock( 'wcpay/utils/navigation', () => ( { redirectTo: jest.fn() } ) );
+jest.mock( '@stripe/connect-js', () => ( {
+	loadConnectAndInitialize: jest.fn( () => ( {} ) ),
+} ) );
+jest.mock( '@stripe/react-connect-js', () => ( {
+	ConnectComponentsProvider: ( { children }: React.PropsWithChildren ) => (
+		<>{ children }</>
+	),
+	ConnectAccountOnboarding: ( { onExit }: { onExit: () => void } ) => (
+		<button onClick={ onExit }>Finish Stripe onboarding</button>
+	),
 } ) );
 
-jest.mock( 'wcpay/onboarding/utils', () => ( {
-	finalizeOnboarding: jest.fn(),
-} ) );
+declare const global: {
+	wcpaySettings: { devMode?: boolean; devModeReason?: string };
+};
 
-jest.mock( 'wcpay/utils', () => ( {
-	isInDevMode: jest.fn( () => false ),
-	getConnectUrl: jest.fn().mockReturnValue( 'https://example.com/connect' ),
-	getOverviewUrl: jest.fn().mockReturnValue( 'https://example.com/overview' ),
-} ) );
+const devModeReason =
+	'A plugin or custom code turned it on using the wcpay_dev_mode filter.';
+const api = jest.mocked( apiFetch );
 
-const mockIsInDevMode = isInDevMode as jest.MockedFunction<
-	typeof isInDevMode
->;
-
-const mockOnboardingContext = () => {
-	( useOnboardingContext as jest.Mock ).mockReturnValue( {
-		data: {},
-		setData: jest.fn(),
-		errors: {},
-		setErrors: jest.fn(),
-		touched: {},
-		setTouched: jest.fn(),
-	} );
+const renderKyc = async () => {
+	const view = render(
+		<OnboardingContextProvider
+			initialData={ {
+				country: 'US',
+				business_type: 'company',
+				'company.structure': 'single_member_llc',
+				mcc: 'software_services',
+			} }
+		>
+			<EmbeddedKyc />
+		</OnboardingContextProvider>
+	);
+	await screen.findByRole( 'button', { name: 'Finish Stripe onboarding' } );
+	return view;
 };
 
 describe( 'EmbeddedKyc Component', () => {
+	let originalSettings: typeof global.wcpaySettings;
+	let originalUrl: string;
+	let originalState: unknown;
+
 	beforeEach( () => {
-		jest.clearAllMocks();
-		mockIsInDevMode.mockReturnValue( false );
+		originalSettings = global.wcpaySettings;
+		originalUrl = window.location.href;
+		originalState = window.history.state;
+		global.wcpaySettings = {
+			...originalSettings,
+			devMode: false,
+			devModeReason: undefined,
+		};
+		api.mockResolvedValueOnce( {
+			clientSecret: 'kyc-client-secret',
+			publishableKey: 'pk_test_kyc',
+			locale: 'en_US',
+		} );
 	} );
 
-	it( 'renders the EmbeddedAccountOnboarding component when not finalizing', async () => {
-		mockOnboardingContext();
+	afterEach( () => {
+		global.wcpaySettings = originalSettings;
+		window.history.replaceState( originalState, '', originalUrl );
+		api.mockReset();
+	} );
 
-		render( <EmbeddedKyc /> );
+	it( 'finalizes the merchant session on Stripe exit and opens Payments Overview', async () => {
+		window.history.replaceState(
+			{},
+			'',
+			'/?source=payment-settings%21&capabilities=card_payments,transfers'
+		);
+		api.mockResolvedValueOnce( {
+			success: true,
+			mode: 'live',
+			params: {
+				promo: 'onboarding-offer',
+				from: 'WCPAY_ONBOARDING_WIZARD',
+				source: 'payment-settings',
+				'wcpay-connection-success': '1',
+			},
+		} );
+		await renderKyc();
 
-		await waitFor( async () => {
-			expect(
-				await screen.findByTestId( 'embedded-account-onboarding' )
-			).toBeInTheDocument();
+		expect( api.mock.calls ).toStrictEqual( [
+			[
+				{
+					path: '/wc/v3/payments/onboarding/kyc/session',
+					method: 'POST',
+					data: {
+						self_assessment: {
+							country: 'US',
+							business_type: 'company',
+							company: { structure: 'single_member_llc' },
+							mcc: 'software_services',
+						},
+						capabilities: 'card_payments,transfers',
+						mode: 'live',
+					},
+				},
+			],
+		] );
+		expect( redirectTo ).not.toHaveBeenCalled();
+
+		await userEvent.click(
+			screen.getByRole( 'button', {
+				name: 'Finish Stripe onboarding',
+			} )
+		);
+
+		expect( api ).toHaveBeenCalledTimes( 2 );
+		expect( api.mock.calls[ 1 ] ).toStrictEqual( [
+			{
+				path: '/wc/v3/payments/onboarding/kyc/finalize',
+				method: 'POST',
+				data: {
+					source: 'payment-settings',
+					from: 'WCPAY_ONBOARDING_WIZARD',
+				},
+			},
+		] );
+		expect( redirectTo ).toHaveBeenCalledTimes( 1 );
+		const [ destination ] = jest.mocked( redirectTo ).mock.calls[ 0 ];
+		const url = new URL( destination, window.location.href );
+		expect( url.origin ).toBe( window.location.origin );
+		expect( url.pathname ).toBe( '/admin.php' );
+		expect( Object.fromEntries( url.searchParams ) ).toStrictEqual( {
+			page: 'wc-admin',
+			path: '/payments/overview',
+			source: 'payment-settings',
+			from: 'WCPAY_ONBOARDING_WIZARD',
+			promo: 'onboarding-offer',
+			'wcpay-connection-success': '1',
 		} );
 	} );
 
 	it( 'shows dev mode warning banner when dev mode is active', async () => {
-		mockOnboardingContext();
-		mockIsInDevMode.mockReturnValue( true );
+		global.wcpaySettings.devMode = true;
+		global.wcpaySettings.devModeReason = devModeReason;
 
-		const { container } = render( <EmbeddedKyc /> );
+		const { container } = await renderKyc();
 
-		expect( container.textContent ).toContain(
-			'Your store is in development mode.'
+		expect( container ).toHaveTextContent(
+			'Your store is in development mode, so payments are simulated. ' +
+				'A plugin or custom code turned it on using the wcpay_dev_mode filter. Live accounts can only be set up on your live store. Learn more'
 		);
-		expect( container.textContent ).toContain(
-			'can only create test accounts'
+	} );
+
+	it( 'leaves out the development mode reason when there is none', async () => {
+		global.wcpaySettings.devMode = true;
+
+		const { container } = await renderKyc();
+
+		expect( container ).toHaveTextContent(
+			'Your store is in development mode, so payments are simulated. ' +
+				'Live accounts can only be set up on your live store. Learn more'
 		);
 	} );
 
 	it( 'does not show dev mode warning when dev mode is not active', async () => {
-		mockOnboardingContext();
-		mockIsInDevMode.mockReturnValue( false );
+		const { container } = await renderKyc();
 
-		const { container } = render( <EmbeddedKyc /> );
-
-		expect( container.textContent ).not.toContain(
-			'Your store is in development mode.'
+		expect( container ).not.toHaveTextContent(
+			'Your store is in development mode'
 		);
 	} );
 } );

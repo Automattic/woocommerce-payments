@@ -52,8 +52,8 @@ class Fraud_Prevention_Service {
 	/**
 	 * Returns singleton instance.
 	 *
-	 * @param null $session Session instance.
-	 * @param null $gateway WC_Payment_Gateway_WCPay instance.
+	 * @param \WC_Session|null              $session Session instance. Defaults to WC()->session.
+	 * @param WC_Payment_Gateway_WCPay|null $gateway WC_Payment_Gateway_WCPay instance. Defaults to the main gateway.
 	 * @return Fraud_Prevention_Service
 	 */
 	public static function get_instance( $session = null, $gateway = null ): self {
@@ -87,13 +87,14 @@ class Fraud_Prevention_Service {
 			return;
 		}
 
-		// Don't add the token if the user isn't on the cart, checkout, product or pay for order page.
+		// Don't add the token if the user isn't on the cart, checkout, product, pay for order, or add payment method page.
 		// Checking the product and cart page too because the user can pay quickly via the payment buttons on that page.
-		if ( ! is_checkout() && ! has_block( 'woocommerce/checkout' ) && ! is_cart() && ! is_product() && ! $instance->is_pay_for_order_page() ) {
+		// Checking add payment method page to protect against card testing via setup intents.
+		if ( ! is_checkout() && ! has_block( 'woocommerce/checkout' ) && ! is_cart() && ! is_product() && ! $instance->is_pay_for_order_page() && ! is_add_payment_method_page() ) {
 			return;
 		}
 
-		wp_register_script( self::TOKEN_NAME, '', [], time(), true );
+		wp_register_script( self::TOKEN_NAME, false, [], time(), true );
 		wp_enqueue_script( self::TOKEN_NAME );
 		// Add the fraud prevention token to the checkout configuration.
 		wp_add_inline_script(

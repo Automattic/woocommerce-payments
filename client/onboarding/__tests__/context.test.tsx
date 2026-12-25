@@ -2,8 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
-import user from '@testing-library/user-event';
+import { act, renderHook } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -11,87 +10,65 @@ import user from '@testing-library/user-event';
 import { OnboardingContextProvider, useOnboardingContext } from '../context';
 
 describe( 'OnboardingContext', () => {
-	it( 'sets initial values and updates correctly', async () => {
-		const TestComponent: React.FC = () => {
-			const { data, setData, errors, setErrors, touched, setTouched } =
-				useOnboardingContext();
-			const handleClick = () => {
-				setData( {
-					business_type: 'Individual',
-				} );
-				setErrors( {
-					business_type: 'Required',
-				} );
-				setTouched( {
-					business_type: true,
-				} );
-			};
-			return (
-				<>
-					<div>data: { JSON.stringify( data ) }</div>
-					<div>errors: { JSON.stringify( errors ) }</div>
-					<div>touched: { JSON.stringify( touched ) }</div>
-					<button onClick={ handleClick }>Update Data</button>;
-				</>
-			);
-		};
+	it( 'updates the business type while retaining other fields and records validation state', () => {
+		const { result } = renderHook( useOnboardingContext, {
+			wrapper: ( { children } ) => (
+				<OnboardingContextProvider
+					initialData={ {
+						country: 'US',
+						business_type: 'individual',
+					} }
+				>
+					{ children }
+				</OnboardingContextProvider>
+			),
+		} );
+		expect( result.current.data ).toStrictEqual( {
+			country: 'US',
+			business_type: 'individual',
+		} );
+		expect( result.current.errors ).toStrictEqual( {} );
+		expect( result.current.touched ).toStrictEqual( {} );
 
-		const initialData = { business_type: 'Individual' };
+		act( () => {
+			result.current.setData( { business_type: 'company' } );
+			result.current.setErrors( { business_type: 'Required' } );
+			result.current.setTouched( { business_type: true } );
+		} );
 
-		render(
-			<OnboardingContextProvider initialData={ initialData }>
-				<TestComponent />
-			</OnboardingContextProvider>
-		);
-
-		expect(
-			screen.getByText( 'data: {"business_type":"Individual"}' )
-		).toBeInTheDocument();
-		expect( screen.getByText( 'errors: {}' ) ).toBeInTheDocument();
-		expect( screen.getByText( 'touched: {}' ) ).toBeInTheDocument();
-
-		await user.click( screen.getByText( 'Update Data' ) );
-
-		expect(
-			screen.getByText( 'data: {"business_type":"Individual"}' )
-		).toBeInTheDocument();
-		expect(
-			screen.getByText( 'errors: {"business_type":"Required"}' )
-		).toBeInTheDocument();
-		expect(
-			screen.getByText( 'touched: {"business_type":true}' )
-		).toBeInTheDocument();
+		expect( result.current.data ).toStrictEqual( {
+			country: 'US',
+			business_type: 'company',
+		} );
+		expect( result.current.errors ).toStrictEqual( {
+			business_type: 'Required',
+		} );
+		expect( result.current.touched ).toStrictEqual( {
+			business_type: true,
+		} );
 	} );
 
-	it( 'removes nil values on setErrors', async () => {
-		const TestComponent: React.FC = () => {
-			const { errors, setErrors } = useOnboardingContext();
-			const handleClick = () => {
-				setErrors( {
-					firstName: 'Required',
-					lastName: undefined,
-				} );
-			};
-			return (
-				<>
-					<div>errors: { JSON.stringify( errors ) }</div>
-					<button onClick={ handleClick }>Update Data</button>;
-				</>
-			);
-		};
+	it( 'removes cleared field errors while retaining the other errors', () => {
+		const { result } = renderHook( useOnboardingContext, {
+			wrapper: OnboardingContextProvider,
+		} );
 
-		render(
-			<OnboardingContextProvider>
-				<TestComponent />
-			</OnboardingContextProvider>
-		);
+		act( () => {
+			result.current.setErrors( {
+				firstName: 'Required',
+				lastName: 'Required',
+			} );
+		} );
+		expect( result.current.errors ).toStrictEqual( {
+			firstName: 'Required',
+			lastName: 'Required',
+		} );
+		act( () => {
+			result.current.setErrors( { lastName: undefined } );
+		} );
 
-		expect( screen.getByText( 'errors: {}' ) ).toBeInTheDocument();
-
-		await user.click( screen.getByText( 'Update Data' ) );
-
-		expect(
-			screen.getByText( 'errors: {"firstName":"Required"}' )
-		).toBeInTheDocument();
+		expect( result.current.errors ).toStrictEqual( {
+			firstName: 'Required',
+		} );
 	} );
 } );

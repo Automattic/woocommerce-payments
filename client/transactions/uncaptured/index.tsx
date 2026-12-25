@@ -7,12 +7,14 @@ import React, { useEffect } from 'react';
 import { __ } from '@wordpress/i18n';
 import { TableCard, TableCardColumn } from '@woocommerce/components';
 import { onQueryChange, getQuery } from '@woocommerce/navigation';
-import moment from 'moment';
 
 /**
  * Internal dependencies
  */
-import { useAuthorizations, useAuthorizationsSummary } from 'data/index';
+import {
+	useAuthorizations,
+	useAuthorizationsSummary,
+} from 'wcpay/data/authorizations';
 import Page from '../../components/page';
 import { getDetailsURL } from 'components/details-link';
 import ClickableCell from 'components/clickable-cell';
@@ -21,6 +23,7 @@ import RiskLevel, { calculateRiskMapping } from 'components/risk-level';
 import { recordEvent } from 'tracks';
 import CaptureAuthorizationButton from 'wcpay/components/capture-authorization-button';
 import { formatDateTimeFromString } from 'wcpay/utils/date-time';
+import { getCaptureDeadline } from 'wcpay/utils/charge';
 import { usePersistedColumnVisibility } from 'wcpay/hooks/use-persisted-table-column-visibility';
 
 interface Column extends TableCardColumn {
@@ -57,7 +60,8 @@ const getColumns = (): Column[] =>
 			required: true,
 			isLeftAligned: true,
 			cellClassName: 'date-time',
-			isSortable: true,
+			// The API sorts by creation time, which no longer matches expiration order.
+			isSortable: false,
 		},
 		{
 			key: 'order',
@@ -119,6 +123,10 @@ export const AuthorizationsList = (): JSX.Element => {
 
 	const rows = authorizations.map( ( auth ) => {
 		const riskLevel = <RiskLevel risk={ auth.risk_level } />;
+		const captureBy = formatDateTimeFromString(
+			getCaptureDeadline( auth.created, auth.source ).toISOString(),
+			{ includeTime: true }
+		);
 		const detailsURL = getDetailsURL(
 			auth.payment_intent_id,
 			'transactions'
@@ -144,18 +152,9 @@ export const AuthorizationsList = (): JSX.Element => {
 					} )
 				),
 			},
-			// Payments are authorized for a maximum of 7 days
 			capture_by: {
-				value: formatDateTimeFromString(
-					moment.utc( auth.created ).add( 7, 'd' ).toISOString(),
-					{ includeTime: true }
-				),
-				display: clickable(
-					formatDateTimeFromString(
-						moment.utc( auth.created ).add( 7, 'd' ).toISOString(),
-						{ includeTime: true }
-					)
-				),
+				value: captureBy,
+				display: clickable( captureBy ),
 			},
 			order: {
 				value: auth.order_id,

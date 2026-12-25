@@ -4,6 +4,7 @@
  * External dependencies
  */
 import { setLocaleData } from '@wordpress/i18n';
+import { TextDecoder, TextEncoder } from 'util';
 
 // Set up `wp.*` aliases.  Doing this because any tests importing wp stuff will
 // likely run into this.
@@ -32,6 +33,9 @@ global.window.wcTracks = {
 };
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
+
+global.TextEncoder = global.TextEncoder || TextEncoder;
+global.TextDecoder = global.TextDecoder || TextDecoder;
 
 // Can be removed once a new version of @wordpress/jest-preset-default include it ( >= 10.1.0 )
 global.window.matchMedia = () => ( {
@@ -180,11 +184,12 @@ global.wooPaymentsPaymentMethodDefinitions = {
 		'Klarna',
 		[ 'EUR', 'GBP', 'USD', 'DKK', 'NOK', 'SEK' ],
 		{
+			allows_manual_capture: true,
 			allows_pay_later: true,
 			accepts_only_domestic_payment: true,
 		}
 	),
-	link: buildMockDefinition( 'link', 'Link by Stripe', [ 'USD' ] ),
+	link: buildMockDefinition( 'link', 'Link', [ 'USD' ] ),
 	alipay: buildMockDefinition( 'alipay', 'Alipay', [ 'USD' ] ),
 	google_pay: buildMockDefinition( 'google_pay', 'Google Pay' ),
 	apple_pay: buildMockDefinition( 'apple_pay', 'Apple Pay' ),

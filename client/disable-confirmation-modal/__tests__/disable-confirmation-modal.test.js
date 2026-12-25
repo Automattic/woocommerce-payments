@@ -4,7 +4,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -13,7 +13,7 @@ import userEvent from '@testing-library/user-event';
 import DisableConfirmationModal from '..';
 import WCPaySettingsContext from 'wcpay/settings/wcpay-settings-context';
 
-jest.mock( '../../data', () => ( {
+jest.mock( 'wcpay/data/settings', () => ( {
 	useEnabledPaymentMethodIds: jest
 		.fn()
 		.mockReturnValue( [ [ 'card', 'giropay', 'link' ] ] ),
@@ -33,29 +33,32 @@ const renderWithSettingsProvider = ( ui ) =>
 	);
 
 describe( 'DisableConfirmationModal', () => {
-	it( 'calls the onClose handler on cancel', async () => {
-		const handleCloseMock = jest.fn();
-		renderWithSettingsProvider(
-			<DisableConfirmationModal onClose={ handleCloseMock } />
-		);
+	it.each( [
+		{ action: 'Cancel', closeCalls: 1, confirmCalls: 0 },
+		{ action: 'Disable', closeCalls: 0, confirmCalls: 1 },
+	] )(
+		'$action invokes only its own handler',
+		async ( { action, closeCalls, confirmCalls } ) => {
+			const handleCloseMock = jest.fn();
+			const handleConfirmMock = jest.fn();
+			renderWithSettingsProvider(
+				<DisableConfirmationModal
+					onClose={ handleCloseMock }
+					onConfirm={ handleConfirmMock }
+				/>
+			);
+			const dialog = screen.getByRole( 'dialog', {
+				name: 'Disable WooPayments',
+			} );
 
-		expect( handleCloseMock ).not.toHaveBeenCalled();
+			expect( handleCloseMock ).not.toHaveBeenCalled();
+			expect( handleConfirmMock ).not.toHaveBeenCalled();
+			await userEvent.click(
+				within( dialog ).getByRole( 'button', { name: action } )
+			);
 
-		await userEvent.click( screen.getByText( 'Cancel' ) );
-
-		expect( handleCloseMock ).toHaveBeenCalled();
-	} );
-
-	it( 'calls the onConfirm handler on cancel', async () => {
-		const handleConfirmMock = jest.fn();
-		renderWithSettingsProvider(
-			<DisableConfirmationModal onConfirm={ handleConfirmMock } />
-		);
-
-		expect( handleConfirmMock ).not.toHaveBeenCalled();
-
-		await userEvent.click( screen.getByText( 'Disable' ) );
-
-		expect( handleConfirmMock ).toHaveBeenCalled();
-	} );
+			expect( handleCloseMock ).toHaveBeenCalledTimes( closeCalls );
+			expect( handleConfirmMock ).toHaveBeenCalledTimes( confirmCalls );
+		}
+	);
 } );

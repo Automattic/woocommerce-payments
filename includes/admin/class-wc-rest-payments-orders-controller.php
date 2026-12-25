@@ -9,9 +9,14 @@ defined( 'ABSPATH' ) || exit;
 
 use WCPay\Core\Server\Request\Create_Intention;
 use WCPay\Core\Server\Request\Get_Intention;
+use WCPay\Core\Server\Request\Prepare_Terminal_Payment;
+use WCPay\Core\Server\Response;
+use WCPay\Core\Exceptions\Server\Request\Invalid_Request_Parameter_Exception;
+use WCPay\Exceptions\API_Exception;
 use WCPay\Logger;
 use WCPay\Constants\Order_Status;
 use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Order_Mode;
 use WCPay\Constants\Payment_Method;
 
 /**
@@ -76,6 +81,25 @@ class WC_REST_Payments_Orders_Controller extends WC_Payments_REST_Controller {
 				'args'                => [
 					'payment_intent_id' => [
 						'required' => true,
+					],
+				],
+			]
+		);
+		register_rest_route(
+			$this->namespace,
+			$this->rest_base . '/(?P<order_id>\w+)/prepare_terminal_payment',
+			[
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => [ $this, 'prepare_terminal_payment' ],
+				'permission_callback' => [ $this, 'check_permission' ],
+				'args'                => [
+					'order_id'          => [
+						'required' => true,
+						'type'     => 'integer',
+					],
+					'payment_intent_id' => [
+						'required' => true,
+						'type'     => 'string',
 					],
 				],
 			]
@@ -189,6 +213,10 @@ class WC_REST_Payments_Orders_Controller extends WC_Payments_REST_Controller {
 			// Update the order: set the payment method and attach intent attributes.
 			$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 			$order->set_payment_method_title( __( 'WooCommerce In-Person Payments', 'woocommerce-payments' ) );
+			// An earlier online attempt can leave the other mode on the order. The intent was just fetched
+			// in the store's mode, and attaching it saves the order.
+			$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, WC_Payments::mode()->is_test() ? Order_Mode::TEST : Order_Mode::PRODUCTION );
+			$this->order_service->set_payment_mode_for_order( $order );
 			$this->order_service->attach_intent_info_to_order( $order, $intent );
 
 			$this->order_service->update_order_status_from_intent( $order, $intent );
@@ -270,6 +298,72 @@ class WC_REST_Payments_Orders_Controller extends WC_Payments_REST_Controller {
 	}
 
 	/**
+	 * Given an intent ID and an order ID, prepare a single-step terminal payment before confirmation.
+	 *
+	 * @param WP_REST_Request $request Full data about the request.
+	 * @return WP_REST_Response|WP_Error Response object on success, or WP_Error object on failure.
+	 */
+	public function prepare_terminal_payment( WP_REST_Request $request ) {
+		try {
+			$intent_id = $request['payment_intent_id'];
+			$order_id  = absint( $request['order_id'] );
+
+			// Do not process non-existing orders.
+			$order = wc_get_order( $order_id );
+			if ( false === $order ) {
+				return new WP_Error( 'wcpay_missing_order', __( 'Order not found', 'woocommerce-payments' ), [ 'status' => 404 ] );
+			}
+
+			// Match the export download route pattern: allow future Stripe ID formats while blocking path traversal.
+			if ( ! is_string( $intent_id ) || 1 !== preg_match( '/^[^\/\\\\%]+$/', $intent_id ) ) {
+				return new WP_Error(
+					'wcpay_invalid_payment_intent_id',
+					__( 'Invalid payment intent ID.', 'woocommerce-payments' ),
+					[ 'status' => 400 ]
+				);
+			}
+
+			// Do not process orders with refund(s).
+			if ( 0 < $order->get_total_refunded() ) {
+				return new WP_Error(
+					'wcpay_refunded_order_unpreparable',
+					__( 'Terminal payments cannot be prepared for partially or fully refunded orders.', 'woocommerce-payments' ),
+					[ 'status' => 400 ]
+				);
+			}
+
+			// TPS validates the PaymentIntent order metadata and state before applying terminal-specific updates.
+			$prepare_request = Prepare_Terminal_Payment::create( $intent_id );
+			$prepare_request->set_order_id( $order_id );
+			$prepare_request->set_hook_args( $order );
+			$response = $prepare_request->send();
+
+			if ( $response instanceof Response ) {
+				$response = $response->to_array();
+			}
+
+			return rest_ensure_response( $response );
+		} catch ( Invalid_Request_Parameter_Exception $e ) {
+			return new WP_Error(
+				'wcpay_invalid_payment_intent_id',
+				__( 'Invalid payment intent ID.', 'woocommerce-payments' ),
+				[ 'status' => 400 ]
+			);
+		} catch ( API_Exception $e ) {
+			$error_code = $e->get_error_code();
+			$http_code  = $e->get_http_code();
+			return new WP_Error(
+				'' !== $error_code ? $error_code : 'wcpay_prepare_terminal_payment_failed',
+				$e->getMessage(),
+				0 !== $http_code ? [ 'status' => $http_code ] : [ 'status' => 500 ]
+			);
+		} catch ( \Throwable $e ) {
+			Logger::error( 'Failed to prepare a terminal payment via REST API: ' . $e );
+			return new WP_Error( 'wcpay_server_error', __( 'Unexpected server error', 'woocommerce-payments' ), [ 'status' => 500 ] );
+		}
+	}
+
+	/**
 	 * Captures an authorization.
 	 * Use-cases: Merchants manually capturing a payment when they enable "capture later" option.
 	 *
@@ -294,6 +388,19 @@ class WC_REST_Payments_Orders_Controller extends WC_Payments_REST_Controller {
 					__( 'Payment cannot be captured for partially or fully refunded orders.', 'woocommerce-payments' ),
 					[ 'status' => 400 ]
 				);
+			}
+
+			// The gateway captures the order's transaction ID, so refuse any other intent, such as an earlier attempt's.
+			if ( '' === $order->get_transaction_id() || $intent_id !== $order->get_transaction_id() ) {
+				Logger::error(
+					'Payment capture rejected due to failed validation: intent is not the order\'s transaction.',
+					[
+						'order_id'            => $order->get_id(),
+						'requested_intent_id' => $intent_id,
+						'transaction_id'      => $order->get_transaction_id(),
+					]
+				);
+				return new WP_Error( 'wcpay_intent_order_mismatch', __( 'The payment cannot be captured', 'woocommerce-payments' ), [ 'status' => 409 ] );
 			}
 
 			// Do not process intents that can't be captured.
@@ -367,6 +474,13 @@ class WC_REST_Payments_Orders_Controller extends WC_Payments_REST_Controller {
 				return new WP_Error( 'wcpay_missing_order', __( 'Order not found', 'woocommerce-payments' ), [ 'status' => 404 ] );
 			}
 
+			/**
+			 * Filters the order statuses for which a customer should not be created from an order.
+			 *
+			 * @since 2.9.0
+			 *
+			 * @param array $disallowed_order_statuses Order statuses that block customer creation.
+			 */
 			$disallowed_order_statuses = apply_filters(
 				'wcpay_create_customer_disallowed_order_statuses',
 				[
@@ -526,6 +640,19 @@ class WC_REST_Payments_Orders_Controller extends WC_Payments_REST_Controller {
 					__( 'Payment cannot be canceled for partially or fully refunded orders.', 'woocommerce-payments' ),
 					[ 'status' => 400 ]
 				);
+			}
+
+			// The gateway voids the order's transaction ID, so refuse any other intent, such as an earlier attempt's.
+			if ( '' === $order->get_transaction_id() || $intent_id !== $order->get_transaction_id() ) {
+				Logger::error(
+					'Payment cancellation rejected due to failed validation: intent is not the order\'s transaction.',
+					[
+						'order_id'            => $order->get_id(),
+						'requested_intent_id' => $intent_id,
+						'transaction_id'      => $order->get_transaction_id(),
+					]
+				);
+				return new WP_Error( 'wcpay_intent_order_mismatch', __( 'The payment cannot be canceled', 'woocommerce-payments' ), [ 'status' => 409 ] );
 			}
 
 			// Do not process intents that can't be canceled.

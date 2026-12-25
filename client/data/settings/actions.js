@@ -12,7 +12,8 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import ACTION_TYPES from './action-types';
-import { NAMESPACE, STORE_NAME } from '../constants';
+import { NAMESPACE } from '../constants';
+import { SETTINGS_STORE_NAME as STORE_NAME } from '../store-names';
 
 function updateSettingsValues( payload ) {
 	return {
@@ -179,20 +180,30 @@ export function updateDepositScheduleMonthlyAnchor(
 	} );
 }
 
-export function* saveSettings() {
+export function* saveSettings( keys ) {
 	let error = null;
 	try {
 		const settings = select( STORE_NAME ).getSettings();
+		const data =
+			Array.isArray( keys ) && keys.length > 0
+				? Object.fromEntries(
+						keys
+							.filter( ( key ) => key in settings )
+							.map( ( key ) => [ key, settings[ key ] ] )
+					)
+				: settings;
 
 		yield updateIsSavingSettings( true, null );
 
 		const response = yield apiFetch( {
 			path: `${ NAMESPACE }/settings`,
 			method: 'post',
-			data: settings,
+			data,
 		} );
 
-		yield updateSettingsValues( {
+		// otherwise mid-save edits linger in the store with `isDirty` falsely false
+		yield updateSettings( {
+			...settings,
 			payment_method_statuses: response.data.payment_method_statuses,
 		} );
 
@@ -205,7 +216,9 @@ export function* saveSettings() {
 			__( 'Error saving settings.', 'woocommerce-payments' )
 		);
 
-		if ( error.server_error ) {
+		// Surface the raw server error as a second notice only when we can't show it
+		// inline next to a specific field (i.e. the response has no per-field details).
+		if ( error.server_error && ! error.data?.details ) {
 			yield dispatch( 'core/notices' ).createErrorNotice(
 				error.server_error
 			);
@@ -246,6 +259,12 @@ export function updateProtectionLevel( level ) {
 export function updateAdvancedFraudProtectionSettings( settings ) {
 	return updateSettingsValues( {
 		advanced_fraud_protection_settings: settings,
+	} );
+}
+
+export function updateFraudPreventionProxySupport( enabled ) {
+	return updateSettingsValues( {
+		fraud_prevention_proxy_support: enabled,
 	} );
 }
 

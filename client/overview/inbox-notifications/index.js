@@ -2,11 +2,10 @@
  * External dependencies
  */
 import { __, _n } from '@wordpress/i18n';
-import { useEffect, useState, useRef } from '@wordpress/element';
+import { useState } from '@wordpress/element';
 import { EmptyContent, Section } from '@woocommerce/components';
 import { NOTES_STORE_NAME, QUERY_DEFAULTS } from '@woocommerce/data';
 import { useSelect, useDispatch } from '@wordpress/data';
-import { CSSTransition, TransitionGroup } from 'react-transition-group';
 import {
 	InboxNoteCard,
 	InboxDismissConfirmationModal,
@@ -17,8 +16,6 @@ import {
  * Internal dependencies
  */
 import { recordEvent } from 'tracks';
-import { updateWoocommerceUserMeta } from 'utils/update-woocommerce-user-meta';
-import './index.scss';
 
 const INBOX_QUERY = {
 	page: 1,
@@ -73,7 +70,6 @@ const onBodyLinkClick = ( note, innerLink ) => {
 const renderNotes = ( {
 	hasNotes,
 	batchUpdating,
-	lastRead,
 	notes,
 	onDismiss,
 	onNoteActionClick,
@@ -98,31 +94,24 @@ const renderNotes = ( {
 	const notesArray = Object.keys( notes ).map( ( key ) => notes[ key ] );
 
 	return (
-		<TransitionGroup role="menu">
+		<div role="menu">
 			{ notesArray.map( ( note ) => {
 				const { id: noteId, is_deleted: isDeleted } = note;
 				if ( isDeleted ) {
 					return null;
 				}
 				return (
-					<CSSTransition
+					<InboxNoteCard
 						key={ noteId }
-						timeout={ 500 }
-						classNames="wcpay-inbox-message"
-					>
-						<InboxNoteCard
-							key={ noteId }
-							note={ note }
-							lastRead={ lastRead }
-							onDismiss={ onDismiss }
-							onNoteActionClick={ onNoteActionClick }
-							onBodyLinkClick={ onBodyLinkClick }
-							onNoteVisible={ onNoteVisible }
-						/>
-					</CSSTransition>
+						note={ note }
+						onDismiss={ onDismiss }
+						onNoteActionClick={ onNoteActionClick }
+						onBodyLinkClick={ onBodyLinkClick }
+						onNoteVisible={ onNoteVisible }
+					/>
 				);
 			} ) }
-		</TransitionGroup>
+		</div>
 	);
 };
 
@@ -130,15 +119,10 @@ const InboxPanel = () => {
 	const { createNotice } = useDispatch( 'core/notices' );
 	const { batchUpdateNotes, removeNote, updateNote, triggerNoteAction } =
 		useDispatch( NOTES_STORE_NAME );
-	const { isError, resolving, batchUpdating, notes, overviewInboxLastRead } =
-		useSelect( ( select ) => {
+	const { isError, resolving, batchUpdating, notes } = useSelect(
+		( select ) => {
 			const { getNotes, getNotesError, isResolving, isNotesRequesting } =
 				select( NOTES_STORE_NAME );
-			const { getCurrentUser } = select( 'core' );
-			const currentUser = getCurrentUser();
-			const woocommerceMeta = currentUser
-				? currentUser.woocommerce_meta
-				: {};
 
 			return {
 				notes: getNotes( INBOX_QUERY ),
@@ -147,29 +131,10 @@ const InboxPanel = () => {
 				),
 				resolving: isResolving( 'getNotes', [ INBOX_QUERY ] ),
 				batchUpdating: isNotesRequesting( 'batchUpdateNotes' ),
-				overviewInboxLastRead:
-					woocommerceMeta.wc_payments_overview_inbox_last_read
-						? JSON.parse(
-								woocommerceMeta.wc_payments_overview_inbox_last_read
-						  )
-						: undefined,
 			};
-		} );
+		}
+	);
 	const [ dismiss, setDismiss ] = useState();
-	// Make sure we only set lastRead at component mount.
-	const lastRead = useRef( overviewInboxLastRead );
-	if ( ! lastRead.current && overviewInboxLastRead ) {
-		lastRead.current = overviewInboxLastRead;
-	}
-
-	useEffect( () => {
-		const mountTime = Date.now();
-
-		const userDataFields = {
-			wc_payments_overview_inbox_last_read: mountTime,
-		};
-		updateWoocommerceUserMeta( userDataFields );
-	}, [] );
 
 	if ( isError ) {
 		const title = __(
@@ -291,7 +256,6 @@ const InboxPanel = () => {
 						renderNotes( {
 							hasNotes,
 							batchUpdating,
-							lastRead: lastRead.current,
 							notes,
 							onDismiss,
 							onNoteActionClick,

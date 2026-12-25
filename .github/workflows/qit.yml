@@ -1,5 +1,8 @@
 name: QIT Security and Malware Tests
 
+permissions:
+  contents: read
+
 on:
   pull_request
 
@@ -10,9 +13,11 @@ concurrency:
 jobs:
   qit-tests:
     runs-on: ubuntu-latest
+    # Dependabot runs get no Actions secrets; update the branch to run QIT.
+    if: ${{ github.actor != 'dependabot[bot]' }}
     steps:
       - name: "Checkout repository"
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.ref }}
 
@@ -23,11 +28,8 @@ jobs:
         id: build_plugin
         uses: ./.github/actions/build
 
-      - name: Install PHP & Composer
-        run: sudo apt-get update && sudo apt-get install -y php-cli php-zip unzip
-
       - name: Install QIT CLI
-        run: composer global require woocommerce/qit-cli:^1.0
+        run: composer global require "woocommerce/qit-cli:$(jq -r '.["packages-dev"][] | select(.name == "woocommerce/qit-cli").version' composer.lock)"
 
       - name: Authenticate QIT
         run: qit partner:add --user='${{ secrets.QIT_CI_USER }}' --application_password='${{ secrets.QIT_CI_SECRET }}'
@@ -37,16 +39,16 @@ jobs:
           set +e
           qit run:security woocommerce-payments --zip=woocommerce-payments.zip
           EXIT_CODE=$?
-          # QIT exit codes (v1.0.0):
+          # QIT exit codes (qit-cli 1.3.x):
           # 0 = success
-          # 1 = invalid (bad arguments/config)
-          # 2 = failed (critical security errors)
+          # 1 = failed (critical security errors)
+          # 2 = invalid (bad arguments/config)
           # 3 = warning (non-critical issues)
           if [ $EXIT_CODE -eq 1 ]; then
-            echo "Security test failed: invalid arguments or configuration."
+            echo "Security test failed with critical errors."
             exit 1
           elif [ $EXIT_CODE -eq 2 ]; then
-            echo "Security test failed with critical errors."
+            echo "Security test failed: invalid arguments or configuration."
             exit 1
           elif [ $EXIT_CODE -eq 3 ]; then
             echo "Security test completed with warnings (non-critical issues). CI will pass."
@@ -62,16 +64,16 @@ jobs:
           set +e
           qit run:malware woocommerce-payments --zip=woocommerce-payments.zip
           EXIT_CODE=$?
-          # QIT exit codes (v1.0.0):
+          # QIT exit codes (qit-cli 1.3.x):
           # 0 = success
-          # 1 = invalid (bad arguments/config)
-          # 2 = failed (critical malware detected)
+          # 1 = failed (critical malware detected)
+          # 2 = invalid (bad arguments/config)
           # 3 = warning
           if [ $EXIT_CODE -eq 1 ]; then
-            echo "Malware test failed: invalid arguments or configuration."
+            echo "Malware test failed."
             exit 1
           elif [ $EXIT_CODE -eq 2 ]; then
-            echo "Malware test failed."
+            echo "Malware test failed: invalid arguments or configuration."
             exit 1
           elif [ $EXIT_CODE -eq 3 ]; then
             echo "Malware test completed with warnings. CI will pass."

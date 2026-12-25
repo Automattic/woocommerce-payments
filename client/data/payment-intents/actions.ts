@@ -6,6 +6,7 @@
 import { apiFetch } from '@wordpress/data-controls';
 import { controls } from '@wordpress/data';
 import { __, sprintf } from '@wordpress/i18n';
+import { decodeEntities } from '@wordpress/html-entities';
 
 /**
  * Internal Dependencies
@@ -18,7 +19,13 @@ import {
 	UpdatePaymentIntentAction,
 } from './types';
 import { Charge } from 'wcpay/types/charges';
-import { STORE_NAME } from 'wcpay/data/constants';
+import { getRefundableAmount } from 'wcpay/utils/charge';
+import { PAYMENT_INTENTS_STORE_NAME as STORE_NAME } from '../store-names';
+// Take these two names from their store modules, not from `store-names`: the import
+// is also what registers the store, and neither is otherwise loaded on the payment
+// details page, so invalidating them after a refund would throw on a hard refresh.
+import { STORE_NAME as TIMELINE_STORE_NAME } from '../timeline/store';
+import { STORE_NAME as EARLY_FRAUD_WARNINGS_STORE_NAME } from '../early-fraud-warnings/store';
 
 export function updatePaymentIntent(
 	id: string,
@@ -53,14 +60,14 @@ export function* refundCharge(
 			method: 'post',
 			data: {
 				charge_id: charge.id,
-				amount: charge.amount,
+				amount: getRefundableAmount( charge ),
 				reason: reason,
 				order_id: charge?.order?.id,
 			},
 		} );
 
 		yield controls.dispatch(
-			STORE_NAME,
+			TIMELINE_STORE_NAME,
 			'invalidateResolutionForStoreSelector',
 			'getTimeline'
 		);
@@ -69,6 +76,14 @@ export function* refundCharge(
 			STORE_NAME,
 			'invalidateResolutionForStoreSelector',
 			'getPaymentIntent'
+		);
+
+		// A full refund resolves the warning on the server, so drop the cached list
+		// rather than leave the Overview task pointing at a payment already refunded.
+		yield controls.dispatch(
+			EARLY_FRAUD_WARNINGS_STORE_NAME,
+			'invalidateResolutionForStoreSelector',
+			'getActiveEarlyFraudWarnings'
 		);
 
 		yield controls.dispatch(
@@ -81,17 +96,23 @@ export function* refundCharge(
 			)
 		);
 	} catch ( error ) {
+		const failureReason = ( error as { message?: string } )?.message;
 		yield controls.dispatch(
 			'core/notices',
 			'createErrorNotice',
-			sprintf(
+			`${ sprintf(
 				// translators: %s payment intent id
 				__(
-					'There has been an error refunding the payment #%s. Please try again later.',
+					'There has been an error refunding the payment #%s.',
 					'woocommerce-payments'
 				),
 				paymentIntentId
-			)
+			) } ${
+				// Server messages can carry HTML entities, such as Stripe's `&#039;`.
+				failureReason
+					? decodeEntities( failureReason )
+					: __( 'Please try again later.', 'woocommerce-payments' )
+			}`
 		);
 	}
 }

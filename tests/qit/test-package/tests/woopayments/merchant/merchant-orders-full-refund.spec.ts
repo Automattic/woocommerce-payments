@@ -2,7 +2,14 @@
  * Internal dependencies
  */
 import { test, expect } from '../../../fixtures/auth';
-import { goToOrder, goToPaymentDetails } from '../../../utils/merchant';
+import {
+	activateMulticurrency,
+	deactivateMulticurrency,
+	goToOrder,
+	goToPaymentDetails,
+	isMulticurrencyEnabled,
+} from '../../../utils/merchant';
+import { submitFullRefund } from '../../../utils/merchant-orders';
 import { placeOrderWithCurrency } from '../../../utils/shopper';
 
 test.describe(
@@ -12,6 +19,21 @@ test.describe(
 		let orderId: string;
 		let orderAmount: string;
 		let paymentIntentId: string;
+		let wasMulticurrencyEnabled = false;
+
+		test.beforeAll( async ( { adminPage } ) => {
+			// The timeline amount carries a currency code when multi-currency is on.
+			wasMulticurrencyEnabled = await isMulticurrencyEnabled( adminPage );
+			if ( wasMulticurrencyEnabled ) {
+				await deactivateMulticurrency( adminPage );
+			}
+		} );
+
+		test.afterAll( async ( { adminPage } ) => {
+			if ( wasMulticurrencyEnabled ) {
+				await activateMulticurrency( adminPage );
+			}
+		} );
 
 		test(
 			'should process a full refund for an order',
@@ -21,57 +43,18 @@ test.describe(
 				orderId = await placeOrderWithCurrency( customerPage, 'USD' );
 
 				// Get the order total so we can verify the refund amount
-				orderAmount = await customerPage
-					.locator(
-						'.woocommerce-order-overview__total .woocommerce-Price-amount'
-					)
-					.textContent();
+				orderAmount =
+					( await customerPage
+						.locator(
+							'.woocommerce-order-overview__total .woocommerce-Price-amount'
+						)
+						.textContent() ) ?? '';
+				expect( orderAmount ).not.toBe( '' );
 
 				// Open the order
 				await goToOrder( adminPage, orderId );
 
-				// Click refund button
-				await adminPage
-					.getByRole( 'button', {
-						name: 'Refund',
-					} )
-					.click();
-
-				// Fill refund details
-				await adminPage
-					.getByLabel( 'Refund amount' )
-					.fill( orderAmount );
-				await adminPage
-					.getByLabel( 'Reason for refund' )
-					.fill( 'No longer wanted' );
-
-				const refundButton = await adminPage.getByRole( 'button', {
-					name: `Refund ${ orderAmount } via WooPayments`,
-				} );
-
-				await expect( refundButton ).toBeVisible();
-
-				// Click refund and handle confirmation dialog
-				adminPage.on( 'dialog', ( dialog ) => dialog.accept() );
-				await refundButton.click();
-
-				// Wait for refund to process
-				await adminPage.waitForLoadState( 'networkidle' );
-
-				// Verify refund details
-				await expect(
-					adminPage.getByRole( 'cell', {
-						name: `-${ orderAmount }`,
-					} )
-				).toHaveCount( 2 );
-				// Use regex to match the refund message, accounting for optional currency code suffix (e.g., "USD")
-				await expect(
-					adminPage.getByText(
-						new RegExp(
-							`A refund of \\$\\d+\\.\\d{2}(?: USD)? was successfully processed using WooPayments\\. Reason: No longer wanted`
-						)
-					)
-				).toBeVisible();
+				await submitFullRefund( adminPage );
 
 				// Get and store the payment intent ID for the next test
 				paymentIntentId = await adminPage
@@ -89,17 +72,19 @@ test.describe(
 			// Navigate to payment details using the payment intent ID from the previous test
 			await goToPaymentDetails( adminPage, paymentIntentId );
 
-			// Verify timeline events - use regex to match optional currency code suffix
+			// Verify timeline events
 			await expect(
 				adminPage.getByText(
-					new RegExp(
-						`A payment of \\$\\d+\\.\\d{2}(?: USD)? was successfully refunded\\.`
-					)
+					`A payment of ${ orderAmount } was successfully refunded.`
 				)
 			).toBeVisible();
 
 			await expect(
 				adminPage.getByText( 'Payment status changed to Refunded.' )
+			).toBeVisible();
+
+			await expect(
+				adminPage.getByText( 'Reason: No longer wanted' )
 			).toBeVisible();
 		} );
 	}

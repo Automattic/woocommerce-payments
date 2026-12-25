@@ -20,9 +20,24 @@ use WCPay\Logger;
  */
 class WC_Payments_Onboarding_Service {
 
-	const TEST_MODE_OPTION                           = 'wcpay_onboarding_test_mode';
+	const TEST_MODE_OPTION = 'wcpay_onboarding_test_mode';
+	/**
+	 * Historic reminder timestamp.
+	 *
+	 * @deprecated 11.3.0 No longer written.
+	 */
+	const TEST_MODE_ENABLED_DATE_OPTION              = 'wcpay_test_mode_enabled_date';
 	const ONBOARDING_CONNECTION_SUCCESS_MODAL_OPTION = 'wcpay_connection_success_modal_dismissed';
 	const ONBOARDING_INIT_IN_PROGRESS_TRANSIENT      = 'wcpay_onboarding_init_in_progress';
+
+	/**
+	 * The WooCommerce core options that store whether the store had WooPayments in use,
+	 * for incentive eligibility.
+	 *
+	 * @see \Automattic\WooCommerce\Internal\Admin\Suggestions\Incentives\WooPayments
+	 */
+	private const STORE_HAD_WOOPAYMENTS_OPTION         = 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments';
+	private const STORE_HAD_WOOPAYMENTS_VERSION_OPTION = 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments_version';
 
 	// Onboarding flow sources.
 	// We use these to identify the originating place for the current onboarding flow.
@@ -117,6 +132,7 @@ class WC_Payments_Onboarding_Service {
 		add_filter( 'admin_body_class', [ $this, 'add_admin_body_classes' ] );
 		add_filter( 'wc_payments_get_onboarding_data_args', [ $this, 'maybe_add_test_drive_settings_to_new_account_request' ] );
 		add_filter( 'wc_payments_get_onboarding_data_args', [ $this, 'add_woocommerce_store_id_to_request' ] );
+		add_action( 'woocommerce_woocommerce_payments_updated', [ $this, 'clear_cached_onboarding_fields_data' ] );
 	}
 
 	/**
@@ -281,16 +297,13 @@ class WC_Payments_Onboarding_Service {
 	 * @return bool Whether WooPay should be enabled by default.
 	 */
 	public function should_enable_woopay( bool $default_value, array $capabilities ): bool {
-		// The capabilities has `_payments` suffix.
-		$woopay_capability = 'woopay_payments';
-
 		// If the capabilities list is empty, we should return the default value.
 		if ( empty( $capabilities ) ) {
 			return $default_value;
 		}
 
-		// Return the value from the capabilities list.
-		return ! empty( $capabilities[ $woopay_capability ] );
+		// Read the same key `update_enabled_payment_methods_ids()` uses to turn WooPay on or off, so both agree.
+		return ! empty( $capabilities['woopay'] );
 	}
 
 	/**
@@ -303,7 +316,9 @@ class WC_Payments_Onboarding_Service {
 	 *                                  indicating whether the capability should be requested when the account is created
 	 *                                  and enabled in the settings.
 	 * @param string|null $explicit_mode Optional. The user's explicit mode selection ('live' or 'test').
-	 *                                   When provided, overrides the auto-detected mode (unless dev mode is active).
+	 *                                   Used only before an account is connected, where it overrides the
+	 *                                   environment auto-detection (except in dev mode). Ignored in dev mode or
+	 *                                   once an account is connected, where the store keeps its onboarded mode.
 	 *
 	 * @return array Session data.
 	 *
@@ -323,9 +338,12 @@ class WC_Payments_Onboarding_Service {
 
 		$this->set_onboarding_init_in_progress();
 
-		// Determine setup mode: dev mode always forces test; explicit user selection overrides auto-detection.
+		// Determine the setup mode. Dev mode forces test. A connected store keeps the mode it was onboarded in;
+		// the requested mode and environment auto-detection apply only before an account is connected.
 		if ( WC_Payments::mode()->is_dev() ) {
 			$setup_mode = 'test';
+		} elseif ( WC_Payments::get_account_service()->is_stripe_connected() ) {
+			$setup_mode = self::is_test_mode_enabled() ? 'test' : 'live';
 		} elseif ( null !== $explicit_mode && in_array( strtolower( $explicit_mode ), [ 'live', 'test' ], true ) ) {
 			$setup_mode = $explicit_mode;
 		} else {
@@ -360,6 +378,10 @@ class WC_Payments_Onboarding_Service {
 		// Activate enabled Payment Methods IDs.
 		if ( ! empty( $capabilities ) ) {
 			$this->update_enabled_payment_methods_ids( $gateway, $capabilities );
+
+			// The selection has decided WooPay, so drop any default an earlier session left. Do it before the
+			// session request, which can fail and return early.
+			delete_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
 		}
 
 		try {
@@ -385,12 +407,19 @@ class WC_Payments_Onboarding_Service {
 		// Set the embedded KYC in progress flag.
 		$this->set_embedded_kyc_in_progress();
 
-		// Remember if we should enable WooPay by default.
-		set_transient(
-			WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT,
-			filter_var( $account_session['woopay_enabled_by_default'] ?? false, FILTER_VALIDATE_BOOLEAN ),
-			DAY_IN_SECONDS
-		);
+		// Remember if we should enable WooPay by default. This only applies when no payment methods selection
+		// was sent (an explicit selection was applied above, decided WooPay and already dropped the flag), and
+		// only when this session created the account. Resuming onboarding for an existing account, such as the
+		// "Continue onboarding" fallback, also sends no selection, and must not bring back a default the merchant
+		// already turned down. Leave any flag stored when the account was created, so recreating the session
+		// (e.g. on reload) keeps it.
+		if ( empty( $capabilities ) && ! empty( $account_session['account_created'] ) ) {
+			if ( filter_var( $account_session['woopay_enabled_by_default'] ?? false, FILTER_VALIDATE_BOOLEAN ) ) {
+				set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+			} else {
+				delete_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
+			}
+		}
 
 		// If we have a new account, clear the account cache to force a refresh.
 		if ( ! empty( $account_session['account_created'] ) ) {
@@ -705,6 +734,11 @@ class WC_Payments_Onboarding_Service {
 			throw new Exception( __( 'Onboarding initialization is already in progress. Please wait for it to finish.', 'woocommerce-payments' ) );
 		}
 
+		// A connected store must reset onboarding before starting a test-drive account.
+		if ( WC_Payments::get_account_service()->is_stripe_connected() ) {
+			throw new Exception( __( 'An account is already set up. Please reset the onboarding first.', 'woocommerce-payments' ) );
+		}
+
 		// Since there should be no Stripe KYC needed, make sure we start with a clean state.
 		delete_transient( WC_Payments_Account::ONBOARDING_STATE_TRANSIENT );
 		delete_option( WC_Payments_Account::EMBEDDED_KYC_IN_PROGRESS_OPTION );
@@ -752,17 +786,6 @@ class WC_Payments_Onboarding_Service {
 			self::get_actioned_notes(),
 		);
 
-		// Store the 'woopay_enabled_by_default' flag in a transient, to be enabled later respecting
-		// the WooPay capability value from the request.
-		$should_enable_woopay = $this->should_enable_woopay(
-			filter_var( $onboarding_data['woopay_enabled_by_default'] ?? false, FILTER_VALIDATE_BOOLEAN ),
-			$capabilities
-		);
-
-		if ( $should_enable_woopay ) {
-			set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
-		}
-
 		// Our platform will respond with a URL set to false if the account was created and
 		// no further action is needed - which is the case for test-drive accounts.
 		$account_created = isset( $onboarding_data['url'] ) && false === $onboarding_data['url'];
@@ -780,6 +803,20 @@ class WC_Payments_Onboarding_Service {
 			// Store a state after completing KYC for tracks. This is stored temporarily in option because
 			// user might not have agreed to TOS yet.
 			update_option( '_wcpay_onboarding_stripe_connected', [ 'is_existing_stripe_account' => true ] );
+		}
+
+		// Store the 'woopay_enabled_by_default' flag in a transient, to be enabled later respecting
+		// the WooPay capability value from the request. Otherwise drop a flag an earlier session left.
+		// This runs after the selection above, which may turn WooPay off and clear the flag.
+		$should_enable_woopay = $this->should_enable_woopay(
+			filter_var( $onboarding_data['woopay_enabled_by_default'] ?? false, FILTER_VALIDATE_BOOLEAN ),
+			$capabilities
+		);
+
+		if ( $should_enable_woopay ) {
+			set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+		} else {
+			delete_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
 		}
 
 		$this->clear_onboarding_init_in_progress();
@@ -926,6 +963,11 @@ class WC_Payments_Onboarding_Service {
 		update_option( self::TEST_MODE_OPTION, 'no' );
 		self::clear_account_options();
 
+		// Clear WooCommerce core's stored flag for whether the store had WooPayments in use,
+		// so incentive eligibility is re-determined for the fresh onboarding.
+		delete_option( self::STORE_HAD_WOOPAYMENTS_OPTION );
+		delete_option( self::STORE_HAD_WOOPAYMENTS_VERSION_OPTION );
+
 		// Discard any ongoing onboarding session.
 		delete_transient( WC_Payments_Account::ONBOARDING_STATE_TRANSIENT );
 		$this->clear_embedded_kyc_in_progress();
@@ -938,6 +980,19 @@ class WC_Payments_Onboarding_Service {
 	}
 
 	/**
+	 * Clear cached onboarding fields data.
+	 *
+	 * This deliberately excludes recommended payment methods, which are account-specific and are
+	 * only cleared after a successful onboarding flow.
+	 *
+	 * @return void
+	 */
+	public function clear_cached_onboarding_fields_data() {
+		$this->database_cache->delete( Database_Cache::ONBOARDING_FIELDS_DATA_KEY );
+		$this->database_cache->delete( Database_Cache::BUSINESS_TYPES_KEY );
+	}
+
+	/**
 	 * Cleanup onboarding flow data after the account is onboarded.
 	 *
 	 * This is to avoid keeping unnecessary data in the database.
@@ -946,9 +1001,9 @@ class WC_Payments_Onboarding_Service {
 	 * @return void
 	 */
 	public function cleanup_on_account_onboarded() {
-		// Delete the onboarding fields data since it is used only during the initial onboarding.
-		$this->database_cache->delete( Database_Cache::ONBOARDING_FIELDS_DATA_KEY );
-		$this->database_cache->delete( Database_Cache::BUSINESS_TYPES_KEY );
+		// Delete the onboarding fields and recommended payment methods data since they are used only
+		// during the initial onboarding.
+		$this->clear_cached_onboarding_fields_data();
 		$this->database_cache->delete( Database_Cache::RECOMMENDED_PAYMENT_METHODS );
 	}
 
@@ -1053,12 +1108,23 @@ class WC_Payments_Onboarding_Service {
 	public static function set_test_mode( bool $test_mode ): void {
 		update_option( self::TEST_MODE_OPTION, $test_mode ? 'yes' : 'no', true );
 
-		// Switch WC_Payments onboarding mode immediately.
 		if ( $test_mode ) {
 			\WC_Payments::mode()->test_mode_onboarding();
 		} else {
 			\WC_Payments::mode()->live_mode_onboarding();
 		}
+	}
+
+	/**
+	 * Compatibility callback for the retired test-to-live notice timer.
+	 *
+	 * @deprecated 11.3.0 Notice bookkeeping is no longer maintained.
+	 * @param mixed $old_value Previous gateway settings.
+	 * @param mixed $new_value New gateway settings.
+	 * @return void
+	 */
+	public function maybe_handle_gateway_test_mode_toggle( $old_value, $new_value ): void { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable -- Preserve legacy parameters.
+		wc_deprecated_function( __METHOD__, '11.3.0' );
 	}
 
 	/**
@@ -1340,7 +1406,8 @@ class WC_Payments_Onboarding_Service {
 			)
 		) ) {
 			// Discriminate between the settings page and the NOX in-context onboarding.
-			if ( ! empty( $referer_params['path'] ) &&
+			// is_string() guards against an array `path` (a `path[]=` referer) that would make strpos() throw.
+			if ( ! empty( $referer_params['path'] ) && is_string( $referer_params['path'] ) &&
 				0 === strpos( $referer_params['path'], '/woopayments/onboarding' ) ) {
 				return self::SOURCE_WCADMIN_NOX_IN_CONTEXT;
 			}
@@ -1413,15 +1480,16 @@ class WC_Payments_Onboarding_Service {
 	 * @return array The request args, possible updated with the test drive account settings, used to create new account.
 	 */
 	public function maybe_add_test_drive_settings_to_new_account_request( array $args ): array {
-		if (
-			get_transient( WC_Payments_Account::ONBOARDING_TEST_DRIVE_SETTINGS_FOR_LIVE_ACCOUNT ) &&
-			is_array( get_transient( WC_Payments_Account::ONBOARDING_TEST_DRIVE_SETTINGS_FOR_LIVE_ACCOUNT ) )
-		) {
+		$test_drive_settings = get_transient( WC_Payments_Account::ONBOARDING_TEST_DRIVE_SETTINGS_FOR_LIVE_ACCOUNT );
+
+		if ( is_array( $test_drive_settings ) && ! empty( $test_drive_settings['capabilities'] ) ) {
+			// Only the requested capabilities belong in the account creation request. The transient is
+			// left in place so the enabled payment methods can be restored once the live account connects
+			// (WC_Payments_Account::restore_test_drive_enabled_payment_methods).
 			$args['account_data'] = array_merge(
 				$args['account_data'],
-				get_transient( WC_Payments_Account::ONBOARDING_TEST_DRIVE_SETTINGS_FOR_LIVE_ACCOUNT )
+				[ 'capabilities' => $test_drive_settings['capabilities'] ]
 			);
-			delete_transient( WC_Payments_Account::ONBOARDING_TEST_DRIVE_SETTINGS_FOR_LIVE_ACCOUNT );
 		}
 
 		return $args;
@@ -1483,9 +1551,15 @@ class WC_Payments_Onboarding_Service {
 			}
 		}
 
-		// Update gateway option with the WooPay capability.
+		// WooPay and Link are mutually exclusive, so an account that can auto-enable WooPay
+		// must not do so while Link is enabled: that would leave both active with neither toggle
+		// editable, and silently discard a payment method the merchant deliberately turned on. Link is
+		// read from the merged list because it can be enabled either from existing settings or from this
+		// same capabilities payload. See #9404.
+		$is_link_enabled = in_array( \WCPay\PaymentMethods\Configs\Definitions\LinkDefinition::get_id(), $enabled_payment_methods, true );
 		if ( ! empty( $capabilities['woopay'] ) ) {
-			$gateway->update_is_woopay_enabled( true );
+			// Link wins when both would be on, so WooPay is only enabled when Link is not.
+			$gateway->update_is_woopay_enabled( ! $is_link_enabled );
 		} else {
 			$gateway->update_is_woopay_enabled( false );
 		}

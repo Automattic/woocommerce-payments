@@ -12,6 +12,7 @@ import PhoneNumberInput from '../';
 describe( 'PhoneNumberInput', () => {
 	const handlePhoneNumberChangeMock = jest.fn();
 	const handlePhoneValidationChangeMock = jest.fn();
+	const originalSettings = window.wcpaySettings;
 
 	beforeEach( () => {
 		window.wcpaySettings = {
@@ -19,6 +20,11 @@ describe( 'PhoneNumberInput', () => {
 				country: 'US',
 			},
 		};
+	} );
+
+	afterEach( () => {
+		jest.restoreAllMocks();
+		window.wcpaySettings = originalSettings;
 	} );
 
 	it( 'should render phone number input', () => {
@@ -84,5 +90,29 @@ describe( 'PhoneNumberInput', () => {
 		expect( handlePhoneValidationChangeMock ).toHaveBeenLastCalledWith(
 			true
 		);
+	} );
+
+	it( 'should sync the dial code font size with the phone input', () => {
+		const originalGetComputedStyle = window.getComputedStyle;
+		jest.spyOn( window, 'getComputedStyle' ).mockImplementation(
+			( element, ...args ) => {
+				if ( element instanceof HTMLInputElement ) {
+					return { fontSize: '13px' };
+				}
+				return originalGetComputedStyle( element, ...args );
+			}
+		);
+
+		const { container } = render(
+			<PhoneNumberInput
+				onValueChange={ handlePhoneNumberChangeMock }
+				onValidationChange={ handlePhoneValidationChangeMock }
+				value="123"
+			/>
+		);
+
+		const dialCode = container.querySelector( '.iti__selected-dial-code' );
+		expect( dialCode ).toBeInTheDocument();
+		expect( dialCode.style.fontSize ).toBe( '13px' );
 	} );
 } );

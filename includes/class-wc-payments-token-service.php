@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use WCPay\Logger;
 use WCPay\Constants\Payment_Method;
+use WCPay\PaymentMethods\Configs\Definitions\LinkDefinition;
 
 /**
  * Handles and process WC payment tokens API.
@@ -130,7 +131,7 @@ class WC_Payments_Token_Service {
 	 *
 	 * @param string  $payment_method_id Payment method to be added.
 	 * @param WP_User $user              User to attach payment method to.
-	 * @return WC_Payment_Token_CC       The newly created token.
+	 * @return WC_Payment_Token          The newly created token.
 	 */
 	public function add_payment_method_to_user( $payment_method_id, $user ) {
 		$payment_method_object = $this->payments_api_client->get_payment_method( $payment_method_id );
@@ -205,7 +206,7 @@ class WC_Payments_Token_Service {
 		if ( count( $tokens ) >= get_option( 'posts_per_page' ) ) {
 			// The tokens data store is not paginated and only the first "post_per_page" (defaults to 10) tokens are retrieved.
 			// Having 10 saved credit cards is considered an unsupported edge case, new ones that have been stored in Stripe won't be added.
-			return $tokens;
+			return $this->remove_tokens_of_unsynced_types( $tokens, $gateway_id );
 		}
 
 		try {
@@ -226,11 +227,14 @@ class WC_Payments_Token_Service {
 			$payment_methods = $this->get_payment_methods_from_stripe( $user_id, $customer_id, $gateway_id );
 		} catch ( Exception $e ) {
 			Logger::error( 'Failed to fetch payment methods for customer.' . $e );
-			return $tokens;
+			return $this->remove_tokens_of_unsynced_types( $tokens, $gateway_id );
 		}
 
+		// Before the import, so a newly imported token can take the default a hidden token gives up.
+		$tokens = $this->remove_tokens_of_unsynced_types( $tokens, $gateway_id );
+
 		// Prevent unnecessary recursion, WC_Payment_Token::save() ends up calling 'woocommerce_get_customer_payment_tokens' in some cases.
-		remove_action( 'woocommerce_get_customer_payment_tokens', [ $this, 'woocommerce_get_customer_payment_tokens' ], 10, 3 );
+		remove_action( 'woocommerce_get_customer_payment_tokens', [ $this, 'woocommerce_get_customer_payment_tokens' ], 10 );
 
 		foreach ( $payment_methods as $payment_method ) {
 			if ( ! isset( $payment_method['type'] ) ) {
@@ -243,13 +247,25 @@ class WC_Payments_Token_Service {
 				unset( $stored_tokens[ $payment_method['id'] ] );
 			}
 		}
-		add_action( 'woocommerce_get_customer_payment_tokens', [ $this, 'woocommerce_get_customer_payment_tokens' ], 10, 3 );
+		add_filter( 'woocommerce_get_customer_payment_tokens', [ $this, 'woocommerce_get_customer_payment_tokens' ], 10, 3 );
 
 		// Remove the payment methods that no longer exist in Stripe's side.
-		remove_action( 'woocommerce_payment_token_deleted', [ $this, 'woocommerce_payment_token_deleted' ], 10, 2 );
+		// The list above covers every retrievable type, since a failed fetch throws before this point. Tokens of
+		// other types, such as a turned-off Link or Amazon Pay, are already hidden and stay in the database, so
+		// subscriptions that point at them can still renew. When an admin deletes the user, WooCommerce deletes
+		// only the tokens this filter returns, so the hidden ones go here instead.
+		$retrieved_types = $this->get_retrievable_payment_method_types( $gateway_id );
+		$deleting_user   = doing_action( 'delete_user' );
+		remove_action( 'woocommerce_payment_token_deleted', [ $this, 'woocommerce_payment_token_deleted' ], 10 );
 		foreach ( $stored_tokens as $token ) {
 			unset( $tokens[ $token->get_id() ] );
-			$token->delete();
+			if ( $deleting_user ) {
+				$token->delete();
+				continue;
+			}
+			if ( in_array( $this->get_payment_method_type_for_token( $token ), $retrieved_types, true ) ) {
+				$token->delete();
+			}
 		}
 		add_action( 'woocommerce_payment_token_deleted', [ $this, 'woocommerce_payment_token_deleted' ], 10, 2 );
 
@@ -365,7 +381,7 @@ class WC_Payments_Token_Service {
 				continue;
 			}
 
-			// Stripe Link is part of the card gateway, so we need to check separately if Link is enabled.
+			// Link is part of the card gateway, so we need to check separately if Link is enabled.
 			if ( Payment_Method::LINK === $payment_method && ! $this->is_payment_method_enabled( Payment_Method::LINK ) ) {
 				continue;
 			}
@@ -374,6 +390,62 @@ class WC_Payments_Token_Service {
 		}
 
 		return $types;
+	}
+
+	/**
+	 * Hides WooPayments tokens of types the sync doesn't fetch for this gateway, and clears their default flag.
+	 *
+	 * While a user is being deleted, every token stays in the list so that WooCommerce deletes them all.
+	 *
+	 * @param array  $tokens     Tokens keyed by token ID.
+	 * @param string $gateway_id WC gateway ID.
+	 * @return array
+	 */
+	private function remove_tokens_of_unsynced_types( $tokens, $gateway_id ) {
+		if ( doing_action( 'delete_user' ) ) {
+			return $tokens;
+		}
+
+		$synced_types = $this->get_retrievable_payment_method_types( $gateway_id );
+		foreach ( $tokens as $key => $token ) {
+			if ( ! in_array( $token->get_gateway_id(), self::REUSABLE_GATEWAYS_BY_PAYMENT_METHOD, true ) ) {
+				continue;
+			}
+			if ( in_array( $this->get_payment_method_type_for_token( $token ), $synced_types, true ) ) {
+				continue;
+			}
+			// A hidden default would stop WooCommerce from making the next saved method the default.
+			if ( $token->is_default() ) {
+				WC_Data_Store::load( 'payment-token' )->set_default_status( $token->get_id(), false );
+			}
+			unset( $tokens[ $key ] );
+		}
+
+		return $tokens;
+	}
+
+	/**
+	 * Returns the Stripe payment method type a token was saved from.
+	 *
+	 * Link tokens share the card gateway ID, so the token class tells the types apart.
+	 *
+	 * @param WC_Payment_Token $token The token.
+	 * @return string|null The Stripe payment method type, or null for a token class this service does not create.
+	 */
+	private function get_payment_method_type_for_token( WC_Payment_Token $token ) {
+		if ( $token instanceof WC_Payment_Token_WCPay_SEPA ) {
+			return Payment_Method::SEPA;
+		}
+		if ( $token instanceof WC_Payment_Token_WCPay_Link ) {
+			return Payment_Method::LINK;
+		}
+		if ( $token instanceof WC_Payment_Token_WCPay_Amazon_Pay ) {
+			return Payment_Method::AMAZON_PAY;
+		}
+		if ( $token instanceof WC_Payment_Token_CC ) {
+			return Payment_Method::CARD;
+		}
+		return null;
 	}
 
 	/**
@@ -429,13 +501,34 @@ class WC_Payments_Token_Service {
 	 */
 	public function woocommerce_payment_token_set_default( $token_id, $token ) {
 
-		if ( in_array( $token->get_gateway_id(), self::REUSABLE_GATEWAYS_BY_PAYMENT_METHOD, true ) ) {
-			$customer_id = $this->customer_service->get_customer_id_by_user_id( $token->get_user_id() );
-			if ( $customer_id ) {
-				$this->customer_service->set_default_payment_method_for_customer( $customer_id, $token->get_token() );
-				// Clear cached payment methods.
-				$this->clear_cached_payment_methods_for_user( $token->get_user_id() );
-			}
+		if ( ! in_array( $token->get_gateway_id(), self::REUSABLE_GATEWAYS_BY_PAYMENT_METHOD, true ) ) {
+			return;
+		}
+
+		$customer_id = $this->customer_service->get_customer_id_by_user_id( $token->get_user_id() );
+		if ( ! $customer_id ) {
+			return;
+		}
+
+		try {
+			$this->customer_service->set_default_payment_method_for_customer( $customer_id, $token->get_token() );
+		} catch ( Exception $e ) {
+			// WooCommerce writes the local default before firing this action, so a failed mirror
+			// must not take the request down. log_to_wc() because the WCPay logger is off by default.
+			WC_Payments_Utils::log_to_wc(
+				sprintf(
+					'Failed to set the default payment method %1$s for customer %2$s (user %3$d): %4$s',
+					$token->get_token(),
+					$customer_id,
+					$token->get_user_id(),
+					$e->getMessage()
+				)
+			);
+			$this->report_failed_default_payment_method_mirror();
+		} finally {
+			// The cache has no TTL, so keeping it after a failure goes on serving a payment method
+			// the server no longer has. Clearing it lets the next read re-sync and prune.
+			$this->clear_cached_payment_methods_for_user( $token->get_user_id() );
 		}
 	}
 
@@ -456,7 +549,7 @@ class WC_Payments_Token_Service {
 	}
 
 	/**
-	 * Controls the output for Stripe Link on the My account page.
+	 * Controls the output for Link on the My account page.
 	 *
 	 * @param  array                                        $item          Individual list item from woocommerce_saved_payment_methods_list.
 	 * @param  WC_Payment_Token|WC_Payment_Token_WCPay_Link $payment_token The payment token associated with this method entry.
@@ -464,8 +557,13 @@ class WC_Payments_Token_Service {
 	 */
 	public function get_account_saved_payment_methods_list_item_link( $item, $payment_token ) {
 		if ( WC_Payment_Token_WCPay_Link::TYPE === strtolower( $payment_token->get_type() ) ) {
+			$account_country         = WC_Payments::get_gateway()->get_account_country();
 			$item['method']['last4'] = $payment_token->get_redacted_email();
-			$item['method']['brand'] = esc_html__( 'Stripe Link email', 'woocommerce-payments' );
+			$item['method']['brand'] = sprintf(
+				/* translators: %s: Link brand name (Link or Onelink). */
+				esc_html__( '%s email', 'woocommerce-payments' ),
+				LinkDefinition::get_title( $account_country )
+			);
 		}
 		return $item;
 	}
@@ -535,16 +633,57 @@ class WC_Payments_Token_Service {
 	}
 
 	/**
-	 * Normalizes the Stripe Link label on My Account page.
+	 * Normalizes the Link label on My Account page.
 	 *
 	 * @param string $label Token label.
-	 * @return string $label Capitalized SEPA IBAN label.
+	 * @return string $label Capitalized Link/Onelink label.
 	 */
 	public function normalize_stripe_link_label( $label ) {
-		if ( 'stripe link email' === strtolower( $label ) ) {
-			return 'Stripe Link email';
+		$lowered = strtolower( $label );
+		if ( 'link email' === $lowered || 'stripe link email' === $lowered ) {
+			return 'Link email';
+		}
+
+		if ( 'onelink email' === $lowered ) {
+			return 'Onelink email';
 		}
 
 		return $label;
+	}
+
+	/**
+	 * Tells the customer that the new default did not reach the server.
+	 *
+	 * WooCommerce's My Account handler adds "This payment method was successfully set as your
+	 * default." right after this action returns, with no way to signal a failure back to it. Left
+	 * alone, a swallowed error reads to the customer as a change that stuck. Suppress that one
+	 * message and put an error in its place instead.
+	 *
+	 * The same action also fires during checkout and in admin and REST flows, where there is no
+	 * customer reading notices, so this only runs for the My Account "Make default" request.
+	 *
+	 * @return void
+	 */
+	private function report_failed_default_payment_method_mirror() {
+		if ( ! isset( $GLOBALS['wp']->query_vars['set-default-payment-method'] ) ) {
+			return;
+		}
+
+		if ( ! function_exists( 'wc_add_notice' ) || ! did_action( 'woocommerce_init' ) || ! isset( WC()->session ) ) {
+			return;
+		}
+
+		// Returning an empty message from this filter drops the notice. The callback removes
+		// itself so it only ever eats the one success notice that follows this action.
+		$suppress_success_notice = function () use ( &$suppress_success_notice ) {
+			remove_filter( 'woocommerce_add_message', $suppress_success_notice, 100 );
+			return '';
+		};
+		add_filter( 'woocommerce_add_message', $suppress_success_notice, 100 );
+
+		wc_add_notice(
+			__( 'We could not set that payment method as your default. It may no longer be available, please reload the page and try again.', 'woocommerce-payments' ),
+			'error'
+		);
 	}
 }

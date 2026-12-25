@@ -14,6 +14,7 @@ import { snakeCase } from 'lodash';
  * Internal dependencies
  */
 import { NAMESPACE } from '../constants';
+import { encodePathSegment } from 'utils/path-segment';
 import {
 	updateDispute,
 	updateDisputes,
@@ -57,17 +58,16 @@ export function getDisputesCSVRequestURL( query ) {
  * @param {string} id Identifier for specified dispute to retrieve.
  */
 export function* getDispute( id ) {
-	const path = addQueryArgs( `${ NAMESPACE }/disputes/${ id }` );
-
 	try {
-		const result = yield apiFetch( { path } );
+		const result = yield apiFetch( {
+			path: `${ NAMESPACE }/disputes/${ encodePathSegment( id ) }`,
+		} );
 		yield updateDispute( result );
 	} catch ( e ) {
-		yield controls.dispatch(
-			'core/notices',
-			'createErrorNotice',
-			__( 'Error retrieving dispute.', 'woocommerce-payments' )
-		);
+		// Intentionally no error notice here: the only consumer is the dispute
+		// notification redirect shim, which recovers by sending the merchant to
+		// the disputes list. A global "Error retrieving dispute" snackbar on the
+		// way there would be misleading.
 		yield updateErrorForDispute( id, undefined, e );
 	}
 }

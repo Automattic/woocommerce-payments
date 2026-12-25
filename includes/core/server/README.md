@@ -158,14 +158,17 @@ Currently the WooCommerce Payments API client contains around 100 requests. The 
 	- [Create_Intention](request/class-create-intention.md)
 	- [Create_Setup_Intention](request/class-create-setup-intention.md)
 	- [Get_Intention](request/class-get-intention.md)
+	- [Prepare_Terminal_Payment](request/class-prepare-terminal-payment.md)
 	- [Update_Intention](request/class-update-intention.md)
 - [Get_Charge](request/class-get-charge.md)
+- [Request_Account_Capability](request/class-request-account-capability.md)
 - Paginated lists (mainly used for the REST API):
 	- [List_Authorizations](request/class-list-authorizations.md)
 	- [List_Deposits](request/class-list-deposits.md)
 	- [List_Disputes](request/class-list-disputes.md)
 	- [List_Documents](request/class-list-documents.md)
 	- [List_Transactions](request/class-list-transactions.md)
+	- [List_Transactions_Without_Order_Info](request/class-list-transactions-without-order-info.md)
   - [List_Fraud_Outcome_Transactions](request/class-list-fraud-outcome-transactions.md)
 - WooPay-specific
 	- [WooPay_Create_Intent](request/class-woopay-create-intent.md)

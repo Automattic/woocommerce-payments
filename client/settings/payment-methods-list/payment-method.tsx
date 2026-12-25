@@ -37,8 +37,11 @@ import UnionPay from 'assets/images/cards/unionpay.svg?asset';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
 import usePaymentMethodAvailability from './use-payment-method-availability';
 import InlineNotice from 'wcpay/components/inline-notice';
-import { useEnabledPaymentMethodIds, usePmPromotions } from 'wcpay/data';
+import { usePmPromotions } from 'wcpay/data/pm-promotions';
+import { useEnabledPaymentMethodIds } from 'wcpay/data/settings';
 import PaymentMethodItem from 'wcpay/components/payment-method-item';
+import KlarnaAutoEnablementMethodNotice from 'promotions/klarna-auto-enablement/method-notice';
+import { dismissKlarnaAutoEnablementNotices } from 'promotions/klarna-auto-enablement/hooks';
 
 interface PaymentMethodProps {
 	id: string;
@@ -173,11 +176,17 @@ const PaymentMethod = ( {
 		if ( newStatus ) {
 			return onCheckClick( id );
 		}
+		// Unticking Klarna shows the merchant has seen that it was turned on automatically, so it dismisses the
+		// notices for good, even if the form is never saved; whatever they choose next is their own decision.
+		if ( id === PAYMENT_METHOD_IDS.KLARNA ) {
+			dismissKlarnaAutoEnablementNotices();
+		}
 		return onUncheckClick( id );
 	};
 
 	return (
 		<PaymentMethodItem
+			id={ `payment-method-${ id }` }
 			className={ clsx( 'payment-method__list-item', className ) }
 		>
 			<PaymentMethodItem.Checkbox
@@ -255,6 +264,9 @@ const PaymentMethod = ( {
 						setDismissedDuplicateNotices
 					}
 				/>
+			) }
+			{ id === PAYMENT_METHOD_IDS.KLARNA && (
+				<KlarnaAutoEnablementMethodNotice />
 			) }
 		</PaymentMethodItem>
 	);

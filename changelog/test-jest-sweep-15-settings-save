@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Verify settings validation and persisted saves in Jest.

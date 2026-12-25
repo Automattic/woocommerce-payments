@@ -34,10 +34,10 @@ const getTestMatch = ( group: string, branch: string ) => {
 	if ( group === 'blocks' ) {
 		// For blocks group, look in wcpay directory - actual @blocks tag filtering happens via grep config
 		const wcpayTestDir = buildTestDir( 'wcpay', branch );
-		return new RegExp( `${ wcpayTestDir }\/.*\.spec\.ts` );
+		return new RegExp( `${ wcpayTestDir }\/.*\\.spec\\.ts` );
 	}
 
-	return new RegExp( `${ testDir }\/.*\.spec\.ts` );
+	return new RegExp( `${ testDir }\/.*\\.spec\\.ts` );
 };
 
 const getBaseUrl = () => {
@@ -47,6 +47,13 @@ const getBaseUrl = () => {
 
 	return BASE_URL ?? 'http://localhost:8084';
 };
+
+/*
+ * The HTML report stays in the repo root's playwright-report/, where CI uploads it
+ * and `playwright show-report` looks. Without a path, Playwright would put it next to
+ * tests/e2e/package.json.
+ */
+const HTML_REPORT_DIR = path.resolve( __dirname, '../../playwright-report' );
 
 /**
  * See https://playwright.dev/docs/test-configuration.
@@ -67,16 +74,17 @@ export default defineConfig( {
 				/* If running on CI, include the dot reporter and JSON reporter. */
 				[ 'dot' ],
 				[ 'json', { outputFile: 'results.json' } ],
-				[ 'html' ],
+				[ 'html', { outputFolder: HTML_REPORT_DIR } ],
 				[ './reporters/slack-reporter.ts' ],
-		  ]
-		: [ [ 'html', { open: 'never' } ] ],
+			]
+		: [ [ 'html', { open: 'never', outputFolder: HTML_REPORT_DIR } ] ],
 	outputDir: './test-results',
 	/* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
 	use: {
 		baseURL: getBaseUrl(),
 		screenshot: 'only-on-failure',
-		trace: 'retain-on-failure',
+		// Atomic uses persistent credentials that traces can capture.
+		trace: NODE_ENV === 'atomic' ? 'off' : 'retain-on-first-failure',
 		video: 'on-first-retry',
 		viewport: { width: 1280, height: 720 },
 	},

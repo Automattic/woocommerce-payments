@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+PHPUnit tests: Use lean persisted orders in REST Orders and Order Service.

@@ -39,7 +39,7 @@ class WCPay_Multi_Currency_User_Settings_Tests extends WCPAY_UnitTestCase {
 		parent::set_up();
 
 		$this->mock_multi_currency  = $this->createMock( WCPay\MultiCurrency\MultiCurrency::class );
-		$this->localization_service = new WC_Payments_Localization_Service();
+		$this->localization_service = WC_Payments::get_localization_service();
 		$this->mock_multi_currency
 			->method( 'get_enabled_currencies' )
 			->willReturn(
@@ -79,11 +79,17 @@ class WCPay_Multi_Currency_User_Settings_Tests extends WCPAY_UnitTestCase {
 	}
 
 	public function test_save_presentment_currency() {
+		$original_post                    = $_POST;
 		$_POST['wcpay_selected_currency'] = 'GBP';
-		$this->mock_multi_currency
-			->expects( $this->once() )
-			->method( 'update_selected_currency' )
-			->with( 'GBP' );
-		$this->user_settings->save_presentment_currency();
+
+		try {
+			$this->mock_multi_currency
+				->expects( $this->once() )
+				->method( 'update_selected_currency' )
+				->with( 'GBP' );
+			$this->user_settings->save_presentment_currency();
+		} finally {
+			$_POST = $original_post;
+		}
 	}
 }
