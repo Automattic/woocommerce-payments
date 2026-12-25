@@ -1174,7 +1174,7 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		}
 	}
 
-	public function test_settings_screen_register_scripts_attaches_definitions_globals_and_styles(): void {
+	public function test_settings_screen_register_scripts_attaches_definitions_and_globals_without_classic_styles(): void {
 		$this->mock_account->method( 'get_publishable_key' )->willReturn( self::TEST_PUBLISHABLE_KEY );
 		$this->mock_account->method( 'get_stripe_account_id' )->willReturn( self::TEST_STRIPE_ACCOUNT_ID );
 
@@ -1199,7 +1199,7 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 			$this->assertSame( 'pk_test_settings_screen', $express_params['stripe']['publishableKey'] );
 			$this->assertSame( 'acct_test_settings_screen', $express_params['stripe']['accountId'] );
 
-			$this->assertTrue( wp_style_is( 'WCPAY_ADMIN_SETTINGS', 'enqueued' ) );
+			$this->assertFalse( wp_style_is( 'WCPAY_ADMIN_SETTINGS', 'enqueued' ) );
 		} finally {
 			remove_all_actions( 'wcpay_settings_screen_register_scripts' );
 			wp_dequeue_script( self::SETTINGS_SCREEN_HANDLE );

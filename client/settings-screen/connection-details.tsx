@@ -1,11 +1,12 @@
 /**
  * External dependencies
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { ReactNode, useEffect, useRef, useState } from 'react';
 import { speak } from '@wordpress/a11y';
 import apiFetch from '@wordpress/api-fetch';
-import { Badge, Button, Link, Stack, Text } from '@wordpress/ui';
+import { useEntityRecord } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
+import { Badge, CheckboxControl, Link, Stack, Text } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
 
 /**
@@ -14,42 +15,39 @@ import { __ } from '@wordpress/i18n';
 import TestModeConfirmationModal from '../settings/general-settings/test-mode-confirm-modal';
 import { recordEvent } from 'wcpay/tracks';
 import { getEntityTuple } from './settings-registry';
-import {
-	EditProps,
-	Settings,
-	isTestModeActive,
-	isTestModeLocked,
-} from './shared';
+import { EditProps, Settings, isTestAccount, isTestModeActive } from './shared';
 
-type BadgeIntent =
-	'high' | 'medium' | 'low' | 'stable' | 'informational' | 'draft' | 'none';
-
-const useSavedSettingsState = () =>
+const useSaveState = () =>
 	useSelect( ( select ) => {
 		const core = select( 'core' ) as
 			| {
-					getEntityRecord?: (
-						...args: string[]
-					) => Settings | undefined;
 					isSavingEntityRecord?: ( ...args: string[] ) => boolean;
 					getLastEntitySaveError?: ( ...args: string[] ) => unknown;
 			  }
 			| undefined;
 		const entity = getEntityTuple();
 		return {
-			savedRecord: core?.getEntityRecord?.( ...entity ),
 			isSaving: Boolean( core?.isSavingEntityRecord?.( ...entity ) ),
 			savingError: core?.getLastEntitySaveError?.( ...entity ),
 		};
 	}, [] );
 
-/** Badge rendered in the collapsed `WooPayments connection` card header via DataForm `summary`. */
-export const ConnectionStatusBadge = ( { item }: { item: Settings } ) => {
-	const { savedRecord } = useSavedSettingsState();
-	const effectiveItem = savedRecord ?? item;
-	const isTest = isTestModeActive( effectiveItem );
+/**
+ * Badge rendered in the collapsed `WooPayments connection` card header via DataForm `summary`.
+ * It shows the saved mode, as the design system's settings page pattern asks for statuses, so an
+ * unsaved change to the test mode checkbox doesn't claim that payments already changed.
+ */
+export const ConnectionStatusBadge = () => {
+	const { kind, recordId } = wcpaySettingsScreenConfig;
+	// The main page's entity is named after the record, as WooCommerce registers it.
+	const { record } = useEntityRecord< Settings >( kind, recordId, recordId );
+	// Nothing to show until the saved settings, with their mode, have loaded.
+	if ( typeof record?.is_test_mode_enabled !== 'boolean' ) {
+		return null;
+	}
+	const isTest = isTestModeActive( record );
 	return (
-		<Badge intent={ isTest ? 'medium' : 'stable' }>
+		<Badge intent={ isTest ? 'informational' : 'stable' }>
 			{ isTest
 				? __( 'Test', 'woocommerce-payments' )
 				: __( 'Live', 'woocommerce-payments' ) }
@@ -57,65 +55,68 @@ export const ConnectionStatusBadge = ( { item }: { item: Settings } ) => {
 	);
 };
 
-const StatusBadge = ( {
-	label,
-	intent,
-}: {
-	label: string;
-	intent: BadgeIntent;
-} ) => <Badge intent={ intent }>{ label }</Badge>;
+type Status = 'active' | 'restricted' | 'disabled' | 'unknown';
 
+/** A status is unknown when it couldn't be loaded, so the card never reports a restriction it can't confirm. */
+const getStatus = ( isActive: boolean | undefined ): Status => {
+	if ( typeof isActive !== 'boolean' ) {
+		return 'unknown';
+	}
+	return isActive ? 'active' : 'restricted';
+};
+
+const statusBadges: Record<
+	Exclude< Status, 'unknown' >,
+	{ intent: 'stable' | 'high' | 'none'; label: () => string }
+> = {
+	active: {
+		intent: 'stable',
+		label: () => __( 'Active', 'woocommerce-payments' ),
+	},
+	restricted: {
+		intent: 'high',
+		label: () => __( 'Restricted', 'woocommerce-payments' ),
+	},
+	disabled: {
+		intent: 'none',
+		label: () => __( 'Disabled', 'woocommerce-payments' ),
+	},
+};
+
+/** A row with a status badge and a description, or a retry message when the status couldn't be loaded. */
 const StatusRow = ( {
 	label,
-	badge,
-	description,
-	action,
+	status,
+	children,
 }: {
 	label: string;
-	badge: React.ReactNode;
-	description: React.ReactNode;
-	action?: React.ReactNode;
-} ) => {
-	const content = (
-		<Stack
-			direction="column"
-			gap="xs"
-			className="wcpay-settings-screen__item-group-text"
-		>
+	status: Status;
+	children: ReactNode;
+} ) => (
+	<li className="wcpay-settings-screen__item-group-row">
+		<Stack direction="column" gap="xs">
 			<Stack direction="row" align="center" gap="sm">
-				<Text className="wcpay-settings-screen__item-label">
-					{ label }
-				</Text>
-				{ badge }
+				<Text variant="heading-md">{ label }</Text>
+				{ status !== 'unknown' && (
+					<Badge intent={ statusBadges[ status ].intent }>
+						{ statusBadges[ status ].label() }
+					</Badge>
+				) }
 			</Stack>
 			<Text
 				variant="body-sm"
 				className="wcpay-settings-screen__item-muted"
 			>
-				{ description }
+				{ status === 'unknown'
+					? __(
+							'This status couldn’t be loaded. Refresh the page to try again.',
+							'woocommerce-payments'
+						)
+					: children }
 			</Text>
 		</Stack>
-	);
-
-	return (
-		<li className="wcpay-settings-screen__item-group-row">
-			{ action ? (
-				<Stack
-					direction="row"
-					justify="space-between"
-					align="center"
-					gap="md"
-					className="wcpay-settings-screen__item-group-row-content"
-				>
-					{ content }
-					{ action }
-				</Stack>
-			) : (
-				content
-			) }
-		</li>
-	);
-};
+	</li>
+);
 
 /**
  * Expanded body of the `WooPayments connection` card: connection mode, accepting payments, and
@@ -124,7 +125,7 @@ const StatusRow = ( {
  */
 export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 	const [ isTestModeModalOpen, setTestModeModalOpen ] = useState( false );
-	const { savedRecord, isSaving, savingError } = useSavedSettingsState();
+	const { isSaving, savingError } = useSaveState();
 	const coreDispatch = useDispatch( 'core' ) as
 		| {
 				receiveEntityRecords?: (
@@ -164,285 +165,151 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 		};
 	}, [ isSaving, savingError, coreDispatch ] );
 
-	const effectiveSaved = savedRecord ?? data;
-	const isDevMode = effectiveSaved.is_dev_mode_enabled === true;
-	const isLocked = isTestModeLocked( effectiveSaved );
-	const savedIsTest = isTestModeActive( effectiveSaved );
-	const draftIsTest = isTestModeActive( data );
-	const isModeChangePending = ! isLocked && draftIsTest !== savedIsTest;
-
-	const devModeHintId = 'wcpay-settings-screen-dev-mode-hint';
+	const isTest = isTestModeActive( data );
+	// The checkbox is disabled for these accounts, and its description says why.
+	let lockReason = '';
+	if ( data.is_dev_mode_enabled === true ) {
+		lockReason = __(
+			'You can’t change this while development mode is on.',
+			'woocommerce-payments'
+		);
+	} else if ( isTestAccount( data ) ) {
+		lockReason = __(
+			'You can’t change this while using a test account.',
+			'woocommerce-payments'
+		);
+	}
+	const testModeDescription = [
+		__(
+			'In test mode, orders are simulated and customers aren’t charged.',
+			'woocommerce-payments'
+		),
+		lockReason,
+	]
+		.filter( Boolean )
+		.join( ' ' );
 	const accountStatus = wcpaySettings.accountStatus as
 		| ( typeof wcpaySettings.accountStatus & { error?: unknown } )
 		| undefined;
 	const isGatewayDisabled = data.is_wcpay_enabled === false;
-	const hasAccountStatusError = Boolean( accountStatus?.error );
-	const hasPaymentsStatus =
-		! hasAccountStatusError &&
-		typeof accountStatus?.paymentsEnabled === 'boolean';
-	const paymentsEnabled =
-		hasPaymentsStatus && accountStatus?.paymentsEnabled === true;
-
-	const depositsStatus =
-		typeof data.deposit_status === 'string' && data.deposit_status !== ''
-			? data.deposit_status
-			: accountStatus?.deposits?.status;
-	const hasDepositsStatus =
-		! hasAccountStatusError &&
-		typeof depositsStatus === 'string' &&
-		depositsStatus !== '';
-	const payoutsEnabled = hasDepositsStatus && depositsStatus === 'enabled';
-
-	const { payoutsUrl, overviewUrl } = wcpaySettingsScreenConfig;
+	const paymentsStatus: Status = isGatewayDisabled
+		? 'disabled'
+		: getStatus(
+				accountStatus?.error
+					? undefined
+					: accountStatus?.paymentsEnabled
+			);
+	// The setting is empty when its request failed, so the account's status is the fallback.
+	const depositStatus =
+		( typeof data.deposit_status === 'string' && data.deposit_status ) ||
+		( accountStatus?.error ? undefined : accountStatus?.deposits?.status );
+	const payoutsStatus = getStatus(
+		depositStatus ? depositStatus === 'enabled' : undefined
+	);
+	const payoutsUrl = wcpaySettingsScreenConfig.payoutsUrl;
+	const overviewUrl = wcpaySettingsScreenConfig.overviewUrl;
 	const overviewLink = overviewUrl && (
 		<Link href={ overviewUrl }>
 			{ __( 'View payments overview', 'woocommerce-payments' ) }
 		</Link>
 	);
 
-	const getConnectionDescription = () => {
-		if ( isModeChangePending ) {
-			return draftIsTest
-				? __(
-						'WooPayments is still accepting real payments. Save changes to switch to test mode.',
-						'woocommerce-payments'
-					)
-				: __(
-						'WooPayments is still in test mode. Save changes to switch to live mode.',
-						'woocommerce-payments'
-					);
-		}
-		if ( savedIsTest ) {
-			return (
-				<>
-					{ __(
-						'WooPayments is in test mode. Orders are simulated and customers won’t be charged.',
-						'woocommerce-payments'
-					) }
-					{ isDevMode && (
-						<>
-							{ ' ' }
-							<span id={ devModeHintId }>
-								{ __(
-									'Dev mode is active, so test mode cannot be disabled.',
-									'woocommerce-payments'
-								) }
-							</span>
-						</>
-					) }
-				</>
-			);
-		}
-		return __(
-			'WooPayments is accepting real payments.',
-			'woocommerce-payments'
-		);
-	};
-
-	const getPaymentsRow = () => {
-		if ( isGatewayDisabled ) {
-			return {
-				badge: (
-					<StatusBadge
-						label={ __( 'Disabled', 'woocommerce-payments' ) }
-						intent="none"
-					/>
-				),
-				description: __(
-					'WooPayments is disabled at checkout.',
-					'woocommerce-payments'
-				),
-			};
-		}
-		if ( ! hasPaymentsStatus ) {
-			return {
-				badge: (
-					<StatusBadge
-						label={ __( 'Unknown', 'woocommerce-payments' ) }
-						intent="medium"
-					/>
-				),
-				description: (
-					<>
-						{ __(
-							'Unable to retrieve payment status.',
-							'woocommerce-payments'
-						) }{ ' ' }
-						{ overviewLink }
-					</>
-				),
-			};
-		}
-		if ( paymentsEnabled ) {
-			return {
-				badge: (
-					<StatusBadge
-						label={ __( 'Active', 'woocommerce-payments' ) }
-						intent="stable"
-					/>
-				),
-				description: __(
-					'Customers can pay at checkout.',
-					'woocommerce-payments'
-				),
-			};
-		}
-		return {
-			badge: (
-				<StatusBadge
-					label={ __( 'Restricted', 'woocommerce-payments' ) }
-					intent="high"
-				/>
-			),
-			description: (
-				<>
-					{ __(
-						'Payments are currently restricted.',
-						'woocommerce-payments'
-					) }{ ' ' }
-					{ overviewLink }
-				</>
-			),
-		};
-	};
-
-	const getPayoutsRow = () => {
-		if ( ! hasDepositsStatus ) {
-			return {
-				badge: (
-					<StatusBadge
-						label={ __( 'Unknown', 'woocommerce-payments' ) }
-						intent="medium"
-					/>
-				),
-				description: (
-					<>
-						{ __(
-							'Unable to retrieve payout status.',
-							'woocommerce-payments'
-						) }{ ' ' }
-						{ overviewLink }
-					</>
-				),
-			};
-		}
-		if ( payoutsEnabled ) {
-			return {
-				badge: (
-					<StatusBadge
-						label={ __( 'Active', 'woocommerce-payments' ) }
-						intent="stable"
-					/>
-				),
-				description: (
-					<>
-						{ __(
-							'Payouts are sent to your bank account.',
-							'woocommerce-payments'
-						) }{ ' ' }
-						{ payoutsUrl && (
-							<Link href={ payoutsUrl }>
-								{ __( 'View payouts', 'woocommerce-payments' ) }
-							</Link>
-						) }
-					</>
-				),
-			};
-		}
-		return {
-			badge: (
-				<StatusBadge
-					label={ __( 'Restricted', 'woocommerce-payments' ) }
-					intent="high"
-				/>
-			),
-			description: (
-				<>
-					{ __(
-						'Payouts are currently unavailable.',
-						'woocommerce-payments'
-					) }{ ' ' }
-					{ overviewLink }
-				</>
-			),
-		};
-	};
-
-	const paymentsRow = getPaymentsRow();
-	const payoutsRow = getPayoutsRow();
-
-	const getActionLabel = () => {
-		if ( isModeChangePending ) {
-			return __( 'Cancel switch', 'woocommerce-payments' );
-		}
-		return savedIsTest
-			? __( 'Switch to live mode', 'woocommerce-payments' )
-			: __( 'Switch to test mode', 'woocommerce-payments' );
-	};
-
 	return (
 		<>
-			{ /* eslint-disable-next-line jsx-a11y/no-redundant-roles -- Safari VoiceOver drops list semantics with list-style: none. */ }
+			{ /* `role="list"` keeps the list semantics that Safari drops from unstyled lists. */ }
+			{ /* eslint-disable-next-line jsx-a11y/no-redundant-roles */ }
 			<ul role="list" className="wcpay-settings-screen__item-group">
-				<StatusRow
-					label={ __( 'Connection status', 'woocommerce-payments' ) }
-					badge={ <ConnectionStatusBadge item={ data } /> }
-					description={ getConnectionDescription() }
-					action={
-						<Button
-							className="wcpay-settings-screen__connection-action"
-							variant="outline"
-							size="compact"
-							disabled={ isLocked || isSaving }
-							aria-describedby={
-								isDevMode ? devModeHintId : undefined
-							}
-							onClick={ () => {
+				<li className="wcpay-settings-screen__item-group-row">
+					<Stack direction="column" gap="sm">
+						<Stack direction="row" align="center" gap="sm">
+							<Text variant="heading-md">
+								{ __(
+									'Connection status',
+									'woocommerce-payments'
+								) }
+							</Text>
+							<ConnectionStatusBadge />
+						</Stack>
+						{ /* A checkbox, not a button or switch: the change applies when the page is saved. */ }
+						<CheckboxControl
+							label={ __(
+								'Enable test mode',
+								'woocommerce-payments'
+							) }
+							description={ testModeDescription }
+							checked={ isTest }
+							disabled={ lockReason !== '' || isSaving }
+							onCheckedChange={ ( checked ) => {
 								if ( isSaving ) {
 									return;
 								}
-								if ( isModeChangePending ) {
-									onChange( {
-										is_test_mode_enabled: savedIsTest,
-									} );
-									speak(
-										__(
-											'Mode switch cancelled.',
-											'woocommerce-payments'
-										),
-										'polite'
-									);
-								} else if ( savedIsTest ) {
+								if ( checked ) {
+									setTestModeModalOpen( true );
+								} else {
 									recordEvent( 'wcpay_test_mode_disabled', {
 										source: 'wcadmin-settings-screen',
 									} );
 									onChange( { is_test_mode_enabled: false } );
-									speak(
-										__(
-											'WooPayments is still in test mode. Save changes to switch to live mode.',
-											'woocommerce-payments'
-										),
-										'polite'
-									);
-								} else {
-									setTestModeModalOpen( true );
 								}
 							} }
-						>
-							{ getActionLabel() }
-						</Button>
-					}
-				/>
+						/>
+					</Stack>
+				</li>
+
 				<StatusRow
 					label={ __( 'Accepting payments', 'woocommerce-payments' ) }
-					badge={ paymentsRow.badge }
-					description={ paymentsRow.description }
-				/>
+					status={ paymentsStatus }
+				>
+					{ paymentsStatus === 'disabled' &&
+						__(
+							'WooPayments is disabled at checkout.',
+							'woocommerce-payments'
+						) }
+					{ paymentsStatus === 'active' &&
+						__(
+							'Customers can pay at checkout.',
+							'woocommerce-payments'
+						) }
+					{ paymentsStatus === 'restricted' && (
+						<>
+							{ __(
+								'Payments are currently restricted.',
+								'woocommerce-payments'
+							) }{ ' ' }
+							{ overviewLink }
+						</>
+					) }
+				</StatusRow>
 				<StatusRow
 					label={ __( 'Receiving payouts', 'woocommerce-payments' ) }
-					badge={ payoutsRow.badge }
-					description={ payoutsRow.description }
-				/>
+					status={ payoutsStatus }
+				>
+					{ payoutsStatus === 'active' && (
+						<>
+							{ __(
+								'Payouts are sent to your bank account.',
+								'woocommerce-payments'
+							) }{ ' ' }
+							{ payoutsUrl && (
+								<Link href={ payoutsUrl }>
+									{ __(
+										'View payouts',
+										'woocommerce-payments'
+									) }
+								</Link>
+							) }
+						</>
+					) }
+					{ payoutsStatus === 'restricted' && (
+						<>
+							{ __(
+								'Payouts are currently unavailable.',
+								'woocommerce-payments'
+							) }{ ' ' }
+							{ overviewLink }
+						</>
+					) }
+				</StatusRow>
 			</ul>
 			{ isTestModeModalOpen && (
 				<TestModeConfirmationModal
