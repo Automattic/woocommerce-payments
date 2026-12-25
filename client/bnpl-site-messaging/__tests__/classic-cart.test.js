@@ -123,6 +123,81 @@ describe( 'BNPL messaging on the classic cart', () => {
 		expect( window.wcpayStripeSiteMessaging.cartTotal ).toBe( 4500 );
 	} );
 
+	it.each( [
+		[ 'the rendered cart', replaceCartTotals, 3000 ],
+		[
+			'a second request',
+			() => $( document.body ).trigger( 'updated_cart_totals' ),
+			4500,
+		],
+	] )(
+		'should ignore a late response after getting a newer total from %s',
+		async ( _, updateCartTotals, expectedTotal ) => {
+			const pending = Promise.withResolvers();
+			request.mockReturnValueOnce( pending.promise );
+			const mountedTotals = [];
+			initializeBnplSiteMessaging.mockImplementation( async () => {
+				mountedTotals.push(
+					Number( window.wcpayStripeSiteMessaging.cartTotal )
+				);
+			} );
+
+			const firstUpdate = $( document.body ).triggerHandler(
+				'updated_cart_totals'
+			);
+			updateCartTotals();
+
+			await waitFor( () =>
+				expect( mountedTotals ).toEqual( [ expectedTotal ] )
+			);
+
+			pending.resolve( { total: PAGE_CART_TOTAL } );
+			await firstUpdate;
+
+			expect( mountedTotals ).toEqual( [ expectedTotal ] );
+			expect( Number( window.wcpayStripeSiteMessaging.cartTotal ) ).toBe(
+				expectedTotal
+			);
+		}
+	);
+
+	it( 'should ignore a pending total when the shopper empties the cart', async () => {
+		const pending = Promise.withResolvers();
+		request.mockReturnValueOnce( pending.promise );
+		const update = $( document.body ).triggerHandler(
+			'updated_cart_totals'
+		);
+
+		$( '.cart_totals' ).remove();
+		$( document.body ).trigger( 'wc_cart_emptied' );
+		pending.resolve( { total: REQUESTED_CART_TOTAL } );
+		await update;
+
+		expect( initializeBnplSiteMessaging ).toHaveBeenCalledTimes( 1 );
+		expect( window.wcpayStripeSiteMessaging.cartTotal ).toBe( 1500 );
+	} );
+
+	it( 'should keep the new message hidden until its own timer finishes', async () => {
+		jest.useFakeTimers();
+		try {
+			replaceCartTotals();
+			await jest.advanceTimersByTimeAsync( 500 );
+			replaceCartTotals();
+			const message = document.getElementById( 'payment-method-message' );
+			await jest.advanceTimersByTimeAsync( 500 );
+
+			expect( message ).not.toBeVisible();
+			expect( $( '.pmme-loading' ) ).toHaveLength( 1 );
+
+			await jest.advanceTimersByTimeAsync( 500 );
+
+			expect( message ).toBeVisible();
+			expect( $( '.pmme-loading' ) ).toHaveLength( 0 );
+		} finally {
+			jest.useRealTimers();
+		}
+	} );
+
 	it( 'should neither check availability nor hide the message when a cart quantity changes', async () => {
 		$( '.quantity input' ).val( '2' ).trigger( 'change' );
 
