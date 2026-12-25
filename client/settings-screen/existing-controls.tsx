@@ -3,7 +3,7 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { SlotFillProvider } from '@wordpress/components';
-import { Tabs } from '@wordpress/ui';
+import { Stack, Tabs } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
 import { RegistryProvider, useRegistry } from '@wordpress/data';
 
@@ -11,7 +11,10 @@ import { RegistryProvider, useRegistry } from '@wordpress/data';
  * Internal dependencies
  */
 import { PaymentMethodsControl } from '../settings/payment-methods-section';
-import { BuyNowPayLaterControl } from '../settings/buy-now-pay-later-section';
+import {
+	BuyNowPayLaterControl,
+	useBuyNowPayLaterMethodIds,
+} from '../settings/buy-now-pay-later-section';
 import { ExpressCheckoutControl } from '../settings/express-checkout';
 import WCPaySettingsContext from '../settings/wcpay-settings-context';
 import DuplicatedPaymentMethodsContext from '../settings/settings-manager/duplicated-payment-methods-context';
@@ -25,9 +28,10 @@ import {
 	createSettingsRegistry,
 	getCurrentEntityName,
 } from './settings-registry';
+import { CardDescription } from './card-description';
 import ExpressCheckoutButtonsPreview from '../settings/express-checkout-settings/express-checkout-buttons-preview';
 import ExpressCheckoutSettingsNotices from '../settings/express-checkout-settings/express-checkout-settings-notices';
-import { CardDescription, EditProps, Settings } from './shared';
+import { EditProps, Settings } from './shared';
 import { useMainPageNavigation } from './unsaved-changes-navigation';
 
 const AccountContext = ( { children }: React.PropsWithChildren ) => {
@@ -71,6 +75,9 @@ const ExistingSettings = ( {
 		[ parent, name ]
 	);
 	useEffect( () => {
+		if ( ! onChange ) {
+			return;
+		}
 		registry.setOnChange( onChange );
 		return () => registry.setOnChange( undefined );
 	}, [ registry, onChange ] );
@@ -87,15 +94,19 @@ const ExistingSettings = ( {
 	);
 };
 
-const getMethodTabs = () => [
+const getMethodTabs = ( hasBuyNowPayLater: boolean ) => [
 	{
 		name: 'checkout',
 		title: __( 'Payments accepted on checkout', 'woocommerce-payments' ),
 	},
-	{
-		name: 'buy-now-pay-later',
-		title: __( 'Buy now, pay later', 'woocommerce-payments' ),
-	},
+	...( hasBuyNowPayLater
+		? [
+				{
+					name: 'buy-now-pay-later',
+					title: __( 'Buy now, pay later', 'woocommerce-payments' ),
+				},
+			]
+		: [] ),
 	{
 		name: 'express-checkouts',
 		title: __( 'Express checkouts', 'woocommerce-payments' ),
@@ -104,47 +115,56 @@ const getMethodTabs = () => [
 
 const learnMore = () => __( 'Learn more', 'woocommerce-payments' );
 
-/** The payment method, buy now pay later and express checkout lists, in tabs inside the Payment methods card. */
-export const PaymentMethods = ( { onChange }: EditProps ) => {
-	const { handleLinkClick, dialog } = useMainPageNavigation();
+/** The method lists, in tabs. The buy now, pay later tab shows only when one of those methods is available. */
+const MethodTabs = ( {
+	handleLinkClick,
+}: {
+	handleLinkClick: React.MouseEventHandler< HTMLDivElement >;
+} ) => {
+	const buyNowPayLaterMethodIds = useBuyNowPayLaterMethodIds();
+	const hasBuyNowPayLater = buyNowPayLaterMethodIds.length > 0;
 	return (
-		<ExistingSettings onChange={ onChange }>
-			<Tabs.Root
-				defaultValue="checkout"
-				className="wcpay-settings-screen__method-tabs"
+		<Tabs.Root
+			defaultValue="checkout"
+			render={ <Stack direction="column" gap="lg" /> }
+		>
+			<Tabs.List
+				aria-label={ __( 'Payment methods', 'woocommerce-payments' ) }
 			>
-				<Tabs.List>
-					{ getMethodTabs().map( ( tab ) => (
-						<Tabs.Tab key={ tab.name } value={ tab.name }>
-							{ tab.title }
-						</Tabs.Tab>
-					) ) }
-				</Tabs.List>
-				<Tabs.Panel value="checkout">
-					<div className="wcpay-settings-screen__payment-methods-tab">
-						<CardDescription
-							className="wcpay-settings-screen__tab-description"
-							text={ __(
-								'Add and edit payments available to customers at checkout. ' +
-									'Based on their device type, location, and purchase history, ' +
-									'your customers will only see the most relevant payment methods.',
+				{ getMethodTabs( hasBuyNowPayLater ).map( ( tab ) => (
+					<Tabs.Tab key={ tab.name } value={ tab.name }>
+						{ tab.title }
+					</Tabs.Tab>
+				) ) }
+			</Tabs.List>
+			<Tabs.Panel value="checkout">
+				<Stack
+					direction="column"
+					gap="sm"
+					className="wcpay-settings-screen__payment-methods-tab"
+				>
+					<CardDescription
+						text={ __(
+							'Add and edit payments available to customers at checkout. ' +
+								'Based on their device type, location, and purchase history, ' +
+								'your customers will only see the most relevant payment methods.',
+							'woocommerce-payments'
+						) }
+						link={ {
+							href: 'https://woocommerce.com/document/woopayments/fees/',
+							label: __(
+								'Learn about WooPayments fees in your country',
 								'woocommerce-payments'
-							) }
-							link={ {
-								href: 'https://woocommerce.com/document/woopayments/fees/',
-								label: __(
-									'Learn about WooPayments fees in your country',
-									'woocommerce-payments'
-								),
-							} }
-						/>
-						<PaymentMethodsControl />
-					</div>
-				</Tabs.Panel>
+							),
+						} }
+					/>
+					<PaymentMethodsControl />
+				</Stack>
+			</Tabs.Panel>
+			{ hasBuyNowPayLater && (
 				<Tabs.Panel value="buy-now-pay-later">
-					<BuyNowPayLaterControl>
+					<Stack direction="column" gap="sm">
 						<CardDescription
-							className="wcpay-settings-screen__tab-description"
 							text={ __(
 								'Boost sales by offering customers additional buying power and flexible payment options.',
 								'woocommerce-payments'
@@ -154,11 +174,15 @@ export const PaymentMethods = ( { onChange }: EditProps ) => {
 								label: learnMore(),
 							} }
 						/>
-					</BuyNowPayLaterControl>
+						<BuyNowPayLaterControl
+							methodIds={ buyNowPayLaterMethodIds }
+						/>
+					</Stack>
 				</Tabs.Panel>
-				<Tabs.Panel value="express-checkouts">
+			) }
+			<Tabs.Panel value="express-checkouts">
+				<Stack direction="column" gap="sm">
 					<CardDescription
-						className="wcpay-settings-screen__tab-description"
 						text={ __(
 							'Let your customers use their favorite express payment methods and digital wallets ' +
 								'for faster, more secure checkouts across different parts of your store.',
@@ -173,8 +197,18 @@ export const PaymentMethods = ( { onChange }: EditProps ) => {
 					<div onClick={ handleLinkClick }>
 						<ExpressCheckoutControl />
 					</div>
-				</Tabs.Panel>
-			</Tabs.Root>
+				</Stack>
+			</Tabs.Panel>
+		</Tabs.Root>
+	);
+};
+
+/** The payment method, buy now pay later and express checkout lists, in tabs inside the Payment methods card. */
+export const PaymentMethods = ( { onChange }: EditProps ) => {
+	const { handleLinkClick, dialog } = useMainPageNavigation();
+	return (
+		<ExistingSettings onChange={ onChange }>
+			<MethodTabs handleLinkClick={ handleLinkClick } />
 			{ dialog }
 		</ExistingSettings>
 	);
