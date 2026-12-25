@@ -30,6 +30,18 @@ require_once __DIR__ . '/vendor/autoload_packages.php';
 require_once __DIR__ . '/includes/class-wc-payments-features.php';
 require_once __DIR__ . '/includes/woopay/class-woopay-session.php';
 
+// The Jetpack Assets package calls this function on every public page, and WordPress has it only from 6.5.
+if ( ! function_exists( 'wp_is_serving_rest_request' ) ) {
+	/**
+	 * Same as in WordPress: whether this is a REST API request.
+	 *
+	 * @return bool
+	 */
+	function wp_is_serving_rest_request() {
+		return defined( 'REST_REQUEST' ) && REST_REQUEST;
+	}
+}
+
 /**
  * Plugin activation hook.
  */

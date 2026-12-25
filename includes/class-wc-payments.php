@@ -359,6 +359,7 @@ class WC_Payments {
 
 		add_action( 'admin_init', [ __CLASS__, 'add_woo_admin_notes' ] );
 		add_action( 'init', [ __CLASS__, 'install_actions' ] );
+		add_action( 'wp_default_scripts', [ __CLASS__, 'register_missing_jsx_runtime' ], 20 );
 
 		// Invalidate styles cache and recompute WooPay appearance when theme or styles change.
 		add_action( 'after_switch_theme', [ 'WC_Payments_Styles_Cache', 'handle_theme_change' ] );
@@ -1211,6 +1212,36 @@ class WC_Payments {
 	 */
 	public static function woopay_tracker(): WooPay_Tracker {
 		return self::$woopay_tracker;
+	}
+
+	/**
+	 * Registers the `react-jsx-runtime` script on WordPress older than 6.6, which doesn't have it.
+	 *
+	 * Most of our scripts depend on it, and WordPress doesn't load a script with a missing dependency. This one uses
+	 * the store's own React through its public API, because React's file relies on internals that change between versions.
+	 *
+	 * Once WooPayments requires WordPress 6.6 or newer, this can go.
+	 *
+	 * @param WP_Scripts $scripts The script registry.
+	 *
+	 * @return void
+	 */
+	public static function register_missing_jsx_runtime( $scripts ) {
+		if ( $scripts->query( 'react-jsx-runtime' ) ) {
+			return;
+		}
+
+		// The last argument is the footer group. Without it, WordPress would move React to the page head.
+		$scripts->add( 'react-jsx-runtime', false, [ 'react' ], false, 1 );
+		$scripts->add_inline_script(
+			'react-jsx-runtime',
+			'( function ( React ) {
+				function jsx( type, props, key ) {
+					return React.createElement( type, Object.assign( { key: key }, props ) );
+				}
+				window.ReactJSXRuntime = { Fragment: React.Fragment, jsx: jsx, jsxs: jsx };
+			} )( window.React );'
+		);
 	}
 
 	/**
