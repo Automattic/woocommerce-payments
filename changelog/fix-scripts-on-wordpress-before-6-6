@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Make WooPayments work again on WordPress 6.2 to 6.5: public pages on 6.4 and older, the Checkout block, and the payments admin.

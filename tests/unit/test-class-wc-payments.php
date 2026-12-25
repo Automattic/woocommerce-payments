@@ -472,6 +472,33 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
+	public function test_the_wordpress_function_that_jetpack_assets_calls_exists() {
+		$this->assertTrue( function_exists( 'wp_is_serving_rest_request' ) );
+	}
+
+	public function test_register_missing_jsx_runtime_adds_it_where_wordpress_lacks_it() {
+		$scripts = new WP_Scripts();
+		$scripts->remove( 'react-jsx-runtime' );
+
+		WC_Payments::register_missing_jsx_runtime( $scripts );
+
+		$this->assertSame( [ 'react' ], $scripts->query( 'react-jsx-runtime' )->deps );
+		$this->assertSame( 1, $scripts->query( 'react-jsx-runtime' )->args );
+		$this->assertStringContainsString( 'window.ReactJSXRuntime = ', implode( $scripts->get_data( 'react-jsx-runtime', 'after' ) ) );
+		$this->assertNotFalse( has_action( 'wp_default_scripts', [ WC_Payments::class, 'register_missing_jsx_runtime' ] ) );
+	}
+
+	public function test_register_missing_jsx_runtime_leaves_an_existing_one_untouched() {
+		$scripts = new WP_Scripts();
+		$scripts->remove( 'react-jsx-runtime' );
+		$scripts->add( 'react-jsx-runtime', '/existing.js' );
+
+		WC_Payments::register_missing_jsx_runtime( $scripts );
+
+		$this->assertSame( '/existing.js', $scripts->query( 'react-jsx-runtime' )->src );
+		$this->assertFalse( $scripts->get_data( 'react-jsx-runtime', 'after' ) );
+	}
+
 	public function test_register_script_with_dependencies_leaves_a_handle_registered_by_another_plugin_untouched() {
 		$handle = 'wcpay-test-taken-script';
 		wp_register_script( $handle, 'https://example.org/other-plugin.js', [ 'jquery' ], '1.0', true );
