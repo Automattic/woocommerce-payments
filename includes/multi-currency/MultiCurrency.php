@@ -7,6 +7,7 @@
 
 namespace WCPay\MultiCurrency;
 
+use WCPay\MultiCurrency\Compatibility\WooCommerceSubscriptions;
 use WCPay\MultiCurrency\Exceptions\InvalidCurrencyException;
 use WCPay\MultiCurrency\Exceptions\InvalidCurrencyRateException;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyAccountInterface;
@@ -18,6 +19,7 @@ use WCPay\MultiCurrency\Logger;
 use WCPay\MultiCurrency\Notes\NoteMultiCurrencyAvailable;
 use WCPay\MultiCurrency\Utils;
 use WC_Payments_Features;
+use WP_REST_Request;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -32,6 +34,56 @@ class MultiCurrency {
 	const CUSTOMER_CURRENCIES_KEY = 'wcpay_multi_currency_stored_customer_currencies';
 	const RENDERING_MODE_SPEED    = 'speed';
 	const RENDERING_MODE_CACHE    = 'cache';
+
+	/**
+	 * Option that stores the multi-currency price rendering mode ('speed' or 'cache').
+	 */
+	const RENDERING_MODE_OPTION = 'wcpay_multi_currency_rendering_mode';
+
+	/**
+	 * Session key of the cart totals stamp: the currency the saved cart totals were calculated in (`currency`) and a hash
+	 * of those totals (`totals_hash`). Totals saved while Multi-Currency didn't run (e.g. while the merchant had it
+	 * switched off) no longer match the hash. Both live in one key because WooCommerce 11.4 and later save only the
+	 * session keys a request changed: in two keys, a currency switch and an overlapping cart change could each supply
+	 * one, and the stamp would vouch for totals in another currency.
+	 */
+	const CART_TOTALS_STAMP_SESSION_KEY = 'wcpay_cart_totals_stamp';
+
+	/**
+	 * Legacy session key of the stamp's currency, written by 11.3.0. Cleared whenever the stamp is written or cleared.
+	 *
+	 * @deprecated 11.4.0 The stamp is one session key now, see CART_TOTALS_STAMP_SESSION_KEY.
+	 */
+	const CART_TOTALS_CURRENCY_SESSION_KEY = 'wcpay_cart_totals_currency';
+
+	/**
+	 * Legacy session key of the stamp's totals hash, written by 11.3.0. Cleared whenever the stamp is written or cleared.
+	 *
+	 * @deprecated 11.4.0 The stamp is one session key now, see CART_TOTALS_STAMP_SESSION_KEY.
+	 */
+	const CART_TOTALS_HASH_SESSION_KEY = 'wcpay_cart_totals_hash';
+
+	/**
+	 * Session key of the stale cart totals state whose cached shipping rates were last dropped, so they are dropped
+	 * once per stale state rather than on every load.
+	 */
+	private const STALE_TOTALS_RATES_DROPPED_SESSION_KEY = 'wcpay_stale_totals_rates_dropped';
+
+	/**
+	 * Session key of the stale cart totals state the classic mini-cart refresh last recalculated, so it recalculates
+	 * once per stale state rather than on every page view.
+	 */
+	private const STALE_TOTALS_FRAGMENTS_RECALCULATED_SESSION_KEY = 'wcpay_stale_totals_fragments_recalculated';
+
+	/**
+	 * Option flag marking that the one-time caching auto-detection has already run.
+	 */
+	const CACHE_AUTODETECT_DONE_OPTION = 'wcpay_multi_currency_cache_autodetect_done';
+
+	/**
+	 * Option flag marking that the merchant dismissed the cache-mode recommendation notice.
+	 */
+	const CACHE_RECOMMENDATION_DISMISSED_OPTION = 'wcpay_multi_currency_cache_recommendation_dismissed';
 
 	/**
 	 * The plugin's ID.
@@ -125,6 +177,15 @@ class MultiCurrency {
 	protected $enabled_currencies;
 
 	/**
+	 * Codes of currencies with no known exchange rate: no positive fetched rate, and not in manual
+	 * mode with a positive stored manual rate. They stay available and enabled, so the merchant's
+	 * settings are unchanged, but a shopper's selection of one is not used until a rate is known.
+	 *
+	 * @var array<string, true>
+	 */
+	private $currencies_without_rate = [];
+
+	/**
 	 * Instance of MultiCurrencySettingsInterface.
 	 *
 	 * @var MultiCurrencySettingsInterface
@@ -174,12 +235,73 @@ class MultiCurrency {
 	protected $async_renderer;
 
 	/**
+	 * CachingEnvironment instance.
+	 *
+	 * @var CachingEnvironment
+	 */
+	protected $caching_environment;
+
+	/**
 	 * Simulation variables array.
 	 *
 	 * @var array
 	 */
 	protected $simulation_params = [];
 
+	/**
+	 * Whether init() has already run for this instance.
+	 *
+	 * Separate from the static $is_initialized, which reports whether Multi-Currency is running
+	 * and is shared by every instance in the process. This one guards re-entry per instance.
+	 *
+	 * @var bool
+	 */
+	private $init_ran = false;
+
+	/**
+	 * Whether initialization completed and frontend hooks can be refreshed.
+	 *
+	 * @var bool
+	 */
+	private $init_completed = false;
+
+	/**
+	 * Callbacks added for REST API requests that don't look like Store API requests, keyed by filter name, so they
+	 * can be removed if a Store API route ends up handling the request.
+	 *
+	 * @var array<string, callable>
+	 */
+	private $rest_api_overrides = [];
+
+	/**
+	 * The totals WC_Cart_Session::set_session() saved for the main cart during the calculation in progress, or null
+	 * if the main cart's totals haven't been saved in it.
+	 *
+	 * @var array|null
+	 */
+	private $main_cart_totals_saved_in_calculation = null;
+
+	/**
+	 * The main cart while its totals are being calculated, or null outside its calculation.
+	 *
+	 * @var \WC_Cart|null
+	 */
+	private $main_cart_in_calculation = null;
+
+	/**
+	 * Whether this request selected the currency before the cart loaded (a switch or a `?currency=` link), so the load
+	 * must recalculate stale totals.
+	 *
+	 * @var bool
+	 */
+	private $currency_changed_before_cart_load = false;
+
+	/**
+	 * The REST request that set the Store API flag, so only its own completion clears it, not a nested one's.
+	 *
+	 * @var \WP_REST_Request|null
+	 */
+	private $matched_store_api_request = null;
 
 	/**
 	 * Class constructor.
@@ -190,8 +312,9 @@ class MultiCurrency {
 	 * @param MultiCurrencyLocalizationInterface $localization_service Localization Service instance.
 	 * @param MultiCurrencyCacheInterface        $cache                Cache instance.
 	 * @param Utils|null                         $utils                Optional Utils instance.
+	 * @param CachingEnvironment|null            $caching_environment  Optional CachingEnvironment instance.
 	 */
-	public function __construct( MultiCurrencySettingsInterface $settings_service, MultiCurrencyApiClientInterface $payments_api_client, MultiCurrencyAccountInterface $payments_account, MultiCurrencyLocalizationInterface $localization_service, MultiCurrencyCacheInterface $cache, ?Utils $utils = null ) {
+	public function __construct( MultiCurrencySettingsInterface $settings_service, MultiCurrencyApiClientInterface $payments_api_client, MultiCurrencyAccountInterface $payments_account, MultiCurrencyLocalizationInterface $localization_service, MultiCurrencyCacheInterface $cache, ?Utils $utils = null, ?CachingEnvironment $caching_environment = null ) {
 		$this->settings_service     = $settings_service;
 		$this->payments_api_client  = $payments_api_client;
 		$this->payments_account     = $payments_account;
@@ -199,6 +322,7 @@ class MultiCurrency {
 		$this->cache                = $cache;
 		// If a Utils instance is not passed as argument, initialize it. This allows to mock it in tests.
 		$this->utils                   = $utils ?? new Utils();
+		$this->caching_environment     = $caching_environment ?? new CachingEnvironment();
 		$this->geolocation             = new Geolocation( $this->localization_service );
 		$this->compatibility           = new Compatibility( $this, $this->utils );
 		$this->currency_switcher_block = new CurrencySwitcherBlock( $this, $this->compatibility );
@@ -216,6 +340,27 @@ class MultiCurrency {
 		if ( function_exists( 'WC_Payments_Multi_Currency' ) ) {
 			return WC_Payments_Multi_Currency();
 		}
+
+		return null;
+	}
+
+	/**
+	 * Whether the Multi-Currency module may initialize on this request.
+	 *
+	 * True when the customer multi-currency feature is enabled, or when the merchant is going through the
+	 * Multi-Currency setup flow, which needs the module before the feature is switched on. Everything that
+	 * boots the module — the `plugins_loaded` bootstrap, the lazy-initializing getters, and direct callers of
+	 * `WC_Payments_Multi_Currency()` — must respect this, so a disabled module never registers hooks or
+	 * touches the currency, no matter who asks for it.
+	 *
+	 * @return bool
+	 */
+	public static function is_enabled(): bool {
+		if ( WC_Payments_Features::is_customer_multi_currency_enabled() ) {
+			return true;
+		}
+
+		return function_exists( 'wcpay_multi_currency_onboarding_check' ) && wcpay_multi_currency_onboarding_check();
 	}
 
 	/**
@@ -228,13 +373,20 @@ class MultiCurrency {
 			add_filter( 'woocommerce_get_settings_pages', [ $this, 'init_settings_pages' ] );
 			// Enqueue the scripts after the main WC_Payments_Admin does.
 			add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_admin_scripts' ], 20 );
+			add_action( 'admin_init', [ $this, 'maybe_auto_enable_cache_rendering_mode' ] );
 		}
 
 		add_action( 'init', [ $this, 'init' ] );
 		add_action( 'rest_api_init', [ $this, 'init_rest_api' ] );
 		add_action( 'widgets_init', [ $this, 'init_widgets' ] );
+		add_action( 'woocommerce_before_calculate_totals', [ $this, 'start_cart_totals_calculation' ], PHP_INT_MIN );
+		add_action( 'woocommerce_cart_updated', [ $this, 'note_cart_totals_saved' ], PHP_INT_MAX );
+		// Stamp saved totals with their currency in every context, so stale totals are detectable on load.
+		// Runs after WC_Cart_Session::set_session() (priority 1000) saves the totals.
+		add_action( 'woocommerce_after_calculate_totals', [ $this, 'record_cart_totals_currency' ], PHP_INT_MAX );
+		add_action( 'woocommerce_cart_emptied', [ $this, 'clear_cart_totals_currency' ] );
 
-		$is_frontend_request = ! is_admin() && ! defined( 'DOING_CRON' ) && ! Utils::is_admin_api_request();
+		$is_frontend_request = ! Utils::is_admin_request() && ! defined( 'DOING_CRON' ) && ! Utils::is_admin_api_request();
 
 		if ( $is_frontend_request || Utils::is_store_api_request() ) {
 			// Make sure that this runs after the main init function.
@@ -242,29 +394,145 @@ class MultiCurrency {
 			add_action( 'init', [ $this, 'update_selected_currency_by_geolocation' ], 12 );
 			add_action( 'init', [ $this, 'possible_simulation_activation' ], 13 );
 			add_action( 'woocommerce_created_customer', [ $this, 'set_new_customer_currency_meta' ] );
+			// get_woocommerce_currency() reflects the selected currency only here; the late priority runs after other cart-loaded callbacks.
+			add_action( 'woocommerce_cart_loaded_from_session', [ $this, 'maybe_recalculate_cart_for_currency' ], PHP_INT_MAX );
 		}
 
-		if ( ! Utils::is_store_batch_request() && ! Utils::is_store_api_request() && WC()->is_rest_api_request() ) {
-			if ( isset( $_GET['currency'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
-				$get_currency_from_query_param = function () {
-					$currency = sanitize_text_field( wp_unslash( $_GET['currency'] ) ); // phpcs:ignore WordPress.Security.NonceVerification
-					return strtoupper( $currency );
-				};
-				add_filter( self::FILTER_PREFIX . 'override_selected_currency', $get_currency_from_query_param );
-			} else {
-				// If the request is a REST API request, ensure we default to the store currency and leave price as-is.
-				add_filter( self::FILTER_PREFIX . 'should_return_store_currency', '__return_true' );
-				add_filter( self::FILTER_PREFIX . 'should_convert_product_price', '__return_false' );
-				$get_default_currency_code = function () {
-					return $this->get_default_currency()->get_code();
-				};
-				add_filter( self::FILTER_PREFIX . 'override_selected_currency', $get_default_currency_code );
+		if ( WC()->is_rest_api_request() ) {
+			if ( ! Utils::is_store_batch_request() && ! Utils::is_store_api_request() ) {
+				$this->rest_api_overrides = isset( $_GET['currency'] ) // phpcs:ignore WordPress.Security.NonceVerification
+					? [
+						self::FILTER_PREFIX . 'override_selected_currency' => function () {
+							return strtoupper( sanitize_text_field( wp_unslash( $_GET['currency'] ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
+						},
+					]
+					: [
+						// Non-Store-API REST: default to the store currency, leave prices as-is.
+						self::FILTER_PREFIX . 'should_return_store_currency' => function () {
+							return true;
+						},
+						self::FILTER_PREFIX . 'should_convert_product_price' => function () {
+							return false;
+						},
+						self::FILTER_PREFIX . 'override_selected_currency' => function () {
+							return $this->get_default_currency()->get_code();
+						},
+					];
+				foreach ( $this->rest_api_overrides as $filter => $callback ) {
+					add_filter( $filter, $callback );
+				}
 			}
+		}
+
+		if ( WC()->is_rest_api_request() || ! empty( $_POST['rest_route'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+			// The URL doesn't always name the route, so undo the overrides once a Store API route matches.
+			// Priority 9: before other hooks here read the currency.
+			add_filter( 'rest_request_before_callbacks', [ $this, 'maybe_restore_selected_currency_for_store_api_route' ], 9, 3 );
 		}
 
 		add_filter( 'wcpay_payment_fields_js_config', [ $this, 'add_props_to_wcpay_js_config' ] );
 
 		$this->currency_switcher_block->init_hooks();
+	}
+
+	/**
+	 * Treats the request as a Store API request once WordPress has matched it, or a request batched in it, to a
+	 * Store API route, even though its URL didn't look like one (see `Utils::set_matched_store_api_route()`).
+	 *
+	 * Store API routes load and save the shopper's cart, so they must run in the shopper's selected currency:
+	 * the store-currency overrides that `init_hooks()` sets up for other REST API requests are removed, and the
+	 * frontend price and currency hooks are registered as they would be for a Store API request.
+	 *
+	 * @param mixed           $response Result to send to the client.
+	 * @param mixed           $handler  Route handler used for the request.
+	 * @param WP_REST_Request $request  Request used to generate the response.
+	 *
+	 * @return mixed The unchanged response.
+	 */
+	public function maybe_restore_selected_currency_for_store_api_route( $response, $handler, $request ) {
+		// Namespace hard-coded (WC's Store API list isn't public API). Add `wc/ucp/` and any future Store API
+		// namespace here when it ships in a supported WC version.
+		if ( Utils::is_store_api_request() || 0 !== stripos( $request->get_route(), '/wc/store/' ) ) {
+			return $response;
+		}
+
+		// Set the flag before the hooks below, which read it.
+		Utils::set_matched_store_api_route( true );
+
+		// Clear the flag when this request finishes — a nested Store API request (e.g. WooPay building its session)
+		// must not leave the surrounding request reclassified. `rest_request_after_callbacks` also fires for nested
+		// requests, so remember which request set the flag and let only that one clear it.
+		$this->matched_store_api_request = $request;
+		add_filter( 'rest_request_after_callbacks', [ $this, 'reset_matched_store_api_route' ], 10, 3 );
+
+		// Remove by reference (not by name) the overrides this instance added.
+		foreach ( $this->rest_api_overrides as $filter => $callback ) {
+			remove_filter( $filter, $callback );
+		}
+		$this->rest_api_overrides = [];
+
+		add_action( 'woocommerce_created_customer', [ $this, 'set_new_customer_currency_meta' ] );
+
+		// Enable the frontend price/currency hooks `init_hooks()` skipped, and select the shopper's currency.
+		// `?currency=` isn't re-applied here: `update_selected_currency_by_url()` already saved it where it applies.
+		//
+		// Select twice, because the session that renders the response depends on the request type: a cookie-session
+		// request already has its session active, but a Cart-Token Store API request loads its session later, in the
+		// route callback (`AbstractCartRoute::load_cart_session()`). The inline call reaches the former;
+		// `woocommerce_cart_loaded_from_session` reaches the latter, after its cart items load. Geolocation no-ops once a
+		// currency is set, so running on both is harmless.
+		if ( $this->init_completed ) {
+			$this->enable_server_price_hooks();
+			$this->update_selected_currency_by_geolocation();
+			add_action( 'woocommerce_cart_loaded_from_session', [ $this, 'select_currency_for_matched_store_api_route' ] );
+			// `init_hooks()` skips this while the request still looks like an admin API one.
+			add_action( 'woocommerce_cart_loaded_from_session', [ $this, 'maybe_recalculate_cart_for_currency' ], PHP_INT_MAX );
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Resets the "matched a Store API route" flag once the matched route's callbacks have run, so it does not
+	 * outlive the REST request that set it (see `maybe_restore_selected_currency_for_store_api_route()`).
+	 *
+	 * Only the flag is restored, by design: the shopper-currency hooks and removed overrides stay, so the rest of the
+	 * request (and later `batch/v1` sub-requests) keep using the shopper's currency rather than the store default.
+	 * Scoping the reset to restore per sub-request would instead run those later sub-requests in the store default.
+	 *
+	 * The deferred cart-load selection is also detached here so it does not outlive the route that armed it (for
+	 * example a route that never loads the cart).
+	 *
+	 * @param mixed                 $response Result to send to the client.
+	 * @param mixed                 $handler  Route handler used for the request.
+	 * @param \WP_REST_Request|null $request The request whose callbacks just ran.
+	 *
+	 * @return mixed The unchanged response.
+	 */
+	public function reset_matched_store_api_route( $response, $handler = null, $request = null ) {
+		// Only the request that set the flag clears it; a nested request completing inside it leaves it set.
+		if ( null !== $request && $request !== $this->matched_store_api_request ) {
+			return $response;
+		}
+
+		Utils::set_matched_store_api_route( false );
+		$this->matched_store_api_request = null;
+		remove_action( 'woocommerce_cart_loaded_from_session', [ $this, 'select_currency_for_matched_store_api_route' ] );
+		remove_filter( 'rest_request_after_callbacks', [ $this, 'reset_matched_store_api_route' ], 10 );
+		return $response;
+	}
+
+	/**
+	 * Re-selects the shopper's currency once the cart has loaded from its session, on the Cart-Token session that
+	 * renders the response. Armed by `maybe_restore_selected_currency_for_store_api_route()` (which explains the
+	 * two-step selection) and detached by `reset_matched_store_api_route()`.
+	 *
+	 * @return void
+	 */
+	public function select_currency_for_matched_store_api_route() {
+		// The currency was resolved from the session before this one, and geolocation no-ops when this one has its own.
+		$this->frontend_currencies->selected_currency_changed();
+		$this->update_selected_currency_by_geolocation();
 	}
 
 	/**
@@ -274,21 +542,44 @@ class MultiCurrency {
 	 * @return void
 	 */
 	public function init() {
+		// init() runs on the `init` action and lazily from the getters below. A caller that reaches
+		// a getter before `init` fires would otherwise initialize twice, leaving two sets of price
+		// and currency objects hooked at the same priority.
+		if ( $this->init_ran ) {
+			// In cache-optimized mode, a getter can trigger init() before the WooCommerce session
+			// exists, which selects async rendering. Once the session is available, switch to
+			// server-side prices so the visitor's selected currency is honoured for the rest of the
+			// request. Outside cache-optimized mode the first call already registered server-side
+			// hooks, so a repeated call leaves them alone.
+			if ( $this->init_completed && $this->is_cache_optimized_mode() && ! $this->should_use_async_rendering() ) {
+				$this->enable_server_price_hooks();
+			}
+			return;
+		}
+
+		$this->init_ran = true;
+
+		// The lazy-initializing getters call init() on demand, and any code path can reach them through
+		// WC_Payments_Multi_Currency() regardless of the feature flag. Refuse to initialize when the module
+		// is disabled, so a disabled module never registers the frontend currency and price hooks.
+		if ( ! static::is_enabled() ) {
+			$this->set_inert_state();
+			return;
+		}
+
 		// If the store currency is not in the list of available WooCommerce currencies
 		// (e.g. a custom currency was removed), bail out to avoid fatal errors.
 		// Multi-Currency cannot function without a valid base currency.
-		if ( ! array_key_exists( get_woocommerce_currency(), get_woocommerce_currencies() ) ) {
+		$store_currency = $this->get_store_currency_code();
+		if ( ! array_key_exists( $store_currency, get_woocommerce_currencies() ) ) {
 			Logger::error(
 				sprintf(
 					'Multi-Currency disabled: store currency "%s" is not a recognized WooCommerce currency. '
 					. 'A custom currency may have been removed. Update the currency at WooCommerce → Settings → General.',
-					get_woocommerce_currency()
+					$store_currency
 				)
 			);
-			// Initialize properties to safe defaults so lazy-init getters and
-			// later init-hook callbacks don't re-trigger init() or fatal.
-			$this->available_currencies = [];
-			$this->enabled_currencies   = [];
+			$this->set_inert_state();
 			return;
 		}
 
@@ -311,15 +602,17 @@ class MultiCurrency {
 
 		$admin_notices = new AdminNotices();
 		$user_settings = new UserSettings( $this );
-		new Analytics( $this, $this->settings_service );
+		$analytics     = new Analytics( $this, $this->settings_service );
 
-		$this->frontend_prices     = new FrontendPrices( $this, $this->compatibility );
-		$this->frontend_currencies = new FrontendCurrencies( $this, $this->localization_service, $this->utils, $this->compatibility );
-		$this->tracking            = new Tracking( $this );
+		$this->build_frontend_objects();
+		$this->tracking = new Tracking( $this );
 
 		// Init all the hooks.
 		$admin_notices->init_hooks();
 		$user_settings->init_hooks();
+		$analytics->init_hooks();
+		// In every context, the storefront included, and before the storefront price hooks below.
+		$this->frontend_currencies->init_order_hooks();
 
 		// Use async (client-side) rendering only when should_use_async_rendering()
 		// is true: cache-optimized mode, no active session, and not a Store API
@@ -336,8 +629,7 @@ class MultiCurrency {
 		}
 
 		if ( ! $use_async_rendering || $has_pending_currency_switch ) {
-			$this->frontend_prices->init_hooks();
-			$this->frontend_currencies->init_hooks();
+			$this->enable_server_price_hooks();
 		}
 
 		$this->tracking->init_hooks();
@@ -358,6 +650,7 @@ class MultiCurrency {
 		add_action( 'woocommerce_order_status_changed', [ $this, 'maybe_update_customer_currencies_option' ] );
 
 		static::$is_initialized = true;
+		$this->init_completed   = true;
 	}
 
 	/**
@@ -366,15 +659,15 @@ class MultiCurrency {
 	 * @return void
 	 */
 	public function init_rest_api() {
-		// Ensures we are not initializing our REST during `rest_preload_api_request`.
-		// When constructors signature changes, in manual update scenarios we were run into fatals.
-		// Those fatals are not critical, but it causes hickups in release process as catches unnecessary attention.
-		if ( function_exists( 'get_current_screen' ) && get_current_screen() ) {
-			return;
+		// Catch fatals from controller constructor signature changes when old and new code mix
+		// during a manual plugin update. Routes must otherwise always register: internal REST
+		// requests dispatched with an admin screen set 404 without them.
+		try {
+			$api_controller = new RestController( $this );
+			$api_controller->register_routes();
+		} catch ( \Throwable $e ) {
+			Logger::error( 'Failed to register REST controller: ' . $e->getMessage() );
 		}
-
-		$api_controller = new RestController( $this );
-		$api_controller->register_routes();
 	}
 
 	/**
@@ -468,14 +761,14 @@ class MultiCurrency {
 		// return any data we have cached (expired or not) or null.
 		if ( ! $this->payments_api_client->is_server_connected() || ! $this->payments_account->is_provider_connected() || $this->payments_account->is_account_rejected() ) {
 			$cached_data = $this->cache->get( MultiCurrencyCacheInterface::CURRENCIES_KEY, true );
-			return $cached_data ?? null;
+			return $cached_data;
 		}
 
 		return $this->cache->get_or_add(
 			MultiCurrencyCacheInterface::CURRENCIES_KEY,
 			function () {
 				try {
-					$currency_data = $this->payments_api_client->get_currency_rates( strtolower( get_woocommerce_currency() ) );
+					$currency_data = $this->payments_api_client->get_currency_rates( strtolower( $this->get_store_currency_code() ) );
 					return [
 						'currencies' => $currency_data,
 						'updated'    => time(),
@@ -514,6 +807,10 @@ class MultiCurrency {
 	 * @return FrontendPrices
 	 */
 	public function get_frontend_prices(): FrontendPrices {
+		if ( null === $this->frontend_prices ) {
+			$this->init();
+		}
+
 		return $this->frontend_prices;
 	}
 
@@ -523,6 +820,10 @@ class MultiCurrency {
 	 * @return FrontendCurrencies
 	 */
 	public function get_frontend_currencies(): FrontendCurrencies {
+		if ( null === $this->frontend_currencies ) {
+			$this->init();
+		}
+
 		return $this->frontend_currencies;
 	}
 
@@ -544,12 +845,8 @@ class MultiCurrency {
 	 * @return string The widget markup.
 	 */
 	public function get_switcher_widget_markup( array $instance = [], array $args = [] ): string {
-		/**
-		 * The spl_object_hash function is used here due to we register the widget with an instance of the widget and
-		 * not the class name of the widget. WordPress core takes the instance and passes it through spl_object_hash
-		 * to get a hash and adds that as the widget's name in the $wp_widget_factory->widgets[] array. In order to
-		 * call the_widget, you need to have the name of the widget, so we get the instance and hash to use.
-		 */
+		global $wp_widget_factory;
+
 		ob_start();
 
 		$currency_switcher_widget = $this->get_currency_switcher_widget();
@@ -565,9 +862,29 @@ class MultiCurrency {
 			return ob_get_clean();
 		}
 
+		/*
+		 * WordPress changed instance widget keys from spl_object_hash() to spl_object_id() in 7.1.
+		 * Find the exact registered instance instead of reproducing WordPress's key generation.
+		 */
+		$widget_key = array_search( $currency_switcher_widget, $wp_widget_factory->widgets, true );
+
 		the_widget(
-			spl_object_hash( $currency_switcher_widget ),
+			$widget_key,
+			/**
+			 * Filters the instance settings passed to the currency switcher theme widget.
+			 *
+			 * @since 3.0.0
+			 *
+			 * @param array $instance The widget instance settings.
+			 */
 			apply_filters( self::FILTER_PREFIX . 'theme_widget_instance', $instance ),
+			/**
+			 * Filters the args passed to the currency switcher theme widget.
+			 *
+			 * @since 3.0.0
+			 *
+			 * @param array $args The widget display args.
+			 */
 			apply_filters( self::FILTER_PREFIX . 'theme_widget_args', $args )
 		);
 		return ob_get_clean();
@@ -697,7 +1014,7 @@ class MultiCurrency {
 			$this->init();
 		}
 
-		return $this->default_currency ?? new Currency( $this->localization_service, get_woocommerce_currency() );
+		return $this->default_currency ?? new Currency( $this->localization_service, $this->get_store_currency_code() );
 	}
 
 	/**
@@ -753,15 +1070,82 @@ class MultiCurrency {
 	}
 
 	/**
+	 * Gets an explicit shopper or compatibility currency selection, if one exists.
+	 *
+	 * Unlike get_selected_currency(), this does not fall back to the store currency. Null means
+	 * Multi-Currency has nothing of its own to assert, so a third-party `woocommerce_currency`
+	 * filter should be left alone.
+	 *
+	 * A compatibility override always counts while its currency is enabled. The Subscriptions compatibility's own
+	 * override also counts after the merchant disables that currency, as long as it is still available and has a known
+	 * exchange rate: a cart rebuilt from a subscription or order keeps that order's amounts, so it keeps the order's
+	 * currency too.
+	 *
+	 * A stored session or user-meta code only counts when more than one currency is enabled: with a
+	 * single currency nothing could have been selected, so a stored code is stale state (an old
+	 * `?currency=` link, meta from a time the store had more currencies), not a choice to assert over
+	 * other plugins' filters.
+	 *
+	 * A stored code for a currency with no known exchange rate doesn't count either, until a rate is known.
+	 *
+	 * @return Currency|null
+	 */
+	public function get_explicit_selected_currency(): ?Currency {
+		$enabled_currencies = $this->get_enabled_currencies();
+		$override_code      = $this->compatibility->override_selected_currency();
+
+		if ( $override_code ) {
+			return $enabled_currencies[ $override_code ] ?? $this->get_disabled_subscription_currency( $override_code );
+		}
+
+		if ( count( $enabled_currencies ) < 2 ) {
+			return null;
+		}
+
+		$stored_code = $this->get_stored_currency_code();
+
+		if ( null === $stored_code || '' === $stored_code ) {
+			return null;
+		}
+
+		if ( isset( $this->currencies_without_rate[ $stored_code ] ) ) {
+			return null;
+		}
+
+		return $enabled_currencies[ $stored_code ] ?? null;
+	}
+
+	/**
 	 * Gets the user selected currency, or `$default_currency` if is not set.
 	 *
 	 * @return Currency
 	 */
 	public function get_selected_currency(): Currency {
-		$multi_currency_code = $this->compatibility->override_selected_currency();
-		$currency_code       = $multi_currency_code ? $multi_currency_code : $this->get_stored_currency_code();
+		return $this->get_explicit_selected_currency() ?? $this->get_default_currency();
+	}
 
-		return $this->get_enabled_currencies()[ $currency_code ] ?? $this->get_default_currency();
+	/**
+	 * Gets the available currency for an override code the Subscriptions compatibility supplied, enabled or not.
+	 *
+	 * A disabled currency has no manual rate, so without a fetched rate the cart's other prices would be converted
+	 * at the 1.0 placeholder. Such a currency doesn't count, as for a stored selection.
+	 *
+	 * @param mixed $code The override code, which is not an enabled currency.
+	 *
+	 * @return Currency|null Null if another source supplied the code, or the currency isn't available or has no rate.
+	 */
+	private function get_disabled_subscription_currency( $code ): ?Currency {
+		foreach ( $this->compatibility->get_compatibility_classes() as $compatibility_class ) {
+			if ( $compatibility_class instanceof WooCommerceSubscriptions && $compatibility_class->is_overridden_currency( $code ) ) {
+				if ( isset( $this->currencies_without_rate[ $code ] ) ) {
+					return null;
+				}
+
+				return $this->get_available_currencies()[ $code ] ?? null;
+			}
+		}
+
+		return null;
 	}
 
 	/**
@@ -797,7 +1181,9 @@ class MultiCurrency {
 			WC()->initialize_session();
 		}
 
-		if ( $this->get_stored_currency_code() !== $code && $persist_change ) {
+		$currency_changed = $this->get_stored_currency_code() !== $code;
+
+		if ( $currency_changed && $persist_change ) {
 			$this->frontend_currencies->clear_url_price_params();
 		}
 
@@ -811,11 +1197,14 @@ class MultiCurrency {
 			update_user_meta( $user_id, self::CURRENCY_META_KEY, $currency->get_code() );
 		}
 
-		// Recalculate cart when currency changes.
-		if ( did_action( 'wp_loaded' ) ) {
-			$this->recalculate_cart();
-		} else {
-			add_action( 'wp_loaded', [ $this, 'recalculate_cart' ] );
+		// Recalculate now if the cart is already loaded; otherwise the currency stamp lets a later
+		// load detect the stale totals (e.g. Store API requests that load the cart later or not at all).
+		if ( $currency_changed ) {
+			if ( did_action( 'woocommerce_cart_loaded_from_session' ) ) {
+				$this->recalculate_cart();
+			} else {
+				$this->currency_changed_before_cart_load = true;
+			}
 		}
 	}
 
@@ -829,7 +1218,12 @@ class MultiCurrency {
 			return;
 		}
 
-		$this->update_selected_currency( sanitize_text_field( wp_unslash( $_GET['currency'] ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		$code = strtoupper( sanitize_text_field( wp_unslash( $_GET['currency'] ) ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		$this->update_selected_currency( $code );
+
+		if ( isset( $this->get_enabled_currencies()[ $code ] ) && ! did_action( 'woocommerce_cart_loaded_from_session' ) ) {
+			$this->currency_changed_before_cart_load = true;
+		}
 	}
 
 	/**
@@ -843,15 +1237,16 @@ class MultiCurrency {
 			return;
 		}
 
+		// Display notice, prevent duplicates in simulation. Registered before the async check below,
+		// so unhooking this one callback hides the notice in both rendering modes.
+		if ( ! has_action( 'wp_footer', [ $this, 'display_geolocation_currency_update_notice' ] ) ) {
+			add_action( 'wp_footer', [ $this, 'display_geolocation_currency_update_notice' ] );
+		}
+
 		// When async rendering handles pricing, currency switching is done
 		// client-side via the JS renderer. Skip server-side geolocation.
 		if ( $this->should_use_async_rendering() ) {
 			return;
-		}
-
-		// Display notice, prevent duplicates in simulation.
-		if ( ! has_action( 'wp_footer', [ $this, 'display_geolocation_currency_update_notice' ] ) ) {
-			add_action( 'wp_footer', [ $this, 'display_geolocation_currency_update_notice' ] );
 		}
 
 		// Update currency only if it's already not set.
@@ -874,20 +1269,28 @@ class MultiCurrency {
 	 * @return mixed The configured value.
 	 */
 	public function get_apply_charm_only_to_products() {
+		/**
+		 * Filters whether charm pricing should only be applied to products.
+		 *
+		 * @since 2.6.0
+		 *
+		 * @param bool $apply_only_to_products Whether to apply charm pricing only to products. Default true.
+		 */
 		return apply_filters( self::FILTER_PREFIX . 'apply_charm_only_to_products', true );
 	}
 
 	/**
 	 * Gets the converted price using the current currency with the rounding and charm pricing settings.
 	 *
-	 * @param mixed  $price The price to be converted.
-	 * @param string $type The type of price being converted. One of 'product', 'shipping', 'tax', 'coupon', or 'exchange_rate'.
+	 * @param mixed         $price    The price to be converted.
+	 * @param string        $type     The type of price being converted. One of 'product', 'shipping', 'tax', 'coupon', or 'exchange_rate'.
+	 * @param Currency|null $currency The currency to convert the price to. Defaults to the selected currency.
 	 *
 	 * @return float The converted price.
 	 */
-	public function get_price( $price, string $type ): float {
+	public function get_price( $price, string $type, ?Currency $currency = null ): float {
 		$supported_types = [ 'product', 'shipping', 'tax', 'coupon', 'exchange_rate' ];
-		$currency        = $this->get_selected_currency();
+		$currency        = $currency ?? $this->get_selected_currency();
 
 		if ( ! in_array( $type, $supported_types, true ) || $currency->get_is_default() ) {
 			return (float) $price;
@@ -935,13 +1338,21 @@ class MultiCurrency {
 			$from_currency = $this->get_default_currency()->get_code();
 		}
 
-		// We throw an exception if either of the currencies are not enabled.
+		// We throw an exception if either of the currencies is not enabled, unless it is the selected currency: a cart
+		// rebuilt from a subscription keeps the subscription's currency selected after the merchant disables it.
 		$to_currency   = strtoupper( $to_currency );
 		$from_currency = strtoupper( $from_currency );
 		foreach ( [ $to_currency, $from_currency ] as $code ) {
-			if ( ! isset( $enabled_currencies[ $code ] ) ) {
+			if ( isset( $enabled_currencies[ $code ] ) ) {
+				continue;
+			}
+
+			$selected_currency = $this->get_explicit_selected_currency();
+			if ( null === $selected_currency || $selected_currency->get_code() !== $code ) {
 				$this->log_and_throw_invalid_currency_exception( __FUNCTION__, $code );
 			}
+
+			$enabled_currencies[ $code ] = $selected_currency;
 		}
 
 		// Get the rates.
@@ -972,6 +1383,247 @@ class MultiCurrency {
 	}
 
 	/**
+	 * Records the currency the saved cart totals were calculated in, so a later load can detect
+	 * stale totals. Runs in every context, after WC_Cart_Session::set_session().
+	 *
+	 * @param \WC_Cart|null $cart The cart whose totals were calculated.
+	 *
+	 * @return void
+	 */
+	public function record_cart_totals_currency( $cart = null ) {
+		if ( ! $cart instanceof \WC_Cart || WC()->cart !== $cart || ! isset( WC()->session ) ) {
+			return;
+		}
+
+		$saved_totals                   = WC()->session->get( 'cart_totals' );
+		$this->main_cart_in_calculation = null;
+
+		// Requests that skip saving the cart (e.g. `woocommerce_cart_session_initialize` returning false) keep older totals
+		// in the session, which this calculation's currency doesn't describe. Without a stamp, the next load recalculates.
+		// Totals the main cart saved during this calculation are stamped even if a later callback (e.g. store credit or a
+		// fee plugin after priority 1000) changed its in-memory totals: they were calculated in this currency, and treating
+		// them as stale would recalculate the cart on every load. They count only while the session still holds exactly
+		// them, because another cart's session save fires the same action and can overwrite them.
+		$saved_by_main_cart = null !== $this->main_cart_totals_saved_in_calculation && $saved_totals === $this->main_cart_totals_saved_in_calculation;
+		if ( ! $saved_by_main_cart && $saved_totals !== $cart->get_totals() ) {
+			$this->clear_cart_totals_currency();
+			return;
+		}
+
+		WC()->session->set(
+			self::CART_TOTALS_STAMP_SESSION_KEY,
+			[
+				'currency'    => get_woocommerce_currency(),
+				'totals_hash' => $this->get_cart_totals_hash( $saved_totals ),
+			]
+		);
+		$this->clear_legacy_cart_totals_stamp();
+		$this->clear_stale_totals_markers();
+	}
+
+	/**
+	 * Starts tracking whether the main cart's totals are saved during this calculation.
+	 *
+	 * @param \WC_Cart|null $cart The cart about to be calculated.
+	 *
+	 * @return void
+	 */
+	public function start_cart_totals_calculation( $cart = null ) {
+		if ( $cart instanceof \WC_Cart && WC()->cart === $cart ) {
+			$this->main_cart_in_calculation              = $cart;
+			$this->main_cart_totals_saved_in_calculation = null;
+		}
+	}
+
+	/**
+	 * Notes the totals WC_Cart_Session::set_session() saved for the main cart during a cart calculation.
+	 *
+	 * `woocommerce_cart_updated` doesn't say which cart was saved, so a save counts as the main cart's only when the
+	 * session now holds the main cart's totals.
+	 *
+	 * @return void
+	 */
+	public function note_cart_totals_saved() {
+		if ( ! doing_action( 'woocommerce_after_calculate_totals' ) || null === $this->main_cart_in_calculation ) {
+			return;
+		}
+
+		// WC_Cart_Session::set_session() fires this right after writing to the session, so the session exists.
+		$saved_totals = WC()->session->get( 'cart_totals' );
+		if ( $this->main_cart_in_calculation->get_totals() === $saved_totals ) {
+			$this->main_cart_totals_saved_in_calculation = $saved_totals;
+		}
+	}
+
+	/**
+	 * Clears the cart totals stamp: when the cart is emptied, so it doesn't keep an otherwise empty session alive, and
+	 * whenever the saved totals are not the ones just calculated.
+	 *
+	 * @return void
+	 */
+	public function clear_cart_totals_currency() {
+		if ( isset( WC()->session ) ) {
+			WC()->session->__unset( self::CART_TOTALS_STAMP_SESSION_KEY );
+			$this->clear_legacy_cart_totals_stamp();
+		}
+	}
+
+	/**
+	 * Clears the two stamp keys 11.3.0 wrote. A session that still has them but no stamp in the current format counts as
+	 * unstamped, so its next load that can recalculate does, and stamps it in the current format.
+	 *
+	 * @return void
+	 */
+	private function clear_legacy_cart_totals_stamp() {
+		WC()->session->__unset( self::CART_TOTALS_CURRENCY_SESSION_KEY );
+		WC()->session->__unset( self::CART_TOTALS_HASH_SESSION_KEY );
+	}
+
+	/**
+	 * Whether the stamp says the saved cart totals were calculated in the currency now in effect, and the session still
+	 * holds exactly those totals.
+	 *
+	 * @param mixed $stamp The cart totals stamp from the session.
+	 *
+	 * @return bool
+	 */
+	private function is_cart_totals_stamp_current( $stamp ): bool {
+		return is_array( $stamp )
+			&& get_woocommerce_currency() === ( $stamp['currency'] ?? null )
+			&& $this->get_cart_totals_hash( WC()->session->get( 'cart_totals' ) ) === ( $stamp['totals_hash'] ?? null );
+	}
+
+	/**
+	 * Returns a hash of saved cart totals, to tell whether they are the totals the currency stamp was recorded for.
+	 *
+	 * @param mixed $totals The cart totals.
+	 *
+	 * @return string
+	 */
+	private function get_cart_totals_hash( $totals ): string {
+		return md5( (string) wp_json_encode( $totals ) );
+	}
+
+	/**
+	 * Recalculates the loaded cart when its totals were calculated in a different currency than
+	 * the one now in effect, so stale totals cannot be reused under the new currency.
+	 *
+	 * @return void
+	 */
+	public function maybe_recalculate_cart_for_currency() {
+		// calculate_totals() returns before stamping an empty cart, so it would recalculate on every load. Removing the
+		// last item doesn't empty_cart(), so drop the stamp here too.
+		if ( WC()->cart->is_empty() ) {
+			$this->clear_cart_totals_currency();
+			$this->clear_stale_totals_markers();
+			return;
+		}
+
+		// Without saved totals (a new session or a restored persistent cart), WooCommerce calculates them right after this hook.
+		if ( null === WC()->session->get( 'cart_totals' ) ) {
+			return;
+		}
+
+		// Nothing stamps or clears the totals on requests where Multi-Currency doesn't run, so totals saved there (e.g.
+		// in the store currency while the merchant had it switched off) keep an older stamp. The hash tells them apart.
+		$stamp = WC()->session->get( self::CART_TOTALS_STAMP_SESSION_KEY );
+		if ( $this->is_cart_totals_stamp_current( $stamp ) ) {
+			return;
+		}
+
+		// Shipping rates cached with stale totals can be stale too, without WooCommerce's package hash showing it: code
+		// that doesn't mark packages with the currency (e.g. a release the store was rolled back to, or Multi-Currency
+		// switched off) caches a rate in one currency that an unmarked store-currency package can match. Dropping them
+		// costs no calculation here; the next one rebuilds them. They're dropped once per stale state: if something keeps
+		// the stamp from being recorded, the rates rebuilt for the same totals stay cached instead of being requested from
+		// live-rate carriers again on every calculation.
+		$stale_state = $this->get_cart_totals_hash(
+			[
+				get_woocommerce_currency(),
+				$stamp,
+				WC()->session->get( 'cart_totals' ),
+			]
+		);
+		if ( WC()->session->get( self::STALE_TOTALS_RATES_DROPPED_SESSION_KEY ) !== $stale_state ) {
+			$this->clear_cached_shipping_rates();
+			WC()->session->set( self::STALE_TOTALS_RATES_DROPPED_SESSION_KEY, $stale_state );
+		}
+
+		if ( ! $this->currency_changed_before_cart_load && ! $this->is_rest_request() ) {
+			// Page views only display the saved totals, and a throwing third-party calculation here would fail every one of
+			// them. AJAX requests can use the totals without calculating them (payment buttons read them over `wc-ajax` to
+			// create the payment), so they recalculate, failing rather than letting a payment use the stale totals.
+			if ( ! wp_doing_ajax() ) {
+				return;
+			}
+
+			// The classic mini-cart refresh runs on page views and only displays the totals, so it recalculates once per
+			// stale state: a calculation that keeps failing fails one refresh, not every page. Its own key, because page
+			// views note the stale state for the shipping rates too.
+			if ( $this->is_cart_fragments_request() ) {
+				if ( WC()->session->get( self::STALE_TOTALS_FRAGMENTS_RECALCULATED_SESSION_KEY ) === $stale_state ) {
+					return;
+				}
+				WC()->session->set( self::STALE_TOTALS_FRAGMENTS_RECALCULATED_SESSION_KEY, $stale_state );
+			}
+		}
+
+		$this->recalculate_cart();
+	}
+
+	/**
+	 * Forgets the stale totals states noted for dropping shipping rates and for the mini-cart refresh.
+	 *
+	 * @return void
+	 */
+	private function clear_stale_totals_markers() {
+		WC()->session->__unset( self::STALE_TOTALS_RATES_DROPPED_SESSION_KEY );
+		WC()->session->__unset( self::STALE_TOTALS_FRAGMENTS_RECALCULATED_SESSION_KEY );
+	}
+
+	/**
+	 * Whether the cart is loading for the classic mini-cart refresh (`?wc-ajax=get_refreshed_fragments`).
+	 *
+	 * @return bool
+	 */
+	private function is_cart_fragments_request(): bool {
+		// The cart loads on `wp_loaded`, before WordPress parses the `wc-ajax` query var, so read the request the way
+		// WC_AJAX::define_ajax() does.
+		return isset( $_GET['wc-ajax'] ) && 'get_refreshed_fragments' === sanitize_text_field( wp_unslash( $_GET['wc-ajax'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+
+	/**
+	 * Drops the shipping rates WooCommerce cached in the session for the cart's packages.
+	 *
+	 * @return void
+	 */
+	private function clear_cached_shipping_rates() {
+		$session = WC()->session;
+		if ( ! method_exists( $session, 'get_session_data' ) ) {
+			return;
+		}
+
+		foreach ( array_keys( (array) $session->get_session_data() ) as $key ) {
+			if ( 0 === strpos( (string) $key, 'shipping_for_package_' ) ) {
+				$session->set( $key, null );
+			}
+		}
+	}
+
+	/**
+	 * Whether the cart is loading for a REST request, including one whose cart loads before `REST_REQUEST` is defined.
+	 *
+	 * @return bool
+	 */
+	private function is_rest_request(): bool {
+		if ( ( defined( 'REST_REQUEST' ) && REST_REQUEST ) || ! empty( $_REQUEST['rest_route'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+			return true;
+		}
+
+		return WC()->is_rest_api_request() || Utils::is_store_api_request();
+	}
+
+	/**
 	 * When an order is refunded, a new psuedo order is created to represent the refund.
 	 * We want to check if the original order was a multi-currency order, and if so, copy the meta data
 	 * to the new order.
@@ -990,7 +1642,15 @@ class MultiCurrency {
 			return;
 		}
 
-		$order_exchange_rate    = $order->get_meta( '_wcpay_multi_currency_order_exchange_rate', true );
+		$order_exchange_rate = $order->get_meta( '_wcpay_multi_currency_order_exchange_rate', true );
+
+		// Without the order rate, Multi-Currency did not convert the order, so neither the order nor the
+		// refund is a Multi-Currency order. Copying empty values would still make Analytics treat the
+		// refund as one and convert it with the Stripe rate, while the order stays unconverted.
+		if ( ! $order_exchange_rate ) {
+			return;
+		}
+
 		$stripe_exchange_rate   = $order->get_meta( '_wcpay_multi_currency_stripe_exchange_rate', true );
 		$order_default_currency = $order->get_meta( '_wcpay_multi_currency_order_default_currency', true );
 
@@ -1008,41 +1668,133 @@ class MultiCurrency {
 	 * automatic currency switch.
 	 */
 	public function display_geolocation_currency_update_notice() {
-		$current_currency    = $this->get_selected_currency();
-		$store_currency      = get_option( 'woocommerce_currency' );
-		$country             = $this->geolocation->get_country_by_customer_location();
-		$geolocated_currency = $this->geolocation->get_currency_by_customer_location();
-		$currencies          = get_woocommerce_currencies();
-
-		// Don't run next checks if simulation is enabled.
-		if ( ! $this->is_simulation_enabled() ) {
-			// Do not display notice if using the store's default currency.
-			if ( $store_currency === $current_currency->get_code() ) {
-				return;
-			}
-
-			// Do not display notice for other currencies than geolocated.
-			if ( $current_currency->get_code() !== $geolocated_currency ) {
-				return;
-			}
+		// A cached page is shared by visitors from every country, so it only carries a template for
+		// the async renderer to fill in. A <template>'s content is inert, so WooCommerce's store
+		// notice script doesn't find it and show it before the renderer knows the visitor's country.
+		if ( $this->should_use_async_rendering() ) {
+			// The markup is escaped as it's built.
+			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			echo '<template id="wcpay-geolocation-notice">' . $this->get_geolocation_notice_template() . '</template>';
+			return;
 		}
 
-		$message = sprintf(
+		$current_currency = $this->get_selected_currency();
+
+		// Don't run next checks if simulation is enabled.
+		if ( ! $this->is_simulation_enabled() && ! $this->is_geolocated_currency_switch( $current_currency->get_code() ) ) {
+			return;
+		}
+
+		$notice = $this->get_geolocation_notice( $current_currency );
+
+		// The markup is escaped as it's built.
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		echo $this->get_geolocation_notice_markup( $notice['message'], $notice['id'] );
+	}
+
+	/**
+	 * Gets the geolocation notice markup with empty slots for the country and currency names.
+	 *
+	 * @return string
+	 */
+	private function get_geolocation_notice_template(): string {
+		$message = $this->get_geolocation_notice_message(
+			'<span data-wcpay-notice-country></span>',
+			'<span data-wcpay-notice-currency></span>'
+		);
+
+		return $this->get_geolocation_notice_markup( $message, '' );
+	}
+
+	/**
+	 * Whether the visitor sees a currency other than the store's because of their location.
+	 *
+	 * @param string $currency_code The visitor's selected currency code.
+	 *
+	 * @return bool
+	 */
+	private function is_geolocated_currency_switch( string $currency_code ): bool {
+		return get_option( 'woocommerce_currency' ) !== $currency_code
+			&& $this->geolocation->get_currency_by_customer_location() === $currency_code;
+	}
+
+	/**
+	 * Builds the geolocation notice for the visitor's country and the given currency.
+	 *
+	 * @param Currency $currency The currency the visitor was switched to.
+	 *
+	 * @return array{country_name: string, currency_name: string, message: string, id: string}
+	 */
+	private function get_geolocation_notice( Currency $currency ): array {
+		$country = $this->geolocation->get_country_by_customer_location();
+
+		// Cast the filtered names: a callback that forgets to return gives null, which the typed
+		// helpers below reject.
+
+		/**
+		 * Filters the country name shown in the currency switch notice.
+		 *
+		 * @since 3.1.0
+		 *
+		 * @param string $country_name The geolocated country name.
+		 */
+		$country_name = (string) apply_filters( self::FILTER_PREFIX . 'override_notice_country', WC()->countries->countries[ $country ] );
+
+		/**
+		 * Filters the currency name shown in the currency switch notice.
+		 *
+		 * @since 3.1.0
+		 *
+		 * @param string $currency_name The current currency name.
+		 */
+		$currency_name = (string) apply_filters( self::FILTER_PREFIX . 'override_notice_currency_name', $currency->get_name() );
+
+		$message = $this->get_geolocation_notice_message( $country_name, $currency_name );
+
+		return [
+			'country_name'  => $country_name,
+			'currency_name' => $currency_name,
+			'message'       => $message,
+			// WooCommerce's store notice script names the dismissal cookie after this ID, so it
+			// must stay the same wherever the notice renders for a dismissal to stick.
+			'id'            => md5( $message ) . '2',
+		];
+	}
+
+	/**
+	 * Builds the geolocation notice sentence.
+	 *
+	 * @param string $country_name  The visitor's country name.
+	 * @param string $currency_name The selected currency name.
+	 *
+	 * @return string
+	 */
+	private function get_geolocation_notice_message( string $country_name, string $currency_name ): string {
+		$store_currency = get_option( 'woocommerce_currency' );
+		$currencies     = get_woocommerce_currencies();
+
+		return sprintf(
 		/* translators: %1 User's country, %2 Selected currency name, %3 Default store currency name, %4 Link to switch currency */
 			__( 'We noticed you\'re visiting from %1$s. We\'ve updated our prices to %2$s for your shopping convenience. <a href="%4$s">Use %3$s instead.</a>', 'woocommerce-payments' ),
-			apply_filters( self::FILTER_PREFIX . 'override_notice_country', WC()->countries->countries[ $country ] ),
-			apply_filters( self::FILTER_PREFIX . 'override_notice_currency_name', $current_currency->get_name() ),
+			$country_name,
+			$currency_name,
 			esc_html( $currencies[ $store_currency ] ),
 			esc_url( '?currency=' . $store_currency )
 		);
+	}
 
-		$notice_id = md5( $message );
-
-		echo '<p class="woocommerce-store-notice demo_store" data-notice-id="' . esc_attr( $notice_id . 2 ) . '" style="display:none;">';
-		// No need to escape here as the contents of $message is already escaped.
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-		echo $message;
-		echo ' <a href="#" class="woocommerce-store-notice__dismiss-link">' . esc_html__( 'Dismiss', 'woocommerce-payments' ) . '</a></p>';
+	/**
+	 * Wraps the geolocation notice sentence in WooCommerce's store notice markup.
+	 *
+	 * @param string $message   The notice sentence.
+	 * @param string $notice_id The notice ID.
+	 *
+	 * @return string
+	 */
+	private function get_geolocation_notice_markup( string $message, string $notice_id ): string {
+		return '<p class="woocommerce-store-notice demo_store" data-notice-id="' . esc_attr( $notice_id ) . '" style="display:none;">'
+			. $message
+			. ' <a href="#" class="woocommerce-store-notice__dismiss-link">' . esc_html__( 'Dismiss', 'woocommerce-payments' ) . '</a></p>';
 	}
 
 	/**
@@ -1112,7 +1864,7 @@ class MultiCurrency {
 	 * @return string One of 'speed' or 'cache'.
 	 */
 	public function get_rendering_mode(): string {
-		return get_option( 'wcpay_multi_currency_rendering_mode', self::RENDERING_MODE_SPEED );
+		return get_option( self::RENDERING_MODE_OPTION, self::RENDERING_MODE_SPEED );
 	}
 
 	/**
@@ -1123,6 +1875,36 @@ class MultiCurrency {
 	public function is_cache_optimized_mode(): bool {
 		return \WC_Payments_Features::is_mc_cache_optimized_enabled()
 			&& self::RENDERING_MODE_CACHE === $this->get_rendering_mode();
+	}
+
+	/**
+	 * Auto-enables the cache-optimized rendering mode, once, on sites that benefit from it.
+	 *
+	 * Runs at most once per site (guarded by CACHE_AUTODETECT_DONE_OPTION). It only switches the
+	 * rendering mode to 'cache' when the merchant has never had a rendering mode written *and*
+	 * a high-confidence caching environment is detected. An existing rendering mode value is never
+	 * overridden — sites that have one fall back to the recommendation notice instead. See
+	 * should_recommend_cache_mode().
+	 *
+	 * @return void
+	 */
+	public function maybe_auto_enable_cache_rendering_mode() {
+		if ( 'yes' === get_option( self::CACHE_AUTODETECT_DONE_OPTION, 'no' ) ) {
+			return;
+		}
+
+		// Don't mark detection as done while the feature is disabled, so it can run if enabled later.
+		if ( ! \WC_Payments_Features::is_mc_cache_optimized_enabled() ) {
+			return;
+		}
+
+		// Only auto-enable when the merchant has never had a rendering mode written. Any stored value
+		// (including 'speed') means they have interacted with Store Settings, so we don't override it.
+		if ( false === get_option( self::RENDERING_MODE_OPTION, false ) && $this->caching_environment->is_page_caching_active() ) {
+			update_option( self::RENDERING_MODE_OPTION, self::RENDERING_MODE_CACHE );
+		}
+
+		update_option( self::CACHE_AUTODETECT_DONE_OPTION, 'yes' );
 	}
 
 	/**
@@ -1159,12 +1941,29 @@ class MultiCurrency {
 	}
 
 	/**
+	 * Whether to recommend switching to the cache-optimized rendering mode.
+	 *
+	 * True when the feature is available, the site is still on 'speed', a high-confidence caching
+	 * environment is detected, and the merchant has not dismissed the recommendation. Drives the
+	 * inline notice on the Store Settings page for sites that were not auto-enabled (i.e. they
+	 * already had a rendering mode stored). See maybe_auto_enable_cache_rendering_mode().
+	 *
+	 * @return bool
+	 */
+	private function should_recommend_cache_mode(): bool {
+		return \WC_Payments_Features::is_mc_cache_optimized_enabled()
+			&& self::RENDERING_MODE_SPEED === $this->get_rendering_mode()
+			&& 'yes' !== get_option( self::CACHE_RECOMMENDATION_DISMISSED_OPTION, 'no' )
+			&& $this->caching_environment->is_page_caching_active();
+	}
+
+	/**
 	 * Gets the public configuration data for the async price renderer.
 	 *
 	 * @return array The public config data including currencies, rates, and formatting.
 	 */
 	public function get_public_config(): array {
-		$enabled_currencies = $this->get_enabled_currencies();
+		$enabled_currencies = array_diff_key( $this->get_enabled_currencies(), $this->currencies_without_rate );
 		$default_currency   = $this->get_default_currency();
 
 		// Determine selected currency WITHOUT initializing a WC session.
@@ -1222,11 +2021,22 @@ class MultiCurrency {
 			];
 		}
 
+		$geolocation_notice = null;
+		if ( $this->is_using_auto_currency_switching() && $this->is_geolocated_currency_switch( $selected_code ) ) {
+			$notice             = $this->get_geolocation_notice( $enabled_currencies[ $selected_code ] );
+			$geolocation_notice = [
+				'country_name'  => \WC_Payments_Utils::decode_html_entities( $notice['country_name'] ),
+				'currency_name' => \WC_Payments_Utils::decode_html_entities( $notice['currency_name'] ),
+				'id'            => $notice['id'],
+			];
+		}
+
 		return [
 			'default_currency'    => $default_currency->get_code(),
 			'selected_currency'   => $selected_code,
 			'charm_only_products' => (bool) $charm_only_products,
 			'currencies'          => $currencies_data,
+			'geolocation_notice'  => $geolocation_notice,
 		];
 	}
 
@@ -1241,6 +2051,8 @@ class MultiCurrency {
 			$this->id . '_enable_storefront_switcher' => $this->is_using_storefront_switcher(),
 			'wcpay_multi_currency_rendering_mode'     => $this->get_rendering_mode(),
 			'is_cache_optimized_feature_enabled'      => \WC_Payments_Features::is_mc_cache_optimized_enabled(),
+			'should_recommend_cache_mode'             => $this->should_recommend_cache_mode(),
+			'cache_recommendation_dismissed'          => 'yes' === get_option( self::CACHE_RECOMMENDATION_DISMISSED_OPTION, 'no' ),
 			'site_theme'                              => wp_get_theme()->get( 'Name' ),
 			'date_format'                             => esc_attr( get_option( 'date_format', 'F j, Y' ) ),
 			'time_format'                             => esc_attr( get_option( 'time_format', 'g:i a' ) ),
@@ -1259,7 +2071,8 @@ class MultiCurrency {
 		$updateable_options = [
 			'wcpay_multi_currency_enable_auto_currency',
 			'wcpay_multi_currency_enable_storefront_switcher',
-			'wcpay_multi_currency_rendering_mode',
+			self::RENDERING_MODE_OPTION,
+			self::CACHE_RECOMMENDATION_DISMISSED_OPTION,
 		];
 
 		foreach ( $updateable_options as $key ) {
@@ -1270,8 +2083,15 @@ class MultiCurrency {
 			$value = sanitize_text_field( $params[ $key ] );
 
 			// Validate rendering mode to only accept known values.
-			if ( 'wcpay_multi_currency_rendering_mode' === $key
+			if ( self::RENDERING_MODE_OPTION === $key
 				&& ! in_array( $value, [ self::RENDERING_MODE_SPEED, self::RENDERING_MODE_CACHE ], true ) ) {
+				continue;
+			}
+
+			// Validate the cache recommendation dismissal flag to only accept known values.
+			// This method can be called outside the REST route, which enforces the enum.
+			if ( self::CACHE_RECOMMENDATION_DISMISSED_OPTION === $key
+				&& ! in_array( $value, [ 'yes', 'no' ], true ) ) {
 				continue;
 			}
 
@@ -1293,7 +2113,7 @@ class MultiCurrency {
 		$script_src_url    = plugins_url( $script_file, $this->settings_service->get_plugin_file_path() );
 		$script_asset_path = plugin_dir_path( $this->settings_service->get_plugin_file_path() ) . $script . '.asset.php';
 		$script_asset      = file_exists( $script_asset_path ) ? require $script_asset_path : [ 'dependencies' => [] ]; // nosemgrep: audit.php.lang.security.file.inclusion-arg -- server generated path is used.
-		$all_dependencies  = array_merge( $script_asset['dependencies'], $additional_dependencies );
+		$all_dependencies  = array_merge( $script_asset['dependencies'], $additional_dependencies, \WC_Payments_Utils::get_bundle_polyfill_dependencies() );
 
 		wp_register_script(
 			$handler,
@@ -1302,6 +2122,7 @@ class MultiCurrency {
 			$this->get_file_version( $script_file ),
 			true
 		);
+		wp_set_script_translations( $handler, 'woocommerce-payments' );
 	}
 
 	/**
@@ -1365,6 +2186,9 @@ class MultiCurrency {
 	 * @return  array  Override variables
 	 */
 	public function get_multi_currency_onboarding_simulation_variables() {
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			return [];
+		}
 
 		$parameters = $_GET; // phpcs:ignore WordPress.Security.NonceVerification
 		// Check if we are in a preview session, don't interfere with the main session.
@@ -1582,8 +2406,9 @@ class MultiCurrency {
 	 */
 	private function initialize_available_currencies() {
 		// Add default store currency with a rate of 1.0.
-		$woocommerce_currency                                = get_woocommerce_currency();
+		$woocommerce_currency                                = $this->get_store_currency_code();
 		$this->available_currencies[ $woocommerce_currency ] = new Currency( $this->localization_service, $woocommerce_currency, 1.0 );
+		$this->currencies_without_rate                       = [];
 
 		$available_currencies = [];
 
@@ -1592,7 +2417,11 @@ class MultiCurrency {
 			$cache_data = $this->get_cached_currencies();
 
 			foreach ( $currencies as $currency_code ) {
-				$currency_rate = $cache_data['currencies'][ $currency_code ] ?? 1.0;
+				$fetched_rate = $cache_data['currencies'][ $currency_code ] ?? null;
+				if ( ( ! is_numeric( $fetched_rate ) || 0 >= $fetched_rate ) && $currency_code !== $woocommerce_currency ) {
+					$this->currencies_without_rate[ $currency_code ] = true;
+				}
+				$currency_rate = $fetched_rate ?? 1.0;
 				$update_time   = $cache_data['updated'] ?? null;
 				$new_currency  = new Currency( $this->localization_service, $currency_code, $currency_rate, $update_time );
 
@@ -1642,8 +2471,11 @@ class MultiCurrency {
 			// If the currency is set to be manual, set the rate to the stored manual rate.
 			$type = get_option( $this->id . '_exchange_rate_' . $currency->get_id(), 'automatic' );
 			if ( 'manual' === $type ) {
-				$manual_rate = get_option( $this->id . '_manual_rate_' . $currency->get_id(), $currency->get_rate() );
-				$currency->set_rate( $manual_rate );
+				$manual_rate = get_option( $this->id . '_manual_rate_' . $currency->get_id(), null );
+				$currency->set_rate( $manual_rate ?? $currency->get_rate() );
+				if ( is_numeric( $manual_rate ) && 0 < $manual_rate ) {
+					unset( $this->currencies_without_rate[ $currency->get_code() ] );
+				}
 			}
 
 			$this->enabled_currencies[ $currency->get_code() ] = $currency;
@@ -1662,7 +2494,67 @@ class MultiCurrency {
 	 */
 	private function set_default_currency() {
 		$available_currencies   = $this->get_available_currencies();
-		$this->default_currency = $available_currencies[ get_woocommerce_currency() ] ?? null;
+		$this->default_currency = $available_currencies[ $this->get_store_currency_code() ] ?? null;
+	}
+
+	/**
+	 * Puts the module into its inert state: no currencies, no hooks, but every getter still
+	 * returns a usable value.
+	 *
+	 * Used when init() must not proceed, so lazy-initializing getters and later init-hook
+	 * callbacks neither re-trigger init() nor fatal. default_currency is assigned so
+	 * get_default_currency() short-circuits. The frontend price and currency objects are
+	 * constructed without their hooks, because get_frontend_prices() and
+	 * get_frontend_currencies() have non-nullable return types.
+	 *
+	 * @return void
+	 */
+	private function set_inert_state() {
+		$this->available_currencies = [];
+		$this->enabled_currencies   = [];
+		$this->default_currency     = new Currency( $this->localization_service, $this->get_store_currency_code() );
+		$this->build_frontend_objects();
+	}
+
+	/**
+	 * Switch to server price hooks without replacing their owning instances.
+	 *
+	 * @return void
+	 */
+	private function enable_server_price_hooks() {
+		$this->async_renderer->remove_hooks();
+		$this->frontend_currencies->selected_currency_changed();
+		$this->frontend_prices->init_hooks();
+		$this->frontend_currencies->init_hooks();
+	}
+
+	/**
+	 * Constructs the frontend price and currency objects, without registering their hooks.
+	 *
+	 * Shared by the full initialization and the inert state so the two cannot drift. Objects that
+	 * already exist are kept: callers may be holding a reference obtained through the getters.
+	 *
+	 * @return void
+	 */
+	private function build_frontend_objects() {
+		$this->frontend_prices     = $this->frontend_prices ?? new FrontendPrices( $this, $this->compatibility );
+		$this->frontend_currencies = $this->frontend_currencies ?? new FrontendCurrencies( $this, $this->localization_service, $this->utils, $this->compatibility );
+	}
+
+	/**
+	 * Returns the configured WooCommerce store currency.
+	 *
+	 * This intentionally reads the raw option instead of get_woocommerce_currency().
+	 * WooCommerce filters that helper for display and compatibility purposes, and
+	 * visitor-facing currency switchers can use it to return the selected currency.
+	 * Multi-Currency base-currency state must be tied to the admin setting instead.
+	 * Keep cache invalidation and base-currency initialization on this helper to
+	 * avoid reintroducing visitor-triggered cache churn.
+	 *
+	 * @return string
+	 */
+	private function get_store_currency_code(): string {
+		return (string) get_option( 'woocommerce_currency', '' );
 	}
 
 	/**
@@ -1677,7 +2569,10 @@ class MultiCurrency {
 			return get_user_meta( $user_id, self::CURRENCY_META_KEY, true );
 		}
 
-		WC()->initialize_session();
+		// Reading the selection must never replace a session that is already in use.
+		if ( ! isset( WC()->session ) ) {
+			WC()->initialize_session();
+		}
 		$currency_code = WC()->session->get( self::CURRENCY_SESSION_KEY );
 
 		return is_string( $currency_code ) ? $currency_code : null;
@@ -1691,7 +2586,7 @@ class MultiCurrency {
 	 */
 	private function check_store_currency_for_change(): bool {
 		$last_known_currency  = get_option( $this->id . '_store_currency', false );
-		$woocommerce_currency = get_woocommerce_currency();
+		$woocommerce_currency = $this->get_store_currency_code();
 
 		// If the last known currency was not set, update the option to set it and return false.
 		if ( ! $last_known_currency ) {
@@ -1850,7 +2745,7 @@ class MultiCurrency {
 		// Simulate client currency from geolocation.
 		add_filter(
 			'wcpay_multi_currency_override_notice_currency_name',
-			function ( $selected_currency_name ) use ( $simulation_currency_name ) {
+			function ( $_unused_selected_currency_name ) use ( $simulation_currency_name ) {
 				return $simulation_currency_name;
 			}
 		);
@@ -1858,7 +2753,7 @@ class MultiCurrency {
 		// Simulate client country from geolocation.
 		add_filter(
 			'wcpay_multi_currency_override_notice_country',
-			function ( $selected_country ) use ( $simulation_country ) {
+			function ( $_unused_selected_country ) use ( $simulation_country ) {
 				return $simulation_country;
 			}
 		);
@@ -1867,9 +2762,6 @@ class MultiCurrency {
 		if ( ! has_action( 'wp_footer', [ $this, 'display_geolocation_currency_update_notice' ] ) ) {
 			add_action( 'wp_footer', [ $this, 'display_geolocation_currency_update_notice' ] );
 		}
-
-		// Skip recalculating the cart to prevent infinite loop in simulation.
-		remove_action( 'wp_loaded', [ $this, 'recalculate_cart' ] );
 	}
 
 	/**
@@ -1879,7 +2771,7 @@ class MultiCurrency {
 	 */
 	private function add_simulation_params_to_preview_urls() {
 		$params = $this->simulation_params;
-		add_filter(
+		add_action(
 			'wp_footer',
 			function () use ( $params ) {
 				?>

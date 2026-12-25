@@ -5,6 +5,8 @@
  * @package WooCommerce\Payments
  */
 
+defined( 'ABSPATH' ) || exit;
+
 use WCPay\Exceptions\API_Exception;
 
 require_once __DIR__ . '/class-wc-payments-subscription-migration-log-handler.php';
@@ -87,6 +89,13 @@ class WC_Payments_Subscriptions_Migrator extends WCS_Background_Repairer {
 		$this->api_client    = $api_client;
 		$this->token_service = $token_service;
 		$this->logger        = new WC_Payments_Subscription_Migration_Log_Handler();
+	}
+
+	/**
+	 * Registers the hooks for this class.
+	 */
+	public function init_hooks() {
+		$this->logger->init_hooks();
 
 		// Don't copy migrated subscription meta keys to related orders.
 		add_filter( 'wc_subscriptions_object_data', [ $this, 'exclude_migrated_meta' ], 10, 1 );
@@ -521,15 +530,17 @@ class WC_Payments_Subscriptions_Migrator extends WCS_Background_Repairer {
 	 *
 	 * This tool is only loaded on stores that have:
 	 *  - WC Subscriptions extension activated
-	 *  - Subscriptions with WooPayments feature disabled
 	 *  - Existing WCPay Subscriptions that can be migrated
+	 *
+	 * The built-in subscriptions option is not checked: it stays on after a store activates WC Subscriptions,
+	 * and the extension then runs these subscriptions.
 	 *
 	 * @param array $tools List of WC debug tools.
 	 *
 	 * @return array List of WC debug tools.
 	 */
 	public function add_manual_migration_tool( $tools ) {
-		if ( WC_Payments_Features::is_wcpay_subscriptions_enabled() || ! class_exists( 'WC_Subscriptions' ) ) {
+		if ( ! class_exists( 'WC_Subscriptions' ) ) {
 			return $tools;
 		}
 

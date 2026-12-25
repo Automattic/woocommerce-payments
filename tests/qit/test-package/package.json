@@ -5,10 +5,10 @@
     "private": true,
     "type": "module",
     "engines": {
-        "node": ">=20"
+        "node": ">=24.15.0 <25"
     },
     "devDependencies": {
-        "@playwright/test": "^1.56.1",
+        "@playwright/test": "^1.64.1",
         "@types/node": "^20.0.0",
         "allure-playwright": "^3.0.0",
         "playwright-ctrf-json-reporter": "^0.0.26"

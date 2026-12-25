@@ -3,7 +3,7 @@
  */
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
-import { userEvent as user } from 'jest-utils/user-event-timers';
+import user from '@testing-library/user-event';
 
 /**
  * Internal dependencies
@@ -13,9 +13,9 @@ import {
 	useManualCapture,
 	useCardPresentEligible,
 	useStripeBilling,
-} from 'wcpay/data';
+} from 'wcpay/data/settings';
 
-jest.mock( 'wcpay/data', () => ( {
+jest.mock( 'wcpay/data/settings', () => ( {
 	useManualCapture: jest.fn(),
 	useCardPresentEligible: jest.fn(),
 	useStripeBilling: jest.fn(),
@@ -66,20 +66,17 @@ describe( 'ManualCaptureControl', () => {
 		const checkbox = screen.getByLabelText( 'Enable manual capture' );
 		await user.click( checkbox );
 
-		expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
-		expect(
-			screen.getByText(
-				( content, element ) =>
-					element?.tagName === 'P' &&
-					!! element?.textContent?.includes(
-						'must be captured on the order details screen within 7 days of authorization'
-					)
-			)
-		).toBeInTheDocument();
-		const notices = screen.getAllByText(
-			/Manual capture is available for card payments only.*will be disabled/i
+		const dialog = screen.getByRole( 'dialog' );
+
+		expect( dialog ).toHaveTextContent(
+			'Capture card payments within 7 days of authorization.'
 		);
-		expect( notices.length ).toBeGreaterThan( 0 );
+		expect( dialog ).toHaveTextContent(
+			'Klarna authorizations expire at 00:00 UTC on the 28th day after the payment request.'
+		);
+		expect( dialog ).toHaveTextContent(
+			"Payment methods that don't support manual capture will be disabled."
+		);
 	} );
 
 	it( 'enables manual capture when confirmed', async () => {
@@ -97,6 +94,7 @@ describe( 'ManualCaptureControl', () => {
 			expect( mockSetIsManualCaptureEnabled ).toHaveBeenCalledWith(
 				true
 			);
+			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 		} );
 	} );
 
@@ -110,6 +108,7 @@ describe( 'ManualCaptureControl', () => {
 		await user.click( cancelButton );
 
 		expect( mockSetIsManualCaptureEnabled ).not.toHaveBeenCalled();
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'shows "Learn more" link in modal', async () => {
@@ -141,11 +140,7 @@ describe( 'ManualCaptureControl', () => {
 
 		// Should not show modal, directly disable
 		expect( mockSetIsManualCaptureEnabled ).toHaveBeenCalledWith( false );
-		expect(
-			screen.queryByText(
-				/Payments must be captured within 7 days or the authorization will expire/i
-			)
-		).not.toBeInTheDocument();
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'shows Stripe Billing conflict notice when Stripe Billing is enabled', () => {

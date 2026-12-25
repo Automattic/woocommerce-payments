@@ -5,7 +5,9 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
 use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Order_Status;
 
 /**
  * WC_Payments_Remediate_Canceled_Auth_Fees unit tests.
@@ -52,10 +54,6 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		}
 
 		parent::tear_down();
-	}
-
-	public function test_class_exists() {
-		$this->assertInstanceOf( WC_Payments_Remediate_Canceled_Auth_Fees::class, $this->remediation );
 	}
 
 	public function test_is_complete_returns_false_when_not_started() {
@@ -117,9 +115,9 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_affected_orders_excludes_orders_before_bug_date() {
-		// Create order before bug introduction.
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_date_created( '2023-03-01' );
+		$order->set_status( Order_Status::CANCELLED );
 		$order->update_meta_data( '_intention_status', Intent_Status::CANCELED );
 		$order->update_meta_data( '_wcpay_transaction_fee', '1.50' );
 		$order->save();
@@ -130,9 +128,9 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_affected_orders_excludes_orders_without_canceled_status() {
-		// Create order with succeeded intent.
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_date_created( '2023-05-01' );
+		$order->set_status( Order_Status::CANCELLED );
 		$order->update_meta_data( '_intention_status', Intent_Status::SUCCEEDED );
 		$order->update_meta_data( '_wcpay_transaction_fee', '1.50' );
 		$order->save();
@@ -143,34 +141,40 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_affected_orders_excludes_orders_without_fees_or_refunds() {
-		// Create order with canceled intent but no fees and no refunds.
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_date_created( '2023-05-01' );
+		$order->set_status( Order_Status::PENDING );
 		$order->update_meta_data( '_intention_status', Intent_Status::CANCELED );
 		$order->save();
 
-		$orders = $this->remediation->get_affected_orders( 10 );
+		$pending_matches = $this->remediation->get_affected_orders( 10 );
+		$this->assertCount( 0, $pending_matches, 'A pending order should be excluded.' );
 
-		$this->assertCount( 0, $orders );
+		$order->set_status( Order_Status::CANCELLED );
+		$order->save();
+
+		$cancelled_matches = $this->remediation->get_affected_orders( 10 );
+		$this->assertCount( 0, $cancelled_matches, 'A cancelled order without fees or refunds should be excluded.' );
 	}
 
 	public function test_get_affected_orders_excludes_cancelled_orders_with_refunds_but_no_fees() {
-		// Create cancelled order with canceled intent and refund, but no fee metadata.
-		// The new query only matches cancelled orders when they have fee metadata.
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_date_created( '2023-05-01' );
-		$order->set_status( 'cancelled' );
+		$order->set_status( Order_Status::CANCELLED );
+		$order->set_total( '50.00' );
 		$order->update_meta_data( '_intention_status', Intent_Status::CANCELED );
 		$order->save();
 
-		// Create a refund for this order.
-		wc_create_refund(
+		$refund = wc_create_refund(
 			[
 				'order_id' => $order->get_id(),
 				'amount'   => 10.00,
-				'reason'   => 'Test refund',
 			]
 		);
+		$this->assertInstanceOf( WC_Order_Refund::class, $refund );
+		$saved_refund = new WC_Order_Refund( $refund->get_id() );
+		$this->assertSame( $order->get_id(), $saved_refund->get_parent_id() );
+		$this->assertSame( 'cancelled', ( new WC_Order( $order->get_id() ) )->get_status() );
 
 		$orders = $this->remediation->get_affected_orders( 10 );
 
@@ -178,19 +182,26 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_affected_orders_respects_batch_size() {
-		// Create 5 affected orders.
-		for ( $i = 0; $i < 5; $i++ ) {
-			$order = WC_Helper_Order::create_order();
+		$order_ids = [];
+		for ( $i = 0; $i < 4; $i++ ) {
+			$order = new WC_Order();
 			$order->set_date_created( '2023-05-01' );
 			$order->set_status( 'cancelled' );
 			$order->update_meta_data( '_intention_status', Intent_Status::CANCELED );
 			$order->update_meta_data( '_wcpay_transaction_fee', '1.50' );
 			$order->save();
+			$order_ids[] = $order->get_id();
 		}
 
 		$orders = $this->remediation->get_affected_orders( 3 );
 
-		$this->assertCount( 3, $orders );
+		$affected_ids = array_map(
+			static function ( WC_Order $order ) {
+				return $order->get_id();
+			},
+			$orders
+		);
+		$this->assertSame( array_slice( $order_ids, 0, 3 ), $affected_ids );
 	}
 
 	public function test_get_affected_orders_uses_offset_from_last_order_id() {
@@ -229,6 +240,7 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		$order = WC_Helper_Order::create_order();
 		$order->update_meta_data( '_wcpay_transaction_fee', '1.50' );
 		$order->update_meta_data( '_wcpay_net', '48.50' );
+		$order->update_meta_data( '_wcpay_transaction_fee_currency', 'USD' );
 		$order->save();
 
 		$this->remediation->remediate_order( $order );
@@ -236,51 +248,7 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		$order = wc_get_order( $order->get_id() ); // Refresh.
 		$this->assertEquals( '', $order->get_meta( '_wcpay_transaction_fee', true ) );
 		$this->assertEquals( '', $order->get_meta( '_wcpay_net', true ) );
-	}
-
-	public function test_remediate_order_deletes_wcpay_refund_objects() {
-		$order = WC_Helper_Order::create_order();
-		$order->save();
-
-		// Create a WCPay refund (has _wcpay_refund_id metadata).
-		$refund = wc_create_refund(
-			[
-				'order_id' => $order->get_id(),
-				'amount'   => 10.00,
-				'reason'   => 'Test refund',
-			]
-		);
-		$refund->update_meta_data( '_wcpay_refund_id', 're_test123' );
-		$refund->save();
-
-		$this->assertCount( 1, $order->get_refunds() );
-
-		$this->remediation->remediate_order( $order );
-
-		$order = wc_get_order( $order->get_id() ); // Refresh.
-		$this->assertCount( 0, $order->get_refunds() );
-	}
-
-	public function test_remediate_order_preserves_non_wcpay_refund_objects() {
-		$order = WC_Helper_Order::create_order();
-		$order->save();
-
-		// Create a non-WCPay refund (no _wcpay_refund_id metadata).
-		wc_create_refund(
-			[
-				'order_id' => $order->get_id(),
-				'amount'   => 10.00,
-				'reason'   => 'Manual refund',
-			]
-		);
-
-		$this->assertCount( 1, $order->get_refunds() );
-
-		$this->remediation->remediate_order( $order );
-
-		$order = wc_get_order( $order->get_id() ); // Refresh.
-		// Non-WCPay refunds should be preserved.
-		$this->assertCount( 1, $order->get_refunds() );
+		$this->assertEquals( '', $order->get_meta( '_wcpay_transaction_fee_currency', true ) );
 	}
 
 	public function test_remediate_order_deletes_only_wcpay_refunds_among_mixed() {
@@ -299,13 +267,16 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		$wcpay_refund->save();
 
 		// Create a manual refund.
-		wc_create_refund(
+		$manual_refund = wc_create_refund(
 			[
 				'order_id' => $order->get_id(),
 				'amount'   => 5.00,
 				'reason'   => 'Manual refund',
 			]
 		);
+
+		$wcpay_refund_id  = $wcpay_refund->get_id();
+		$manual_refund_id = $manual_refund->get_id();
 
 		$this->assertCount( 2, $order->get_refunds() );
 
@@ -315,7 +286,9 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		// Only the manual refund should remain.
 		$refunds = $order->get_refunds();
 		$this->assertCount( 1, $refunds );
-		$this->assertEquals( 'Manual refund', $refunds[0]->get_reason() );
+		$this->assertSame( $manual_refund_id, $refunds[0]->get_id() );
+		$this->assertSame( 'Manual refund', $refunds[0]->get_reason() );
+		$this->assertFalse( wc_get_order( $wcpay_refund_id ) );
 	}
 
 	public function test_remediate_order_adds_detailed_note() {
@@ -580,11 +553,26 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 
 		$mock_remediation->method( 'is_hpos_enabled' )->willReturn( true );
 
-		// HPOS tables don't exist in the test environment, so this should return empty.
-		// This test verifies the HPOS code path is taken without errors.
+		global $wpdb;
+		$queries       = [];
+		$capture_query = function ( $query ) use ( &$queries ) {
+			$queries[] = $query;
+			return $query;
+		};
+		add_filter( 'query', $capture_query );
+
 		$orders = $mock_remediation->get_affected_orders( 10 );
 
+		remove_filter( 'query', $capture_query );
+
 		$this->assertIsArray( $orders );
+		$hpos_queries = array_filter(
+			$queries,
+			function ( $query ) use ( $wpdb ) {
+				return false !== strpos( $query, "FROM {$wpdb->prefix}wc_orders orders" );
+			}
+		);
+		$this->assertNotEmpty( $hpos_queries, 'Expected the affected orders query to read the HPOS orders table.' );
 	}
 
 	public function test_get_affected_orders_uses_cpt_when_hpos_disabled() {
@@ -609,26 +597,57 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( $order->get_id(), $orders[0]->get_id() );
 	}
 
-	public function test_is_hpos_enabled_returns_boolean() {
+	public function test_is_hpos_enabled_follows_the_hpos_option() {
+		$hpos_option_value = 'yes';
+		add_filter(
+			'pre_option_' . CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION,
+			function () use ( &$hpos_option_value ) {
+				return $hpos_option_value;
+			}
+		);
+		// Older WooCommerce versions also need the HPOS feature flag to be on.
+		add_filter(
+			'pre_option_woocommerce_feature_custom_order_tables_enabled',
+			function () {
+				return 'yes';
+			}
+		);
+
 		// Use reflection to test protected method.
 		$reflection = new ReflectionMethod( WC_Payments_Remediate_Canceled_Auth_Fees::class, 'is_hpos_enabled' );
 		$reflection->setAccessible( true );
 
-		$result = $reflection->invoke( $this->remediation );
+		$this->assertTrue( $reflection->invoke( $this->remediation ) );
 
-		$this->assertIsBool( $result );
+		$hpos_option_value = 'no';
+		$this->assertFalse( $reflection->invoke( $this->remediation ) );
 	}
 
-	public function test_sync_order_stats_does_not_throw_when_class_unavailable() {
-		// Use reflection to test protected method.
-		$reflection = new ReflectionMethod( WC_Payments_Remediate_Canceled_Auth_Fees::class, 'sync_order_stats' );
-		$reflection->setAccessible( true );
+	public function test_remediate_order_restores_missing_analytics_stats() {
+		global $wpdb;
 
-		// This should not throw, even if OrdersStatsDataStore is unavailable.
-		$reflection->invoke( $this->remediation, 123 );
+		$order = new WC_Order();
+		$order->set_total( '42.00' );
+		$order->update_meta_data( '_wcpay_transaction_fee', '1.50' );
+		$order->save();
+		$id = $order->get_id();
+		$wpdb->delete( $wpdb->prefix . 'wc_order_stats', [ 'order_id' => $id ] );
 
-		// If we get here without exception, the test passes.
-		$this->assertTrue( true );
+		$get_stats = static function () use ( $wpdb, $id ) {
+			return $wpdb->get_row(
+				$wpdb->prepare( "SELECT status, total_sales FROM {$wpdb->prefix}wc_order_stats WHERE order_id = %d", $id ),
+				ARRAY_A
+			);
+		};
+		$this->assertNull( $get_stats() );
+		$this->assertTrue( $this->remediation->remediate_order( $order ) );
+		$this->assertSame(
+			[
+				'status'      => 'wc-pending',
+				'total_sales' => '42',
+			],
+			$get_stats()
+		);
 	}
 
 	public function test_remediate_order_calls_delete_order_stats_for_each_wcpay_refund() {
@@ -684,23 +703,6 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		// Verify delete_order_stats was called for both refunds.
 		$this->assertContains( $refund1_id, $deleted_order_ids, 'delete_order_stats should be called for refund 1' );
 		$this->assertContains( $refund2_id, $deleted_order_ids, 'delete_order_stats should be called for refund 2' );
-	}
-
-	public function test_remediate_order_calls_sync_order_stats() {
-		// Create a mock that tracks if sync_order_stats is called.
-		$mock_remediation = $this->getMockBuilder( WC_Payments_Remediate_Canceled_Auth_Fees::class )
-			->onlyMethods( [ 'sync_order_stats' ] )
-			->getMock();
-
-		$order = WC_Helper_Order::create_order();
-		$order->update_meta_data( '_wcpay_transaction_fee', '1.50' );
-		$order->save();
-
-		$mock_remediation->expects( $this->once() )
-			->method( 'sync_order_stats' )
-			->with( $order->get_id() );
-
-		$mock_remediation->remediate_order( $order );
 	}
 
 	public function test_remediate_order_fires_woocommerce_refund_deleted_hook() {
@@ -789,6 +791,7 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		$order = WC_Helper_Order::create_order();
 		$order->update_meta_data( '_wcpay_transaction_fee', '1.50' );
 		$order->update_meta_data( '_wcpay_net', '48.50' );
+		$order->update_meta_data( '_wcpay_transaction_fee_currency', 'USD' );
 		$order->save();
 
 		// Run in dry run mode.
@@ -800,6 +803,7 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		// Metadata should still exist.
 		$this->assertEquals( '1.50', $order->get_meta( '_wcpay_transaction_fee', true ), 'Fee metadata should not be removed in dry run mode' );
 		$this->assertEquals( '48.50', $order->get_meta( '_wcpay_net', true ), 'Net metadata should not be removed in dry run mode' );
+		$this->assertEquals( 'USD', $order->get_meta( '_wcpay_transaction_fee_currency', true ), 'Fee currency metadata should not be removed in dry run mode' );
 	}
 
 	public function test_remediate_order_dry_run_does_not_change_status() {

@@ -8,9 +8,11 @@ import {
 	getExpressCheckoutConfig,
 	buildAjaxURL,
 } from 'wcpay/utils/express-checkout';
-import { getAppearance, getFontRulesFromPage } from 'checkout/upe-styles';
-import { getAppearanceType } from '../utils';
-import { isShortcodeCheckout } from 'wcpay/checkout/woopay/utils';
+import {
+	assertStripeJsOrigin,
+	isStripeJsReady,
+} from '../utils/verify-stripe-origin';
+import { markStripeJsWaitError } from '../utils/stripe-js-load';
 
 /**
  * Handles generic connections to the server and Stripe.
@@ -27,11 +29,16 @@ export default class WCPayAPI {
 		this.stripe = null;
 		this.stripePlatform = null;
 		this.request = request;
-		this.isWooPayRequesting = false;
 	}
 
 	createStripe( publishableKey, locale, accountId = '', betas = [] ) {
-		const options = { locale };
+		// Every `new Stripe()` goes through here, including callers that skip getStripe().
+		assertStripeJsOrigin();
+
+		const options = {
+			locale,
+			developerTools: { assistant: { enabled: false } },
+		};
 
 		if ( accountId ) {
 			options.stripeAccount = accountId;
@@ -52,46 +59,63 @@ export default class WCPayAPI {
 	 * @return {Object} The Stripe Object.
 	 */
 	async getStripeForUPE( paymentMethodType ) {
+		await this.waitForStripe();
+		// Set after the wait, so a call for another method can't change it before it is read.
 		this.options.forceNetworkSavedCards = getUPEConfig(
 			'paymentMethodsConfig'
 		)[ paymentMethodType ].forceNetworkSavedCards;
-		return this.getStripe();
+		return this.__getStripe();
 	}
 
 	async getStripe( forceAccountRequest = false ) {
-		const maxWaitTime = 600 * 1000; // 600 seconds
-		const waitInterval = 100;
-		let currentWaitTime = 0;
-		while ( ! window.Stripe ) {
-			await new Promise( ( resolve ) =>
-				setTimeout( resolve, waitInterval )
-			);
-			currentWaitTime += waitInterval;
-			if ( currentWaitTime > maxWaitTime ) {
-				throw new Error( 'Stripe object not found' );
-			}
-		}
+		await this.waitForStripe();
 		return this.__getStripe( forceAccountRequest );
 	}
 
 	/**
-	 * Generates a new instance of Stripe.
+	 * Resolves once Stripe.js has defined `window.Stripe`. The Stripe.js tag can be `async`
+	 * (or delayed by an optimizer), so this bundle may run before it.
+	 *
+	 * @return {Promise<void>} Resolves when `window.Stripe` can be used.
+	 */
+	async waitForStripe() {
+		try {
+			// Fail now on a foreign `src` rather than wait for a `window.Stripe` that may
+			// never load. A missing `src` is waited for: an optimizer may restore it.
+			assertStripeJsOrigin( { allowNoSrc: true } );
+
+			const maxWaitTime = 600 * 1000; // 600 seconds
+			const waitInterval = 100;
+			let currentWaitTime = 0;
+			while ( ! isStripeJsReady() ) {
+				await new Promise( ( resolve ) =>
+					setTimeout( resolve, waitInterval )
+				);
+				currentWaitTime += waitInterval;
+				if ( currentWaitTime > maxWaitTime ) {
+					assertStripeJsOrigin();
+					throw new Error( 'Stripe object not found' );
+				}
+			}
+		} catch ( error ) {
+			throw markStripeJsWaitError( error );
+		}
+	}
+
+	/**
+	 * Returns the Stripe instance for the current options, shared with the other
+	 * WooPayments scripts on the page (see getSharedStripe()).
 	 *
 	 * @param {boolean} forceAccountRequest True to instantiate the Stripe object with the merchant's account key.
 	 * @return {Object} The Stripe Object.
 	 */
 	__getStripe( forceAccountRequest = false ) {
-		const {
-			publishableKey,
-			accountId,
-			forceNetworkSavedCards,
-			locale,
-			isStripeLinkEnabled,
-		} = this.options;
+		const { publishableKey, accountId, forceNetworkSavedCards, locale } =
+			this.options;
 
 		if ( forceNetworkSavedCards && ! forceAccountRequest ) {
 			if ( ! this.stripePlatform ) {
-				this.stripePlatform = this.createStripe(
+				this.stripePlatform = this.getSharedStripe(
 					publishableKey,
 					locale
 				);
@@ -100,20 +124,61 @@ export default class WCPayAPI {
 		}
 
 		if ( ! this.stripe ) {
-			let betas = [ 'card_country_event_beta_1' ];
-			if ( isStripeLinkEnabled ) {
-				// https://stripe.com/docs/payments/link/autofill-modal
-				betas = betas.concat( [ 'link_autofill_modal_beta_1' ] );
-			}
-
-			this.stripe = this.createStripe(
+			this.stripe = this.getSharedStripe(
 				publishableKey,
 				locale,
 				accountId,
-				betas
+				[ 'card_country_event_beta_1' ]
 			);
 		}
 		return this.stripe;
+	}
+
+	/**
+	 * Returns the page's Stripe instance for these options, creating it on first use.
+	 *
+	 * Every WooPayments bundle on a page (classic or blocks checkout, express checkout,
+	 * BNPL messaging) builds its own `WCPayAPI`. Each Stripe instance boots its own
+	 * controller iframe, so instances with identical options are shared through a
+	 * registry on `window`, which all bundles see.
+	 *
+	 * @param {string} publishableKey The publishable key.
+	 * @param {string} locale         The locale.
+	 * @param {string} accountId      The connected account ID, if any.
+	 * @param {Array}  betas          The Stripe.js betas.
+	 * @return {Object} The Stripe object.
+	 */
+	getSharedStripe( publishableKey, locale, accountId = '', betas = [] ) {
+		// Not `??=`: a value of another shape, left by a cached bundle of another
+		// WooPayments version or by another script, would make `.get()` throw.
+		if ( ! ( window.wcpayStripeInstances instanceof Map ) ) {
+			window.wcpayStripeInstances = new Map();
+		}
+		const key = JSON.stringify( [
+			publishableKey,
+			locale,
+			accountId,
+			betas,
+		] );
+		const shared = window.wcpayStripeInstances.get( key );
+		// An instance made by an earlier `window.Stripe` (replaced by another Stripe.js) is not reused.
+		if ( shared && shared.StripeConstructor === window.Stripe ) {
+			assertStripeJsOrigin();
+			return shared.instance;
+		}
+
+		// createStripe() runs the same origin check before constructing.
+		const instance = this.createStripe(
+			publishableKey,
+			locale,
+			accountId,
+			betas
+		);
+		window.wcpayStripeInstances.set( key, {
+			StripeConstructor: window.Stripe,
+			instance,
+		} );
+		return instance;
 	}
 
 	/**
@@ -122,9 +187,11 @@ export default class WCPayAPI {
 	 * @return {Promise} Promise with the Stripe object or an error.
 	 */
 	async loadStripeForExpressCheckout() {
-		// Force Stripe to be loadded with the connected account.
+		// Force Stripe to be loaded with the connected account.
 		try {
-			return this.getStripe( true );
+			// `await` so getStripe()'s async rejection (e.g. the window.Stripe
+			// timeout) is caught here and returned as `{ error }`.
+			return await this.getStripe( true );
 		} catch ( error ) {
 			// In order to avoid showing console error publicly to users,
 			// we resolve instead of rejecting when there is an error.
@@ -138,9 +205,14 @@ export default class WCPayAPI {
 	 *
 	 * @param {string}  redirectUrl             The redirect URL, returned from the server.
 	 * @param {boolean} shouldSavePaymentMethod Whether the payment method should be saved.
+	 * @param {boolean} usedIsolatedCart        Whether the order used a separate product-page cart.
 	 * @return {Promise<string>|boolean} A redirect URL on success, or `true` if no confirmation is needed.
 	 */
-	confirmIntent( redirectUrl, shouldSavePaymentMethod = false ) {
+	confirmIntent(
+		redirectUrl,
+		shouldSavePaymentMethod = false,
+		usedIsolatedCart = false
+	) {
 		// The `confirmationToken` group is optional, it's needed for `SetupIntent`s through the ECE.
 		// Format: #wcpay-confirm-{si|pi}:{orderId}:{clientSecret}:{nonce}[:{confirmationToken}]
 		const partials = redirectUrl.match(
@@ -152,29 +224,10 @@ export default class WCPayAPI {
 		}
 
 		const isSetupIntent = partials[ 1 ] === 'si';
-		let orderId = partials[ 2 ];
+		const orderId = partials[ 2 ];
 		const clientSecret = partials[ 3 ];
 		const nonce = partials[ 4 ];
 		const confirmationToken = partials[ 5 ] || null;
-		const orderPayIndex = redirectUrl.indexOf( 'order-pay' );
-		const isOrderPage = orderPayIndex > -1;
-
-		// If we're on the Pay for Order page, get the order ID
-		// directly from the URL instead of relying on the hash.
-		// The checkout URL does not contain the string 'order-pay'.
-		// The Pay for Order page contains the string 'order-pay' and
-		// can have these formats:
-		// Plain permalinks:
-		// /?page_id=7&order-pay=189&pay_for_order=true&key=wc_order_key
-		// Non-plain permalinks:
-		// /checkout/order-pay/189/
-		// Match for consecutive digits after the string 'order-pay' to get the order ID.
-		const orderIdPartials =
-			isOrderPage &&
-			redirectUrl.substring( orderPayIndex ).match( /\d+/ );
-		if ( orderIdPartials ) {
-			orderId = orderIdPartials[ 0 ];
-		}
 
 		const confirmPaymentOrSetup = async () => {
 			const { locale, publishableKey } = this.options;
@@ -210,6 +263,8 @@ export default class WCPayAPI {
 			// For woopay we need the capability to switch up the account ID specifically for
 			// the intent confirmation step, that's why we create a new instance of the Stripe JS here.
 			if ( accountIdForIntentConfirmation ) {
+				// This instance skips getStripe(), so wait for Stripe.js here.
+				await this.waitForStripe();
 				return this.createStripe(
 					publishableKey,
 					locale,
@@ -267,6 +322,7 @@ export default class WCPayAPI {
 						// order status call works when a guest user creates an account during checkout.
 						_ajax_nonce: nonce,
 						intent_id: intentId,
+						...( usedIsolatedCart && { wcpay_isolated_cart: '1' } ),
 						should_save_payment_method: shouldSavePaymentMethod
 							? 'true'
 							: 'false',
@@ -306,13 +362,17 @@ export default class WCPayAPI {
 	 * Sets up an intent based on a payment method.
 	 *
 	 * @param {string} paymentMethodId The ID of the payment method.
+	 * @param {string} fingerprint     User fingerprint for fraud prevention.
 	 * @return {Promise} The final promise for the request to the server.
 	 */
-	async setupIntent( paymentMethodId ) {
+	async setupIntent( paymentMethodId, fingerprint = '' ) {
 		const response = await this.request( getConfig( 'ajaxUrl' ), {
 			action: 'create_setup_intent',
 			'wcpay-payment-method': paymentMethodId,
 			_ajax_nonce: getConfig( 'createSetupIntentNonce' ),
+			'wcpay-fraud-prevention-token':
+				window.wcpayFraudPreventionToken ?? '',
+			'wcpay-fingerprint': fingerprint,
 		} );
 
 		if ( ! response.success ) {
@@ -336,39 +396,6 @@ export default class WCPayAPI {
 		}
 
 		return setupIntent;
-	}
-
-	initWooPay( userEmail, woopayUserSession ) {
-		if ( ! this.isWooPayRequesting ) {
-			this.isWooPayRequesting = true;
-			const wcAjaxUrl = getConfig( 'wcAjaxUrl' );
-			const nonce = getConfig( 'initWooPayNonce' );
-			let appearance = null;
-			let fontRules = null;
-			if ( getConfig( 'isWooPayGlobalThemeSupportEnabled' ) ) {
-				if ( isShortcodeCheckout() ) {
-					const appearanceType = getAppearanceType();
-					appearance = getAppearance( appearanceType, true );
-					fontRules = getFontRulesFromPage();
-				} else {
-					appearance = getConfig( 'woopayAppearance' );
-					fontRules = getConfig( 'woopayFontRules' );
-				}
-			}
-
-			return this.request( buildAjaxURL( wcAjaxUrl, 'init_woopay' ), {
-				_wpnonce: nonce,
-				appearance,
-				font_rules: fontRules,
-				email: userEmail,
-				user_session: woopayUserSession,
-				order_id: getConfig( 'order_id' ),
-				key: getConfig( 'key' ),
-				billing_email: getConfig( 'billing_email' ),
-			} ).finally( () => {
-				this.isWooPayRequesting = false;
-			} );
-		}
 	}
 
 	expressCheckoutAddToCart( productData ) {

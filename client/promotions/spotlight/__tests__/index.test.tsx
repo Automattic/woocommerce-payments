@@ -10,7 +10,10 @@ import { render, screen } from '@testing-library/react';
  * Internal dependencies
  */
 import SpotlightPromotion from '../index';
-import { usePmPromotions, usePmPromotionActions } from 'wcpay/data';
+import {
+	usePmPromotions,
+	usePmPromotionActions,
+} from 'wcpay/data/pm-promotions';
 import { recordEvent } from 'tracks';
 
 interface MockSpotlightProps {
@@ -27,7 +30,7 @@ interface MockSpotlightProps {
 }
 
 // Mock the dependencies
-jest.mock( 'wcpay/data', () => ( {
+jest.mock( 'wcpay/data/pm-promotions', () => ( {
 	usePmPromotions: jest.fn(),
 	usePmPromotionActions: jest.fn(),
 } ) );
@@ -187,31 +190,6 @@ describe( 'SpotlightPromotion', () => {
 		);
 	} );
 
-	it( 'opens tc_url when secondary button is clicked', () => {
-		( usePmPromotions as jest.Mock ).mockReturnValue( {
-			pmPromotions: mockPromotionData,
-			isLoading: false,
-		} );
-
-		const windowOpenSpy = jest
-			.spyOn( window, 'open' )
-			.mockImplementation( () => null );
-
-		render( <SpotlightPromotion /> );
-
-		// Secondary button uses tc_label from promotion data.
-		const termsButton = screen.getByText( 'See terms' );
-		termsButton.click();
-
-		expect( windowOpenSpy ).toHaveBeenCalledWith(
-			'https://example.com/terms',
-			'_blank',
-			'noopener,noreferrer'
-		);
-
-		windowOpenSpy.mockRestore();
-	} );
-
 	it( 'renders footnote text', () => {
 		( usePmPromotions as jest.Mock ).mockReturnValue( {
 			pmPromotions: mockPromotionData,
@@ -293,26 +271,32 @@ describe( 'SpotlightPromotion', () => {
 			);
 		} );
 
-		it( 'records link_click event when secondary button is clicked', () => {
-			const windowOpenSpy = jest
-				.spyOn( window, 'open' )
-				.mockImplementation( () => null );
+		it( 'opens the promotion terms and records the link click', () => {
+			const originalOpen = window.open;
+			const open = jest.fn( () => null );
+			window.open = open;
+			try {
+				render( <SpotlightPromotion /> );
 
-			render( <SpotlightPromotion /> );
+				screen.getByRole( 'button', { name: 'See terms' } ).click();
 
-			// Secondary button now uses tc_label.
-			const termsButton = screen.getByText( 'See terms' );
-			termsButton.click();
-
-			expect( recordEvent ).toHaveBeenCalledWith(
-				'wcpay_payment_method_promotion_link_click',
-				{
-					...expectedBaseProperties,
-					link_type: 'terms',
-				}
-			);
-
-			windowOpenSpy.mockRestore();
+				expect( open.mock.calls ).toStrictEqual( [
+					[
+						'https://example.com/terms',
+						'_blank',
+						'noopener,noreferrer',
+					],
+				] );
+				expect( recordEvent ).toHaveBeenCalledWith(
+					'wcpay_payment_method_promotion_link_click',
+					{
+						...expectedBaseProperties,
+						link_type: 'terms',
+					}
+				);
+			} finally {
+				window.open = originalOpen;
+			}
 		} );
 
 		it( 'records dismiss event when close button is clicked', () => {

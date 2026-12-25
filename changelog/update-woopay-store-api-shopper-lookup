@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Improve how the store recognizes the shopper on WooPay's Store API requests.

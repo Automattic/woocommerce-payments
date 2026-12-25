@@ -9,32 +9,13 @@ import user from '@testing-library/user-event';
  * Internal dependencies
  */
 import SetupLivePaymentsModal from '..';
+import { redirectTo } from 'utils/navigation';
 
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: jest.fn().mockReturnValue( { updateOptions: jest.fn() } ),
+jest.mock( 'utils/navigation', () => ( {
+	redirectTo: jest.fn(),
 } ) );
-
-// Mock the getAdminUrl utility to return an absolute URL
-jest.mock( 'utils', () => ( {
-	getAdminUrl: jest.fn(
-		( args: Record< string, any > ) =>
-			`http://localhost/wp-admin/admin.php?${ new URLSearchParams(
-				args
-			).toString() }`
-	),
-} ) );
-
-declare const global: {
-	wcpaySettings: {
-		connectUrl: string;
-	};
-};
 
 describe( 'Setup Live Payments Modal', () => {
-	global.wcpaySettings = {
-		connectUrl: 'https://wcpay.test/connect',
-	};
-
 	it( 'modal is open by default', () => {
 		render(
 			<SetupLivePaymentsModal
@@ -51,13 +32,7 @@ describe( 'Setup Live Payments Modal', () => {
 		).toBeInTheDocument();
 	} );
 
-	it( 'calls `handleSetup` when setup button is clicked', async () => {
-		Object.defineProperty( window, 'location', {
-			configurable: true,
-			enumerable: true,
-			value: new URL( window.location.href ),
-		} );
-
+	it( 'navigates to live onboarding when Activate payments is clicked', async () => {
 		render(
 			<SetupLivePaymentsModal
 				from="somewhere"
@@ -72,8 +47,20 @@ describe( 'Setup Live Payments Modal', () => {
 			} )
 		);
 
-		expect( window.location.href ).toBe(
-			`http://localhost/wp-admin/admin.php?page=wc-settings&tab=checkout&path=%2Fwoopayments%2Fonboarding&source=bogus-source&from=wcpay-setup-live-payments`
+		expect( redirectTo ).toHaveBeenCalledTimes( 1 );
+		const [ [ destination ] ] = jest.mocked( redirectTo ).mock.calls;
+		const url = new URL(
+			destination,
+			'http://localhost/wp-admin/index.php'
 		);
+		expect( url.origin ).toBe( 'http://localhost' );
+		expect( url.pathname ).toBe( '/wp-admin/admin.php' );
+		expect( Array.from( url.searchParams ).sort() ).toEqual( [
+			[ 'from', 'wcpay-setup-live-payments' ],
+			[ 'page', 'wc-settings' ],
+			[ 'path', '/woopayments/onboarding' ],
+			[ 'source', 'bogus-source' ],
+			[ 'tab', 'checkout' ],
+		] );
 	} );
 } );

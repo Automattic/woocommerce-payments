@@ -5,6 +5,8 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Currency_Code;
+
 // WC_Mock_WC_Data is needed to mock '*_meta_data' methods required in tests.
 require_once __DIR__ . '/class-wc-mock-wc-data.php';
 
@@ -21,6 +23,13 @@ class WC_Subscription extends WC_Mock_WC_Data {
 	 * @var WC_Order
 	 */
 	public $parent_order;
+
+	/**
+	 * Checkout payment URL override returned by the fixture when set.
+	 *
+	 * @var string|null
+	 */
+	public $checkout_payment_url;
 
 	/**
 	 * Helper variable for mocking get_related_orders.
@@ -90,7 +99,7 @@ class WC_Subscription extends WC_Mock_WC_Data {
 	 *
 	 * @var string
 	 */
-	public $currency = 'USD';
+	public $currency = Currency_Code::UNITED_STATES_DOLLAR;
 
 	/**
 	 * Created timestamp
@@ -182,12 +191,12 @@ class WC_Subscription extends WC_Mock_WC_Data {
 		return ! empty( $this->parent_order ) ? $this->parent_order->get_shipping_methods() : [];
 	}
 
-	public function get_related_orders( $type ) {
+	public function get_related_orders( $_unused_type ) {
 		return $this->related_orders;
 	}
 
-	public function set_related_orders( $array ) {
-		$this->related_orders = $array;
+	public function set_related_orders( $orders ) {
+		$this->related_orders = $orders;
 	}
 
 	public function get_last_order() {
@@ -228,12 +237,19 @@ class WC_Subscription extends WC_Mock_WC_Data {
 		return $this->currency;
 	}
 
-	public function set_currency( $currency = 'USD' ) {
+	public function set_currency( $currency = Currency_Code::UNITED_STATES_DOLLAR ) {
 		$this->currency = $currency;
 	}
 
+	/**
+	 * Notes passed to add_order_note(), captured so tests can assert the durable merchant-visible signals.
+	 *
+	 * @var string[]
+	 */
+	public $order_notes = [];
+
 	public function add_order_note( $note = '' ) {
-		// do nothing.
+		$this->order_notes[] = $note;
 	}
 
 	public function payment_failed( $new_status = 'on-hold' ) {
@@ -260,8 +276,8 @@ class WC_Subscription extends WC_Mock_WC_Data {
 		return $this->manual;
 	}
 
-	public function set_requires_manual_renewal( $bool ) {
-		$this->manual = $bool;
+	public function set_requires_manual_renewal( $is_manual ) {
+		$this->manual = $is_manual;
 	}
 
 	public function update_status( $status ) {
@@ -290,5 +306,9 @@ class WC_Subscription extends WC_Mock_WC_Data {
 
 	public function set_payment_tokens( $tokens ) {
 		$this->payment_tokens = $tokens;
+	}
+
+	public function add_payment_token( $token ) {
+		$this->payment_tokens[] = $token->get_id();
 	}
 }

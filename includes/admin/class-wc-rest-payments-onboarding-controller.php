@@ -7,6 +7,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
+use WCPay\Exceptions\API_Exception;
 use WCPay\Logger;
 
 /**
@@ -91,7 +92,7 @@ class WC_REST_Payments_Onboarding_Controller extends WC_Payments_REST_Controller
 						],
 					],
 					'mode'            => [
-						'description' => 'The account mode the user selected: live or test. Overrides environment-based auto-detection (except dev mode).',
+						'description' => 'The account mode the user selected: live or test. Used only when no account is connected yet, where it overrides environment-based auto-detection. Ignored when dev mode is active or an account is already connected (the connected account keeps its onboarded mode).',
 						'type'        => 'string',
 						'required'    => false,
 						'enum'        => [ 'live', 'test' ],
@@ -368,6 +369,19 @@ class WC_REST_Payments_Onboarding_Controller extends WC_Payments_REST_Controller
 
 		try {
 			$success = $this->onboarding_service->init_test_drive_account( $country, $request->get_param( 'capabilities' ) ?? [], $request->get_param( 'account_data' ) ?? [] );
+		} catch ( API_Exception $e ) {
+			// Forward the structured error details so consumers (e.g. the WooCommerce NOX onboarding)
+			// can distinguish non-recoverable errors from transient ones.
+			$http_code = $e->get_http_code();
+			return new WP_Error(
+				self::RESULT_BAD_REQUEST,
+				$e->getMessage(),
+				[
+					'status'     => 0 !== $http_code ? $http_code : 400,
+					'error_code' => $e->get_error_code(),
+					'error_type' => $e->get_error_type(),
+				]
+			);
 		} catch ( Exception $e ) {
 			return new WP_Error( self::RESULT_BAD_REQUEST, $e->getMessage(), [ 'status' => 400 ] );
 		}

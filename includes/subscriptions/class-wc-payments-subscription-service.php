@@ -128,7 +128,12 @@ class WC_Payments_Subscription_Service {
 		$this->customer_service    = $customer_service;
 		$this->product_service     = $product_service;
 		$this->invoice_service     = $invoice_service;
+	}
 
+	/**
+	 * Registers the hooks for this class.
+	 */
+	public function init_hooks() {
 		/**
 		 * When a store is in staging mode, we don't want any subscription updates or purchases to be sent to the server.
 		 *
@@ -199,6 +204,42 @@ class WC_Payments_Subscription_Service {
 		}
 
 		return $has_sync || $trial_end > time();
+	}
+
+	/**
+	 * Checks if the WC subscription was bought to replace one that is pending cancellation and still paid for.
+	 *
+	 * Resubscribing during a prepaid term costs nothing at checkout, and subscriptions core sets the new
+	 * subscription's next payment to the end of that term. Subscriptions core records the resubscribe on the
+	 * checkout order on `woocommerce_checkout_subscription_created`, from a callback registered before WooPayments
+	 * registers `create_subscription()` on the same hook, so the relation is available when this runs.
+	 *
+	 * @param WC_Subscription $subscription WC subscription created at checkout.
+	 *
+	 * @return bool Whether the first payment is due when the replaced subscription's prepaid term ends.
+	 */
+	private function is_resubscribe_within_prepaid_term( WC_Subscription $subscription ): bool {
+		// Synced subscriptions keep the first payment date rules in has_delayed_payment().
+		if ( class_exists( 'WC_Subscriptions_Synchroniser' ) && WC_Subscriptions_Synchroniser::is_syncing_enabled() && WC_Subscriptions_Synchroniser::subscription_contains_synced_product( $subscription ) ) {
+			return false;
+		}
+
+		$next_payment = $subscription->get_time( 'next_payment' );
+
+		foreach ( wcs_get_subscriptions_for_resubscribe_order( $subscription->get_parent_id() ) as $resubscribed_subscription ) {
+			// The lookup returns false for a related subscription that can't be loaded.
+			if ( ! $resubscribed_subscription instanceof WC_Subscription ) {
+				continue;
+			}
+
+			$prepaid_term_end = $resubscribed_subscription->get_time( 'end' );
+
+			if ( $resubscribed_subscription->has_status( 'pending-cancel' ) && $prepaid_term_end > time() && $prepaid_term_end === $next_payment ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -286,6 +327,36 @@ class WC_Payments_Subscription_Service {
 	 */
 	public static function is_wcpay_subscription( WC_Subscription $subscription ): bool {
 		return ! WC_Payments_Subscriptions::is_duplicate_site() && WC_Payment_Gateway_WCPay::GATEWAY_ID === $subscription->get_payment_method() && (bool) self::get_wcpay_subscription_id( $subscription );
+	}
+
+	/**
+	 * Determines whether any subscription related to an order is billed through Stripe Billing.
+	 *
+	 * Answers "is this payment actually billed by Stripe Billing?" rather than
+	 * "does this store have the Stripe Billing feature switched on?". The two diverge for any
+	 * subscription that predates the feature being enabled, was migrated off Stripe Billing, or
+	 * was never created there — all of which keep renewing on-site while the store-level flag
+	 * stays on. Only the former justifies the additional Stripe Billing fee.
+	 *
+	 * Returns true when *any* related subscription is Stripe-billed, matching
+	 * `is_wcpay_subscription_renewal_order()` in the subscriptions gateway trait.
+	 *
+	 * @param WC_Order $order Order to inspect. Any order type (parent, renewal, switch, resubscribe).
+	 *
+	 * @return bool
+	 */
+	public static function is_wcpay_subscription_order( WC_Order $order ): bool {
+		if ( ! function_exists( 'wcs_get_subscriptions_for_order' ) ) {
+			return false;
+		}
+
+		foreach ( wcs_get_subscriptions_for_order( $order, [ 'order_type' => 'any' ] ) as $subscription ) {
+			if ( self::is_wcpay_subscription( $subscription ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -619,6 +690,8 @@ class WC_Payments_Subscription_Service {
 	 * @param WC_Payment_Token $token        The new subscription token to assign to the invoice order.
 	 *
 	 * @return void
+	 *
+	 * @throws Exception When the WCPay subscription's default payment method can't be set to the new token.
 	 */
 	public function maybe_attempt_payment_for_subscription( $subscription, WC_Payment_Token $token ) {
 
@@ -632,6 +705,14 @@ class WC_Payments_Subscription_Service {
 			return;
 		}
 
+		// Paying the invoice charges the remote default. The token sync can fail without stopping the change, and it
+		// doesn't run when the shopper picks the card the subscription already has, so set the default here.
+		$wcpay_subscription = $this->update_subscription( $subscription, [ 'default_payment_method' => $token->get_token() ] );
+		if ( ( $wcpay_subscription['default_payment_method'] ?? null ) !== $token->get_token() ) {
+			Logger::error( sprintf( 'Skipped retrying invoice %s for subscription #%d: could not set its default payment method to %s.', $wcpay_invoice_id, $subscription->get_id(), $token->get_token() ) );
+			throw new Exception( __( 'Your payment method was updated, but we could not retry the renewal payment. Please try again.', 'woocommerce-payments' ) );
+		}
+
 		$response = $this->payments_api_client->charge_invoice( $wcpay_invoice_id );
 
 		// Rather than wait for the Stripe webhook to be received, complete the order now if it was successfully paid.
@@ -642,13 +723,20 @@ class WC_Payments_Subscription_Service {
 			$order_id = WC_Payments_Invoice_Service::get_order_id_by_invoice_id( $wcpay_invoice_id );
 			$order    = $order_id ? wc_get_order( $order_id ) : false;
 
-			if ( $order && $order->needs_payment() ) {
+			if ( ! $order ) {
+				return;
+			}
+
+			// Store the successful token on the order, even if it isn't completed here. Paying for a failed renewal copies
+			// the order's token to the subscription, so the failing token would otherwise replace the successful one.
+			$order->add_payment_token( $token );
+
+			// The invoice.paid webhook puts mismatched orders on hold.
+			if ( $order->needs_payment() && WC_Payments_Invoice_Service::does_invoice_payment_match_order_total( $order, $response['amount_paid'] ?? null, $response['currency'] ?? '' ) ) {
 				// We're about to record a successful payment, temporarily remove the "is request to change payment method" flag as it prevents us from activating the subscrption via WC_Subscription::payment_complete().
 				$is_change_payment_request = WC_Subscriptions_Change_Payment_Gateway::$is_request_to_change_payment;
 				WC_Subscriptions_Change_Payment_Gateway::$is_request_to_change_payment = false;
 
-				// We need to store the successful token on the order otherwise WC_Subscriptions_Change_Payment_Gateway::change_failing_payment_method() will override the successful token with the failing one.
-				$order->add_payment_token( $token );
 				$order->payment_complete();
 
 				// Reinstate the "is request to change payment method" flag.
@@ -700,7 +788,7 @@ class WC_Payments_Subscription_Service {
 			return $actions;
 		}
 
-		if ( wcs_is_subscription( $theorder ) && self::is_wcpay_subscription( $theorder ) ) {
+		if ( wcs_is_subscription( $theorder ) && $theorder instanceof WC_Subscription && self::is_wcpay_subscription( $theorder ) ) {
 			unset(
 				$actions['wcs_create_pending_parent'],
 				$actions['wcs_create_pending_renewal'],
@@ -716,7 +804,7 @@ class WC_Payments_Subscription_Service {
 	 * @param WC_Order|WC_Subscription $order The order object.
 	 */
 	public function show_wcpay_subscription_id( WC_Order $order ) {
-		if ( ! function_exists( 'wcs_is_subscription' ) || ! wcs_is_subscription( $order ) || ! self::is_wcpay_subscription( $order ) ) {
+		if ( ! function_exists( 'wcs_is_subscription' ) || ! wcs_is_subscription( $order ) || ! $order instanceof WC_Subscription || ! self::is_wcpay_subscription( $order ) ) {
 			return;
 		}
 
@@ -800,6 +888,8 @@ class WC_Payments_Subscription_Service {
 
 		if ( self::has_delayed_payment( $subscription ) ) {
 			$data['trial_end'] = max( $subscription->get_time( 'trial_end' ), $subscription->get_time( 'next_payment' ) );
+		} elseif ( ! $this->is_creating_subscription_from_update_payment_method && $this->is_resubscribe_within_prepaid_term( $subscription ) ) {
+			$data['trial_end'] = $subscription->get_time( 'next_payment' );
 		}
 
 		if ( ! empty( $one_time_items ) ) {
@@ -815,6 +905,13 @@ class WC_Payments_Subscription_Service {
 			$data['billing_cycle_anchor'] = $subscription->get_time( 'next_payment' );
 		}
 
+		/**
+		 * Filters the subscription data prepared for creating a WCPay subscription.
+		 *
+		 * @since 3.2.0
+		 *
+		 * @param array $data The prepared subscription data.
+		 */
 		return apply_filters( 'wcpay_subscriptions_prepare_subscription_data', $data );
 	}
 
@@ -829,10 +926,13 @@ class WC_Payments_Subscription_Service {
 		$data = [];
 
 		foreach ( $subscription->get_items() as $item ) {
-			$data[] = [
+			// A line with no units has no unit price. It stays in the data so invoice repairs set its WCPay price to 0;
+			// skipping it would leave Stripe billing the old amount.
+			$unit_amount = $item->get_quantity() ? $item->get_subtotal() / $item->get_quantity() : 0;
+			$data[]      = [
 				'metadata'   => $this->get_item_metadata( $item ),
 				'quantity'   => $item->get_quantity(),
-				'price_data' => static::format_item_price_data( $subscription->get_currency(), $this->product_service->get_or_create_wcpay_product_id( $item->get_product() ), $item->get_subtotal() / $item->get_quantity(), $subscription->get_billing_period(), $subscription->get_billing_interval() ),
+				'price_data' => static::format_item_price_data( $subscription->get_currency(), $this->product_service->get_or_create_wcpay_product_id( $item->get_product() ), $unit_amount, $subscription->get_billing_period(), $subscription->get_billing_interval() ),
 			];
 		}
 
@@ -880,7 +980,114 @@ class WC_Payments_Subscription_Service {
 			$subscription->update_meta_data( '_cancelled' . self::SUBSCRIPTION_ID_META_KEY, $wcpay_subscription_id );
 			$subscription->delete_meta_data( self::SUBSCRIPTION_ID_META_KEY );
 			$subscription->save();
+
+			$this->maybe_take_over_due_payment( $subscription, $wcpay_subscription_id );
 		}
+	}
+
+	/**
+	 * Takes over a renewal payment that fell due before the WooPayments subscription was cancelled.
+	 *
+	 * The store leaves these payments to WooPayments, so its own payment action has already run without creating a
+	 * renewal, and a past payment date is never scheduled again. Once the WooPayments subscription is cancelled, the
+	 * store bills from where its paid periods end: now, if its last period ended or its renewal invoice was never
+	 * collected, or at the end of the period it collected. When that can't be confirmed, nothing new is scheduled and
+	 * the merchant gets a note.
+	 *
+	 * @param WC_Subscription $subscription          The subscription whose payment method changed.
+	 * @param string          $wcpay_subscription_id The ID of the cancelled WooPayments subscription.
+	 */
+	private function maybe_take_over_due_payment( WC_Subscription $subscription, string $wcpay_subscription_id ) {
+		$due = $subscription->get_time( 'next_payment' );
+
+		if ( ! $subscription->has_status( 'active' ) || $due <= 0 || $due > time() ) {
+			return;
+		}
+
+		$action_hook = 'woocommerce_scheduled_subscription_payment';
+		$action_args = [ 'subscription_id' => $subscription->get_id() ];
+		$group       = defined( 'WCS_Action_Scheduler::ACTION_GROUP' ) ? WCS_Action_Scheduler::ACTION_GROUP : '';
+		$uncollected = false;
+
+		try {
+			$wcpay_subscription = $this->payments_api_client->get_subscription( $wcpay_subscription_id );
+			$period_start       = $wcpay_subscription['current_period_start'] ?? null;
+			$period_end         = $wcpay_subscription['current_period_end'] ?? null;
+
+			if ( 'canceled' === ( $wcpay_subscription['status'] ?? '' ) && is_int( $period_start ) && is_int( $period_end ) ) {
+				if ( $period_end <= time() ) {
+					// The due period never started at WooPayments, and can't now that the subscription is cancelled.
+					$uncollected = true;
+				} else {
+					$latest_invoice_id = $wcpay_subscription['latest_invoice'] ?? '';
+					$invoice           = $this->payments_api_client->get_invoice( is_string( $latest_invoice_id ) ? $latest_invoice_id : '' );
+					$is_period_invoice = 'subscription_cycle' === ( $invoice['billing_reason'] ?? '' ) && ( $invoice['period_end'] ?? null ) === $period_start;
+					$invoice_status    = $is_period_invoice ? ( $invoice['status'] ?? '' ) : '';
+
+					if ( 'paid' === $invoice_status ) {
+						$end = $subscription->get_time( 'end' );
+
+						// Like the store's own renewal dates, no payment is due when the paid period ends within 23 hours of the subscription's end.
+						if ( 0 < $end && $period_end + 23 * HOUR_IN_SECONDS > $end ) {
+							// An overdue payment action could otherwise bill the paid period again through the new payment method.
+							as_unschedule_all_actions( $action_hook, $action_args );
+							/* translators: %1$s: the date the paid period ends, %2$s: the WooPayments invoice ID */
+							$note = __( 'Invoice %2$s for the period ending %1$s is marked paid in WooPayments. This payment method change did not create a renewal order for it.', 'woocommerce-payments' );
+						} else {
+							$this->update_dates_to_match_wcpay_subscription( $wcpay_subscription, $subscription );
+							/* translators: %1$s: the date the paid period ends, %2$s: the WooPayments invoice ID */
+							$note = __( 'Invoice %2$s for the period ending %1$s is marked paid in WooPayments, so the next payment date was moved to that date. This payment method change did not create a renewal order for it.', 'woocommerce-payments' );
+						}
+
+						$subscription->add_order_note(
+							sprintf(
+								$note,
+								get_date_from_gmt( gmdate( 'Y-m-d H:i:s', $period_end ), wc_date_format() ),
+								$latest_invoice_id
+							)
+						);
+						return;
+					}
+
+					// Cancelling the subscription stopped WooPayments collecting its draft renewal invoice.
+					$uncollected = 'draft' === $invoice_status;
+				}
+			}
+		} catch ( Exception $e ) {
+			Logger::error( sprintf( 'Could not read WooPayments subscription %1$s after the payment method of subscription #%2$d changed: %3$s', $wcpay_subscription_id, $subscription->get_id(), $e->getMessage() ) );
+		}
+
+		// A timestamp means a pending action already covers the payment; true means one is running, with an unknown outcome.
+		$next_action = $uncollected ? as_next_scheduled_action( $action_hook, $action_args ) : null;
+
+		if ( is_int( $next_action ) ) {
+			return;
+		}
+
+		if ( false === $next_action ) {
+			if ( 0 < (int) as_schedule_single_action( time(), $action_hook, $action_args, $group ) ) {
+				return;
+			}
+
+			Logger::error( sprintf( 'Could not schedule the renewal payment of subscription #%1$d after WooPayments subscription %2$s was cancelled before collecting it.', $subscription->get_id(), $wcpay_subscription_id ) );
+			$subscription->add_order_note(
+				sprintf(
+					/* translators: %s: the WooPayments subscription ID */
+					__( 'WooPayments subscription %s was cancelled before its renewal was collected, but the renewal payment could not be scheduled. Please process this renewal manually.', 'woocommerce-payments' ),
+					$wcpay_subscription_id
+				)
+			);
+			return;
+		}
+
+		Logger::error( sprintf( 'No new renewal payment was scheduled for subscription #%1$d after its payment method changed past its payment date (WooPayments subscription %2$s).', $subscription->get_id(), $wcpay_subscription_id ) );
+		$subscription->add_order_note(
+			sprintf(
+				/* translators: %s: the WooPayments subscription ID */
+				__( 'WooPayments could not confirm the state of subscription %s after the payment method change, so no new renewal payment was scheduled. Please review this subscription\'s renewal orders, its next payment date and its payments in Stripe.', 'woocommerce-payments' ),
+				$wcpay_subscription_id
+			)
+		);
 	}
 
 	/**

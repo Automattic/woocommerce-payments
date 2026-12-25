@@ -5,17 +5,20 @@
  * @package WooCommerce\Payments
  */
 
+use Automattic\WooCommerce\EmailEditor\Engine\PersonalizationTags\Personalization_Tag;
+use Automattic\WooCommerce\EmailEditor\Engine\PersonalizationTags\Personalization_Tags_Registry;
+use WCPay\Constants\Country_Code;
 use WCPay\Constants\Payment_Method;
 use WCPay\Duplicate_Payment_Prevention_Service;
 use WCPay\Core\Server\Request\Get_Intention;
 use WCPay\Constants\Intent_Status;
 use WCPay\Constants\Order_Status;
+use WCPay\PaymentMethods\Configs\Definitions\LinkDefinition;
 
 /**
  * Class handling order success page.
  */
 class WC_Payments_Order_Success_Page {
-
 
 	/**
 	 * Whether to hide the blocks status description.
@@ -25,10 +28,11 @@ class WC_Payments_Order_Success_Page {
 	private $should_hide_status_description = false;
 
 	/**
-	 * Constructor.
+	 * Register all the hooks for the order success page.
 	 */
-	public function __construct() {
+	public function init_hooks() {
 		add_filter( 'woocommerce_order_received_verify_known_shoppers', [ $this, 'determine_woopay_order_received_verify_known_shoppers' ], 11 );
+		add_filter( 'woocommerce_order_email_verification_required', [ $this, 'maybe_skip_email_verification_after_payment' ], 10, 3 );
 		add_action( 'woocommerce_before_thankyou', [ $this, 'register_payment_method_override' ] );
 		add_action( 'woocommerce_before_thankyou', [ $this, 'maybe_render_multibanco_payment_instructions' ] );
 		add_action( 'woocommerce_order_details_before_order_table', [ $this, 'unregister_payment_method_override' ] );
@@ -38,6 +42,10 @@ class WC_Payments_Order_Success_Page {
 		add_filter( 'woocommerce_thankyou_order_received_text', [ $this, 'replace_order_received_text_for_failed_orders' ], 11 );
 		add_action( 'wp_enqueue_scripts', [ $this, 'enqueue_scripts' ] );
 		add_action( 'woocommerce_email_order_details', [ $this, 'add_multibanco_payment_instructions_to_order_on_hold_email' ], 10, 4 );
+		add_filter( 'woocommerce_get_order_item_totals', [ $this, 'show_link_funding_source_in_order_totals' ], 10, 2 );
+		add_filter( 'woocommerce_printable_order_receipt_data', [ $this, 'show_link_funding_source_on_receipt' ], 10, 2 );
+		add_filter( 'woocommerce_email_editor_register_personalization_tags', [ $this, 'add_link_funding_to_payment_method_tag' ], 20 );
+		add_filter( 'register_block_type_args', [ $this, 'filter_order_confirmation_summary_args' ], 10, 2 );
 		add_action( 'wp_footer', [ $this, 'output_footer_scripts' ] );
 	}
 
@@ -47,6 +55,34 @@ class WC_Payments_Order_Success_Page {
 	public function register_payment_method_override() {
 		// Override the payment method title on the order received page.
 		add_filter( 'woocommerce_order_get_payment_method_title', [ $this, 'show_woocommerce_payments_payment_method_name' ], 10, 2 );
+	}
+
+	/**
+	 * The Summary block can render before Status fires woocommerce_before_thankyou.
+	 *
+	 * @param array  $args Block registration settings.
+	 * @param string $name Block name.
+	 * @return array
+	 */
+	public function filter_order_confirmation_summary_args( $args, $name = '' ) {
+		if ( 'woocommerce/order-confirmation-summary' !== $name || ! is_callable( $args['render_callback'] ?? null ) ) {
+			return $args;
+		}
+
+		$render                  = $args['render_callback'];
+		$args['render_callback'] = function ( ...$arguments ) use ( $render ) {
+			if ( has_filter( 'woocommerce_order_get_payment_method_title', [ $this, 'show_woocommerce_payments_payment_method_name' ] ) ) {
+				return $render( ...$arguments );
+			}
+
+			$this->register_payment_method_override();
+			try {
+				return $render( ...$arguments );
+			} finally {
+				$this->unregister_payment_method_override();
+			}
+		};
+		return $args;
 	}
 
 	/**
@@ -190,7 +226,7 @@ class WC_Payments_Order_Success_Page {
 
 		// Check if this is an Express Checkout payment (Google Pay, Apple Pay, etc.).
 		$express_checkout_payment_method = $order->get_meta( '_wcpay_express_checkout_payment_method' );
-		if ( ! empty( $express_checkout_payment_method ) ) {
+		if ( ! empty( $express_checkout_payment_method ) && Payment_Method::LINK !== $express_checkout_payment_method ) {
 			return $this->show_express_checkout_payment_method_name( $order, $express_checkout_payment_method );
 		}
 
@@ -203,17 +239,27 @@ class WC_Payments_Order_Success_Page {
 		$payment_method = $gateway->get_payment_method( $order );
 
 		// Link payments go through the card gateway (woocommerce_payments), so the gateway's
-		// payment method is 'card'. Detect Link by checking the order's payment tokens.
+		// payment method is 'card'. Detect Link from the stored payment method details, or from
+		// the order's last payment token for orders without them.
+		$funding_source_label = null;
 		if ( Payment_Method::CARD === $payment_method->get_id() ) {
-			$token_ids = $order->get_payment_tokens();
-			if ( ! empty( $token_ids ) ) {
-				$last_token = \WC_Payment_Tokens::get( end( $token_ids ) );
-				if ( $last_token instanceof \WC_Payment_Token_WCPay_Link ) {
-					$link_pm = WC_Payments::get_payment_method_by_id( Payment_Method::LINK );
-					if ( $link_pm ) {
-						$payment_method = $link_pm;
-					}
+			$payment_method_details = WC_Payments::get_order_service()->get_payment_method_details( $order );
+			$type                   = $payment_method_details['type'] ?? null;
+			$is_link                = Payment_Method::LINK === $type || WC_Payment_Gateway_WCPay::is_link_card_wallet( $type, $payment_method_details );
+			if ( Payment_Method::LINK === $express_checkout_payment_method ) {
+				if ( null === LinkDefinition::get_funding_source( $payment_method_details ) ) {
+					return $this->show_express_checkout_payment_method_name( $order, $express_checkout_payment_method );
 				}
+				$is_link = true;
+			}
+			$token_ids = $order->get_payment_tokens();
+			if ( ! $is_link && ! empty( $token_ids ) ) {
+				$is_link = \WC_Payment_Tokens::get( end( $token_ids ) ) instanceof \WC_Payment_Token_WCPay_Link;
+			}
+			$link_pm = $is_link ? WC_Payments::get_payment_method_by_id( Payment_Method::LINK ) : null;
+			if ( $link_pm ) {
+				$payment_method       = $link_pm;
+				$funding_source_label = LinkDefinition::get_funding_source_label( $payment_method_details );
 			}
 		}
 
@@ -224,6 +270,16 @@ class WC_Payments_Order_Success_Page {
 
 		// If this is an LPM (BNPL or local payment method) order, return the html for the payment method name.
 		$name_output = $this->show_lpm_payment_method_name( $gateway, $payment_method );
+
+		if ( null !== $funding_source_label ) {
+			$title = false === $name_output
+				? esc_html( $this->get_order_link_title( $order ) ?? $payment_method_title )
+				: $name_output . ' ' . esc_html( $funding_source_label );
+			if ( Payment_Method::LINK === $express_checkout_payment_method && $order->get_meta( 'last4' ) ) {
+				$title .= ' ' . esc_html__( '•••', 'woocommerce-payments' ) . ' ' . esc_html( $order->get_meta( 'last4' ) );
+			}
+			return $title;
+		}
 
 		if ( false !== $name_output ) {
 			return $name_output;
@@ -248,14 +304,15 @@ class WC_Payments_Order_Success_Page {
 			return 'Payment Request';
 		}
 
-		$icon_url      = $payment_method->get_icon();
-		$dark_icon_url = $payment_method->get_dark_icon();
-		$dark_attr     = $dark_icon_url !== $icon_url ? ' data-dark-src="' . esc_url_raw( $dark_icon_url ) . '"' : '';
+		$account_country = $this->get_account_country();
+		$icon_url        = $payment_method->get_icon( $account_country );
+		$dark_icon_url   = $payment_method->get_dark_icon( $account_country );
+		$dark_attr       = $dark_icon_url !== $icon_url ? ' data-dark-src="' . esc_url_raw( $dark_icon_url ) . '"' : '';
 
 		ob_start();
 		?>
 		<div class="wc-payment-gateway-method-logo-wrapper wc-payment-card-logo">
-			<img alt="<?php echo esc_attr( $payment_method->get_title() ); ?>" src="<?php echo esc_url_raw( $icon_url ); ?>"<?php echo $dark_attr; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
+			<img alt="<?php echo esc_attr( $payment_method->get_title( $account_country ) ); ?>" src="<?php echo esc_url_raw( $icon_url ); ?>"<?php echo $dark_attr; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
 			<?php
 			if ( $order->get_meta( 'last4' ) ) {
 				echo esc_html_e( '•••', 'woocommerce-payments' ) . ' ';
@@ -278,15 +335,16 @@ class WC_Payments_Order_Success_Page {
 	 */
 	public function show_card_payment_method_name( $order, $payment_method ) {
 		$card_brand = $order->get_meta( '_card_brand' );
+		$title      = $payment_method->get_title( $this->get_account_country() );
 
 		if ( ! $card_brand ) {
-			return $payment_method->get_title();
+			return $title;
 		}
 
 		ob_start();
 		?>
 		<div class="wc-payment-gateway-method-logo-wrapper wc-payment-card-logo">
-			<img alt="<?php echo esc_attr( $payment_method->get_title() ); ?>" src="<?php echo esc_url_raw( plugins_url( "assets/images/cards/{$card_brand}.svg", WCPAY_PLUGIN_FILE ) ); ?>">
+			<img alt="<?php echo esc_attr( $title ); ?>" src="<?php echo esc_url_raw( plugins_url( "assets/images/cards/{$card_brand}.svg", WCPAY_PLUGIN_FILE ) ); ?>">
 			<?php
 			if ( $order->get_meta( 'last4' ) ) {
 				echo esc_html_e( '•••', 'woocommerce-payments' ) . ' ';
@@ -341,6 +399,14 @@ class WC_Payments_Order_Success_Page {
 			'8.5.0',
 			'wc_payments_thank_you_page_lpm_payment_method_logo_url'
 		);
+		/**
+		 * Filters the payment method logo URL shown on the thank you page for local payment methods.
+		 *
+		 * @since 8.5.0
+		 *
+		 * @param string $method_logo_url   The payment method logo URL.
+		 * @param string $payment_method_id The payment method ID.
+		 */
 		$method_logo_url = apply_filters(
 			'wc_payments_thank_you_page_lpm_payment_method_logo_url',
 			$method_logo_url,
@@ -358,7 +424,7 @@ class WC_Payments_Order_Success_Page {
 		ob_start();
 		?>
 		<div class="wc-payment-gateway-method-logo-wrapper wc-payment-lpm-logo wc-payment-lpm-logo--<?php echo esc_attr( $payment_method->get_id() ); ?>">
-			<img alt="<?php echo esc_attr( $payment_method->get_title() ); ?>" title="<?php echo esc_attr( $payment_method->get_title() ); ?>" src="<?php echo esc_url_raw( $method_logo_url ); ?>"<?php echo $dark_attr; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
+			<img alt="<?php echo esc_attr( $payment_method->get_title( $account_country ) ); ?>" title="<?php echo esc_attr( $payment_method->get_title( $account_country ) ); ?>" src="<?php echo esc_url_raw( $method_logo_url ); ?>"<?php echo $dark_attr; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
 		</div>
 		<?php
 		return ob_get_clean();
@@ -407,8 +473,8 @@ class WC_Payments_Order_Success_Page {
 	public function replace_order_received_text_for_failed_orders( $text ) {
 		global $wp;
 
-		$order_id  = apply_filters( 'woocommerce_thankyou_order_id', absint( $wp->query_vars['order-received'] ?? 0 ) );
-		$order_key = apply_filters( 'woocommerce_thankyou_order_key', empty( $_GET['key'] ) ? '' : wc_clean( wp_unslash( $_GET['key'] ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$order_id  = apply_filters( 'woocommerce_thankyou_order_id', absint( $wp->query_vars['order-received'] ?? 0 ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WooCommerce core hook, not defined by WooPayments.
+		$order_key = apply_filters( 'woocommerce_thankyou_order_key', empty( $_GET['key'] ) ? '' : wc_clean( wp_unslash( $_GET['key'] ) ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment, WordPress.Security.NonceVerification.Recommended -- WooCommerce core hook, not defined by WooPayments.
 
 		$order = false;
 		if ( $order_id > 0 ) {
@@ -502,7 +568,6 @@ class WC_Payments_Order_Success_Page {
 		);
 
 		WC_Payments::register_script_with_dependencies( 'WCPAY_SUCCESS_PAGE', 'dist/success', [] );
-		wp_set_script_translations( 'WCPAY_SUCCESS_PAGE', 'woocommerce-payments' );
 		wp_enqueue_script( 'WCPAY_SUCCESS_PAGE' );
 	}
 
@@ -518,14 +583,16 @@ class WC_Payments_Order_Success_Page {
 		global $wp;
 
 		$order_id  = $wp->query_vars['order-received'];
-		$order_key = apply_filters( 'woocommerce_thankyou_order_key', empty( $_GET['key'] ) ? '' : wc_clean( wp_unslash( $_GET['key'] ) ) );
+		$order_key = apply_filters( 'woocommerce_thankyou_order_key', empty( $_GET['key'] ) ? '' : wc_clean( wp_unslash( $_GET['key'] ) ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WooCommerce core hook, not defined by WooPayments.
 		$order     = wc_get_order( $order_id );
 
-		if ( ( ! $order instanceof WC_Order ) || ! $order->get_meta( 'is_woopay' ) || ! hash_equals( $order->get_order_key(), $order_key ) ) {
+		// The flag can outlive the attempt that set it, so also require a WooPayments charge or authorization.
+		if ( ( ! $order instanceof WC_Order ) || ! $order->get_meta( 'is_woopay' ) || ! hash_equals( $order->get_order_key(), $order_key ) || $order->needs_payment()
+			|| ! in_array( $order->get_meta( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY ), [ Intent_Status::SUCCEEDED, Intent_Status::REQUIRES_CAPTURE ], true ) ) {
 			return $value;
 		}
 
-		$verification_grace_period = (int) apply_filters( 'woocommerce_order_email_verification_grace_period', 10 * MINUTE_IN_SECONDS, $order );
+		$verification_grace_period = (int) apply_filters( 'woocommerce_order_email_verification_grace_period', 10 * MINUTE_IN_SECONDS, $order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WooCommerce core hook, not defined by WooPayments.
 		$date_created              = $order->get_date_created();
 
 		// We do not need to verify the email address if we are within the grace period immediately following order creation.
@@ -533,6 +600,160 @@ class WC_Payments_Order_Success_Page {
 			&& time() - $date_created->getTimestamp() <= $verification_grace_period;
 
 		return ! $is_within_grace_period;
+	}
+
+	/**
+	 * Waive guest email verification on the order confirmation page right after a WooPayments payment.
+	 *
+	 * A merchant can create a pay-for-order without a billing email; the shopper supplies it through
+	 * the express wallet at payment time, which stamps it on the order and trips core's guest email
+	 * verification even though the shopper just paid. We waive it only for the session that actually
+	 * completed the payment: at payment time we stored the paid intent id in the WC session, and here
+	 * we waive verification only when it matches the order's intent and was stored in this same session.
+	 * A leaked order key in another browser carries no such session, so it still has to verify.
+	 * See https://github.com/woocommerce/woocommerce/issues/48540
+	 *
+	 * @param bool|mixed     $required Whether email verification is required.
+	 * @param WC_Order|mixed $order    The order being viewed.
+	 * @param string|mixed   $context  The verification context (e.g. 'order-received', 'order-pay').
+	 * @return bool|mixed
+	 */
+	public function maybe_skip_email_verification_after_payment( $required, $order, $context ) {
+		if ( true !== $required || 'order-received' !== $context || ! $order instanceof WC_Order ) {
+			return $required;
+		}
+
+		if ( 'woocommerce_payments' !== $order->get_payment_method() ) {
+			return $required;
+		}
+
+		$session = WC()->session;
+		if ( null === $session ) {
+			return $required;
+		}
+
+		// The paid intent is only used in the session that stored it.
+		if ( $session->get( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_OWNER_KEY ) !== (string) $session->get_customer_id() ) {
+			return $required;
+		}
+
+		$session_intent_id = (string) $session->get( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_KEY );
+		$order_intent_id   = (string) $order->get_meta( '_intent_id', true );
+		if ( '' === $session_intent_id || '' === $order_intent_id || ! hash_equals( $order_intent_id, $session_intent_id ) ) {
+			return $required;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Shows what funded a Link payment in the order totals' "Payment method" row.
+	 * The row is used by emails, the order received page and My account > Orders.
+	 *
+	 * @param array|mixed    $total_rows The order totals rows.
+	 * @param WC_Order|mixed $order      The order.
+	 *
+	 * @return array|mixed
+	 */
+	public function show_link_funding_source_in_order_totals( $total_rows, $order = null ) {
+		if ( ! is_string( $total_rows['payment_method']['value'] ?? null ) ) {
+			return $total_rows;
+		}
+
+		$title = $this->get_order_link_title( $order );
+		if ( null === $title ) {
+			return $total_rows;
+		}
+
+		// WooCommerce can append the last four digits to the stored title.
+		$stored_title = $order->get_payment_method_title( 'edit' );
+		$value        = $total_rows['payment_method']['value'];
+		if ( $value === $stored_title || 0 === strpos( $value, $stored_title . ' - ' ) ) {
+			$total_rows['payment_method']['value'] = $title . substr( $value, strlen( $stored_title ) );
+		}
+
+		return $total_rows;
+	}
+
+	/**
+	 * Format a known Link charge with the brand recorded when the order was paid.
+	 *
+	 * @param mixed $order Order being displayed.
+	 * @return string|null
+	 */
+	private function get_order_link_title( $order ): ?string {
+		if ( ! $order instanceof WC_Order || WC_Payment_Gateway_WCPay::GATEWAY_ID !== $order->get_payment_method() ) {
+			return null;
+		}
+
+		$details = WC_Payments::get_order_service()->get_payment_method_details( $order );
+		if ( null === LinkDefinition::get_funding_source( $details ) ) {
+			return null;
+		}
+
+		$title = $order->get_payment_method_title( 'edit' );
+		if ( ! in_array( $title, [ LinkDefinition::get_title(), LinkDefinition::get_title( Country_Code::UNITED_KINGDOM ) ], true ) ) {
+			$title = LinkDefinition::get_title( $this->get_account_country() );
+		}
+		return LinkDefinition::format_title_with_funding_source( $title, $details );
+	}
+
+	/**
+	 * Add the Link funding source to WooCommerce's printable receipt.
+	 *
+	 * @param array $data  Receipt template data.
+	 * @param mixed $order Order being printed.
+	 * @return array
+	 */
+	public function show_link_funding_source_on_receipt( $data, $order = null ) {
+		if ( ! isset( $data['payment_method'] ) ) {
+			return $data;
+		}
+
+		$title = $this->get_order_link_title( $order );
+		if ( null !== $title ) {
+			$last4 = $data['payment_info']['card_last4'] ?? '';
+			if ( is_string( $last4 ) && '' !== $last4 ) {
+				$title .= ' - ' . $last4;
+			}
+			$data['payment_method']            = esc_html( $title );
+			$data['show_payment_method_title'] = true;
+		}
+		return $data;
+	}
+
+	/**
+	 * Decorate the block email editor's Payment Method tag without filtering other order title reads.
+	 *
+	 * @param mixed $registry Email personalization tags registry.
+	 * @return mixed
+	 */
+	public function add_link_funding_to_payment_method_tag( $registry ) {
+		if ( ! $registry instanceof Personalization_Tags_Registry || ! method_exists( $registry, 'unregister' ) ) {
+			return $registry;
+		}
+
+		$tag = $registry->unregister( '[woocommerce/order-payment-method]' );
+		if ( ! $tag ) {
+			return $registry;
+		}
+
+		$registry->register(
+			new Personalization_Tag(
+				$tag->get_name(),
+				$tag->get_token(),
+				$tag->get_category(),
+				function ( $context, $args ) use ( $tag ) {
+					$title = $this->get_order_link_title( $context['order'] ?? null );
+					return $title ?? $tag->execute_callback( $context, $args );
+				},
+				$tag->get_attributes(),
+				$tag->get_value_to_insert(),
+				$tag->get_post_types(),
+				method_exists( $tag, 'get_value_type' ) ? $tag->get_value_type() : 'html'
+			)
+		);
+		return $registry;
 	}
 
 	/**
@@ -724,5 +945,15 @@ class WC_Payments_Order_Success_Page {
 		}
 
 		return sprintf( '<div class="woocommerce-info">%s</div>', $additional_text );
+	}
+
+	/**
+	 * Returns the merchant's account country, which drives country-specific payment method branding
+	 * (e.g. "Onelink" for GB accounts). All WooPayments gateways share the same account.
+	 *
+	 * @return string
+	 */
+	private function get_account_country(): string {
+		return WC_Payments::get_gateway()->get_account_country();
 	}
 }

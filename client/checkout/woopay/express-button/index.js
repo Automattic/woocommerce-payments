@@ -2,6 +2,7 @@
 /**
  * External dependencies
  */
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 
 /**
@@ -48,17 +49,21 @@ const renderWooPayExpressCheckoutButton = (
 		const root = createRoot( woopayContainer );
 		oldWoopayRoots.push( root );
 
-		root.render(
-			<WoopayExpressCheckoutButton
-				listenForCartChanges={ listenForCartChanges }
-				buttonSettings={ getConfig( 'woopayButton' ) }
-				api={ api }
-				isProductPage={
-					!! woopayContainer.getAttribute( 'data-product_page' )
-				}
-				emailSelector="#billing_email"
-				preferredCard={ preferredCard }
-			/>
+		// unmount() empties the container at once; draw the new button in the same task,
+		// or the page can paint a frame without it and shift the content below.
+		flushSync( () =>
+			root.render(
+				<WoopayExpressCheckoutButton
+					listenForCartChanges={ listenForCartChanges }
+					buttonSettings={ getConfig( 'woopayButton' ) }
+					api={ api }
+					isProductPage={
+						!! woopayContainer.getAttribute( 'data-product_page' )
+					}
+					emailSelector="#billing_email"
+					preferredCard={ preferredCard }
+				/>
+			)
 		);
 	}
 };

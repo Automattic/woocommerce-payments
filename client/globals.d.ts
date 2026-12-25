@@ -33,22 +33,29 @@ declare global {
 			isDisputeIssuerEvidenceEnabled: boolean;
 			isDisputeAdditionalEvidenceTypesEnabled: boolean;
 			isDisputeOutcomeViewEnabled: boolean;
+			isDisputeReadinessOverviewEnabled: boolean;
 			multiCurrency?: boolean;
 			isFRTReviewFeatureActive: boolean;
 			isDynamicCheckoutPlaceOrderButtonEnabled: boolean;
 			amazonPay: boolean;
+			reportsArea: boolean;
 		};
 		accountFees: Record< string, any >;
 		fraudServices: unknown[];
+		stripeJsUrl?: string;
 		testMode: boolean;
 		testModeOnboarding: boolean;
 		devMode: boolean;
+		devModeReason?: string;
 		isJetpackConnected: boolean;
+		autoStartTestDriveOnboarding: boolean;
 		isJetpackIdcActive: boolean;
 		isAccountConnected: boolean;
 		isAccountValid: boolean;
 		accountStatus: Partial< {
 			email?: string;
+			businessName?: string;
+			accountId?: string;
 			created: string;
 			isLive?: boolean;
 			testDrive?: boolean;
@@ -87,16 +94,6 @@ declare global {
 				declineOnAVSFailure: boolean;
 				declineOnCVCFailure: boolean;
 			};
-			/**
-			 * Campaigns are temporary flags that are used to enable/disable features for a limited time.
-			 */
-			campaigns: {
-				/**
-				 * The flag for the payments settings review prompt (Phase 0).
-				 * Eligibility is determined per-account on transact-platform-server.
-				 */
-				reviewPromptPhase0: boolean;
-			};
 		} >;
 		accountLoans: {
 			has_active_loan: boolean;
@@ -115,9 +112,6 @@ declare global {
 		restUrl: string;
 		siteLogoUrl: string;
 		shouldUseExplicitPrice: boolean;
-		fraudProtection: {
-			isWelcomeTourDismissed?: boolean;
-		};
 		dismissedDuplicateNotices: PaymentMethodToPluginsMap;
 		accountDefaultCurrency: string;
 		onboardingFieldsData?: {
@@ -129,19 +123,15 @@ declare global {
 		isMultiCurrencyEnabled: string;
 		errorMessage: string;
 		onBoardingDisabled: boolean;
-		connectIncentive?: {
-			id: string;
-			description: string;
-			tc_url: string;
-			task_header_content?: string;
-			task_badge?: string;
-		};
 		isWooPayStoreCountryAvailable: boolean;
 		isSubscriptionsPluginActive: boolean;
 		isStripeBillingEligible: boolean;
 		storeName: string;
 		isNextDepositNoticeDismissed: boolean;
 		isInstantDepositNoticeDismissed: boolean;
+		klarnaAutoEnablementNotice?: {
+			pluginVersion: string;
+		} | null;
 		instantDepositsPreviouslyEligible: boolean;
 		isConnectionSuccessModalDismissed: boolean;
 		trackingInfo?: {
@@ -249,9 +239,10 @@ declare global {
 		exitSurveyLastShown: string | null;
 	};
 
-	const wcpayReviewPromptSettings: {
-		isLive: boolean;
-		version: string;
+	const wcpayOneAndDoneNoticeSettings: {
+		ctaUrl: string;
+		dismissUrl: string;
+		snoozeUrl: string;
 	};
 
 	interface WcSettings {
@@ -262,7 +253,7 @@ declare global {
 	const wcSettingsModule: {
 		getSetting: <
 			K extends keyof WcSettings,
-			T extends WcSettings[ K ] | undefined
+			T extends WcSettings[ K ] | undefined,
 		>(
 			setting: K,
 			fallback?: T
@@ -280,6 +271,7 @@ declare global {
 		initWooPayNonce: string;
 		genericErrorMessage: string;
 		fraudServices: unknown[];
+		stripeJsUrl: string;
 		features: string[];
 		forceNetworkSavedCards: boolean;
 		locale: string;
@@ -297,6 +289,7 @@ declare global {
 		wcpayVersionNumber: string;
 		woopaySignatureNonce: string;
 		woopaySessionNonce: string;
+		woopaySaveUserNonce: string;
 		woopayMerchantId: string;
 		icon: string;
 		woopayMinimumSessionData: Record< string, unknown >;
@@ -312,6 +305,7 @@ declare global {
 				required: boolean;
 			}
 		>;
+		enabledBillingFieldsCountry: string;
 		storeCountry: string;
 		isExpressCheckoutInPaymentMethodsEnabled: boolean;
 		stylesCacheVersion: string;
@@ -321,13 +315,14 @@ declare global {
 	};
 
 	interface Window {
+		wcpayStripeJsOriginCheckDisabled?: boolean;
 		wcpaySettings: typeof wcpaySettings;
 		wc: typeof wc;
 		wcTracks: typeof wcTracks;
 		wcSettings: typeof wcSettings;
 		wcpayPluginSettings?: typeof wcpayPluginSettings;
 		wooPaymentsPaymentMethodsConfig?: typeof wooPaymentsPaymentMethodsConfig;
-		wcpayReviewPromptSettings?: typeof wcpayReviewPromptSettings;
+		wcpayOneAndDoneNoticeSettings?: typeof wcpayOneAndDoneNoticeSettings;
 		// eslint-disable-next-line @typescript-eslint/naming-convention
 		wcpay_upe_config?: typeof wcpay_upe_config;
 	}

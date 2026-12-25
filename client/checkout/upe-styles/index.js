@@ -14,9 +14,8 @@ import {
 	getBackgroundColor,
 	maybeConvertRGBAtoRGB,
 	handleAppearanceForFloatingLabel,
+	usesFloatingLabelPattern,
 } from './utils.js';
-
-const PMME_RELATIVE_TEXT_SIZE = 0.875;
 
 export const appearanceSelectors = {
 	default: {
@@ -24,6 +23,7 @@ export const appearanceSelectors = {
 		hiddenInput: '#wcpay-hidden-input',
 		hiddenInvalidInput: '#wcpay-hidden-invalid-input',
 		hiddenValidActiveLabel: '#wcpay-hidden-valid-active-label',
+		hiddenError: '#wcpay-hidden-error',
 	},
 	classicCheckout: {
 		appendTarget: '.woocommerce-billing-fields__field-wrapper',
@@ -40,6 +40,10 @@ export const appearanceSelectors = {
 			'woocommerce-invalid',
 			'woocommerce-invalid-required-field',
 		],
+		errorElement: {
+			tagName: 'p',
+			classes: [ 'checkout-inline-error-message' ],
+		},
 		alternateSelectors: {
 			appendTarget: 'form.checkout',
 			upeThemeInputSelector: 'form.checkout input[type="text"]',
@@ -56,7 +60,6 @@ export const appearanceSelectors = {
 		],
 		headingSelectors: [ 'h1', 'h2', 'h3', 'h4', 'h5', 'h6' ],
 		buttonSelectors: [ '#place_order' ],
-		pmmeRelativeTextSizeSelector: '.wc_payment_method > label',
 	},
 	blocksCheckout: {
 		appendTarget: '.wc-block-checkout__contact-fields',
@@ -70,7 +73,20 @@ export const appearanceSelectors = {
 		],
 		rowElement: 'div',
 		validClasses: [ 'wc-block-components-text-input', 'is-active' ],
-		invalidClasses: [ 'wc-block-components-text-input', 'has-error' ],
+		// Same state as the valid row, so invalid inputs measure the same padding.
+		invalidClasses: [
+			'wc-block-components-text-input',
+			'is-active',
+			'has-error',
+		],
+		errorElement: {
+			tagName: 'p',
+			classes: [],
+			wrapper: {
+				tagName: 'div',
+				classes: [ 'wc-block-components-validation-error' ],
+			},
+		},
 		alternateSelectors: {
 			appendTarget: '#billing.wc-block-components-address-form',
 			upeThemeInputSelector: '#billing-first_name',
@@ -89,8 +105,6 @@ export const appearanceSelectors = {
 		containerSelectors: [
 			'.wp-block-woocommerce-checkout-order-summary-block',
 		],
-		pmmeRelativeTextSizeSelector:
-			'.wc-block-components-radio-control__label-group',
 	},
 	bnplProductPage: {
 		appendTarget: '.product .cart .quantity',
@@ -416,6 +430,41 @@ const hiddenElementsForUPE = {
 	},
 
 	/**
+	 * Append the checkout's own field error element, so its text style can be measured.
+	 *
+	 * @param {Object} targetRow    Element the error element is appended to.
+	 * @param {Object} errorElement Error element description: `tagName`, `classes` and an optional `wrapper`.
+	 * @param {string} newElementID Selector for the error element.
+	 * @param {Object} scope        The document scope to search in.
+	 */
+	appendErrorElement: function (
+		targetRow,
+		errorElement,
+		newElementID,
+		scope
+	) {
+		const error = this.createRow(
+			errorElement.tagName,
+			errorElement.classes,
+			scope
+		);
+		error.id = this.getIDFromSelector( newElementID );
+
+		if ( errorElement.wrapper ) {
+			const wrapper = this.createRow(
+				errorElement.wrapper.tagName,
+				errorElement.wrapper.classes,
+				scope
+			);
+			wrapper.appendChild( error );
+			targetRow.appendChild( wrapper );
+			return;
+		}
+
+		targetRow.appendChild( error );
+	},
+
+	/**
 	 * Retrieve ID/Class from selector.
 	 *
 	 * @param {string} selector Element selector.
@@ -437,7 +486,10 @@ const hiddenElementsForUPE = {
 	 * @param {Object}  scope            The scope of the elements.
 	 */
 	init: function ( elementsLocation, scope ) {
-		const selectors = appearanceSelectors.getSelectors( elementsLocation ),
+		const selectors = appearanceSelectors.getSelectors(
+				elementsLocation,
+				scope
+			),
 			appendTarget = scope.querySelector( selectors.appendTarget ),
 			elementToClone = scope.querySelector(
 				selectors.upeThemeInputSelector
@@ -507,6 +559,15 @@ const hiddenElementsForUPE = {
 			selectors.hiddenInvalidInput,
 			scope
 		);
+
+		if ( selectors.errorElement ) {
+			this.appendErrorElement(
+				hiddenInvalidRow,
+				selectors.errorElement,
+				selectors.hiddenError,
+				scope
+			);
+		}
 
 		// Remove transitions & focus on hidden element.
 		const wcpayHiddenInput = scope.querySelector( selectors.hiddenInput );
@@ -654,49 +715,6 @@ export const getFontRulesFromPage = ( scope = document ) => {
 	return fontRules;
 };
 
-/**
- * Ensure the font size of the element is smaller than the font size of target element.
- *
- * @param {string} selector   Selector of the element to be checked.
- * @param {string} fontSize   Pre-computed font size.
- * @param {number} percentage Percentage (0-1) to be used relative to the font size of the target element.
- * @param {Object} scope      The scope of the elements.
- *
- * @return {string} Font size of the element.
- */
-function ensureFontSizeSmallerThan(
-	selector,
-	fontSize,
-	percentage = PMME_RELATIVE_TEXT_SIZE,
-	scope
-) {
-	const fontSizeNumber = parseFloat( fontSize );
-
-	if ( isNaN( fontSizeNumber ) ) {
-		return fontSize;
-	}
-
-	// If the element is not found, return the font size number multiplied by the percentage.
-	const elem = scope.querySelector( selector );
-	if ( ! elem ) {
-		return `${ fontSizeNumber * percentage }px`;
-	}
-
-	const styles = window.getComputedStyle( elem );
-	const targetFontSize = styles.getPropertyValue( 'font-size' );
-	const targetFontSizeNumber = parseFloat( targetFontSize ) * percentage;
-
-	if ( isNaN( targetFontSizeNumber ) ) {
-		return fontSize;
-	}
-
-	if ( fontSizeNumber > targetFontSizeNumber ) {
-		return `${ targetFontSizeNumber }px`;
-	}
-
-	return `${ fontSizeNumber }px`;
-}
-
 // Maps standard element locations to WooPay-specific selector sets that
 // include header, footer, link, and button selectors needed by WooPay.
 const woopayLocationMap = {
@@ -710,7 +728,7 @@ export const getAppearance = (
 	scope = document
 ) => {
 	const selectorLocation = forWooPay
-		? woopayLocationMap[ elementsLocation ] ?? elementsLocation
+		? ( woopayLocationMap[ elementsLocation ] ?? elementsLocation )
 		: elementsLocation;
 	const selectors = appearanceSelectors.getSelectors(
 		selectorLocation,
@@ -751,6 +769,17 @@ export const getAppearance = (
 		scope
 	);
 
+	let errorRules = getFieldStyles(
+		selectors.hiddenError,
+		'.Error',
+		null,
+		scope
+	);
+	// Error text colored like normal text means the theme doesn't style it: keep Stripe's error style.
+	if ( errorRules.color && errorRules.color === paragraphRules.color ) {
+		errorRules = {};
+	}
+
 	const tabRules = getFieldStyles(
 		selectors.upeThemeInputSelector,
 		'.Tab',
@@ -789,18 +818,10 @@ export const getAppearance = (
 		fontSizeBase: paragraphRules.fontSize,
 	};
 
-	if ( selectors.pmmeRelativeTextSizeSelector && globalRules.fontSizeBase ) {
-		globalRules.fontSizeBase = ensureFontSizeSmallerThan(
-			selectors.pmmeRelativeTextSizeSelector,
-			paragraphRules.fontSize,
-			PMME_RELATIVE_TEXT_SIZE,
-			scope
-		);
-	}
-
 	const isFloatingLabel =
-		elementsLocation === 'blocks_checkout' ||
-		selectorLocation === 'woopay_blocks_checkout';
+		( elementsLocation === 'blocks_checkout' ||
+			selectorLocation === 'woopay_blocks_checkout' ) &&
+		usesFloatingLabelPattern( selectors.hiddenValidActiveLabel, scope );
 
 	let appearance = {
 		variables: globalRules,
@@ -825,6 +846,10 @@ export const getAppearance = (
 		),
 	};
 
+	if ( Object.keys( errorRules ).length ) {
+		appearance.rules[ '.Error' ] = errorRules;
+	}
+
 	if ( isFloatingLabel ) {
 		appearance = handleAppearanceForFloatingLabel(
 			appearance,
@@ -833,7 +858,9 @@ export const getAppearance = (
 				'.Label--floating',
 				null,
 				scope
-			)
+			),
+			// WooPay's invalid inputs are measured without `is-active`, so they keep their own padding.
+			! forWooPay
 		);
 	}
 

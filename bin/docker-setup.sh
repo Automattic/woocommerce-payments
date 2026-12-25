@@ -69,6 +69,9 @@ cli wp config set SCRIPT_DEBUG true --raw
 echo "Enabling WordPress development environment (enforces Stripe testing mode)"
 cli wp config set WP_ENVIRONMENT_TYPE development
 
+echo "Disabling WordPress automatic updates"
+cli wp config set AUTOMATIC_UPDATER_DISABLED true --raw
+
 # If the plugin is already active then return early
 cli wp plugin is-active woocommerce-payments > /dev/null
 if [[ $? -eq 0 ]]; then
@@ -87,8 +90,9 @@ echo "Setting up environment..."
 echo
 
 # Check if WordPress is already installed in the database
-cli wp core is-installed --path=/var/www/html 2>/dev/null
-WP_INSTALLED=$?
+# Use || to capture the exit code without triggering set -e
+WP_INSTALLED=0
+cli wp core is-installed --path=/var/www/html 2>/dev/null || WP_INSTALLED=$?
 
 # Only run WordPress core install if not already installed
 if [[ $WP_INSTALLED -ne 0 ]]; then
@@ -182,7 +186,7 @@ if [[ -d "$DEV_TOOLS_CLONE_PATH/.git" ]]; then
 	echo "Dev tools already cloned at $DEV_TOOLS_CLONE_PATH — skipping clone."
 	cli wp plugin activate woocommerce-payments-dev-tools
 else
-	git clone git@github.com:Automattic/woocommerce-payments-dev-tools.git "$DEV_TOOLS_CLONE_PATH"
+	git clone git@github.a8c.com:Automattic/woocommerce-payments-dev-tools.git "$DEV_TOOLS_CLONE_PATH"
 	if [[ $? -eq 0 ]]; then
 		cli wp plugin activate woocommerce-payments-dev-tools
 	else

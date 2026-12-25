@@ -11,14 +11,14 @@ export type StripeBillingMigrationState = [
 	number,
 	() => void,
 	boolean,
-	boolean
+	boolean,
 ];
 
 export type SettingsState = {
 	isLoading: boolean;
 	isSaving: boolean;
 	isDirty: boolean;
-	saveSettings: () => void;
+	saveSettings: ( keys?: string[] ) => Promise< boolean >;
 };
 
 interface FraudProtectionRule {
@@ -45,7 +45,7 @@ export interface FraudProtectionSettingsMultipleChecks {
 
 export type AdvancedFraudPreventionSettingsState = [
 	FraudProtectionRule[] | string,
-	( settings: FraudProtectionRule[] ) => void
+	( settings: FraudProtectionRule[] ) => void,
 ];
 
 export interface SavingError {

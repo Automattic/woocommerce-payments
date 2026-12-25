@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show classic checkout payment errors on the first Place order click on WooCommerce 11.3+ and on themes that wrap notices, and keep them shown after the next order review refresh.

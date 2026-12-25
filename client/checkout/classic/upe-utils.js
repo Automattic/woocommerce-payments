@@ -4,7 +4,7 @@
  * Internal dependencies
  */
 import { getUPEConfig } from 'wcpay/utils/checkout';
-import { getTerms } from '../utils/upe';
+import { getLinkEmail, getTerms, isLinkEnabled } from '../utils/upe';
 import { SHORTCODE_BILLING_ADDRESS_FIELDS } from './constants';
 
 /**
@@ -144,6 +144,22 @@ export const getUpeSettings = ( paymentMethodType ) => {
 		};
 	}
 
+	const linkEmail =
+		paymentMethodType === 'card' &&
+		isLinkEnabled( getUPEConfig( 'paymentMethodsConfig' ) )
+			? getLinkEmail( document.querySelector( '#billing_email' )?.value )
+			: undefined;
+
+	if ( linkEmail ) {
+		upeSettings.defaultValues = {
+			...upeSettings.defaultValues,
+			billingDetails: {
+				...upeSettings.defaultValues?.billingDetails,
+				email: linkEmail,
+			},
+		};
+	}
+
 	return upeSettings;
 };
 
@@ -168,6 +184,27 @@ export const appendPaymentMethodIdToForm = ( $form, paymentMethodId ) => {
 	$form.append(
 		`<input type="hidden" id="wcpay-payment-method" name="wcpay-payment-method" value="${ paymentMethodId }" />`
 	);
+};
+
+/**
+ * Removes the payment method and its error data from the form.
+ *
+ * @param {Object} $form jQuery form object
+ */
+export const removePaymentMethodFromForm = ( $form ) => {
+	$form
+		.find(
+			[
+				'wcpay-payment-method',
+				'wcpay-payment-method-error-code',
+				'wcpay-payment-method-error-decline-code',
+				'wcpay-payment-method-error-message',
+				'wcpay-payment-method-error-type',
+			]
+				.map( ( name ) => `input[name="${ name }"]` )
+				.join( ', ' )
+		)
+		.remove();
 };
 
 /**
@@ -202,6 +239,8 @@ export const appendPaymentMethodErrorDataToForm = (
  */
 export const appendFraudPreventionTokenInputToForm = ( $form ) => {
 	const fraudPreventionToken = window.wcpayFraudPreventionToken ?? '';
+	// cleaning up all the ones in the DOM, just in case
+	$form.find( 'input[name="wcpay-fraud-prevention-token"]' ).remove();
 	$form.append(
 		`<input type="hidden" id="wcpay-fraud-prevention-token" name="wcpay-fraud-prevention-token" value="${ fraudPreventionToken }" />`
 	);
@@ -322,6 +361,9 @@ function getParsedLocale() {
  */
 export const isBillingInformationMissing = () => {
 	const enabledBillingFields = getUPEConfig( 'enabledBillingFields' );
+	const enabledBillingFieldsCountry = getUPEConfig(
+		'enabledBillingFieldsCountry'
+	);
 
 	// first name and last name are kinda special - we just need one of them to be at checkout
 	const name = `${
@@ -354,7 +396,7 @@ export const isBillingInformationMissing = () => {
 	)
 		? document.querySelector(
 				`#${ SHORTCODE_BILLING_ADDRESS_FIELDS.country }`
-		  )?.value
+			)?.value
 		: null;
 
 	// We need to just find one field with missing information. If even only one is missing, just return early.
@@ -366,14 +408,27 @@ export const isBillingInformationMissing = () => {
 
 			if ( country && locale && fieldName !== 'billing_email' ) {
 				const key = fieldName.replace( 'billing_', '' );
-				isRequired =
-					locale[ country ]?.[ key ]?.required ??
+				const localeRequires = ( countryCode ) =>
+					locale[ countryCode ]?.[ key ]?.required ??
 					locale.default?.[ key ]?.required;
+				if ( ! enabledBillingFieldsCountry ) {
+					// Without its country, the flag can't be told apart from that country's rules.
+					isRequired = localeRequires( country );
+				} else if ( country !== enabledBillingFieldsCountry ) {
+					// The flag folds in its country's locale; only the store's own changes outlast a country switch.
+					const isMadeOptionalByStore =
+						! isRequired &&
+						localeRequires( enabledBillingFieldsCountry ) !== false;
+					isRequired =
+						! isMadeOptionalByStore && localeRequires( country );
+				}
 			}
 
+			// A shopper can't fill a hidden field, so WooCommerce's validation decides whether it's needed.
+			const isVisible = field?.checkVisibility?.() ?? true;
 			const hasValue = field?.value;
 
-			return isRequired && ! hasValue;
+			return isRequired && isVisible && ! hasValue;
 		} )
 	);
 };
