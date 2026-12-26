@@ -7,6 +7,8 @@
 
 namespace WCPay\MultiCurrency;
 
+use WCPay\Internal\PluginManagement\AssetLocator;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -163,10 +165,7 @@ class AsyncPriceRenderer {
 
 		wp_enqueue_style(
 			'wcpay-multi-currency-async-renderer',
-			plugins_url(
-				'dist/multi-currency-async-renderer.css',
-				WCPAY_PLUGIN_FILE
-			),
+			AssetLocator::get_url( 'dist/multi-currency-async-renderer.css' ),
 			[],
 			$this->multi_currency->get_file_version( 'dist/multi-currency-async-renderer.css' )
 		);

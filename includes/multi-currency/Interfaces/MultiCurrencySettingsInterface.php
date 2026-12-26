@@ -19,7 +19,7 @@ interface MultiCurrencySettingsInterface {
 	public function is_dev_mode(): bool;
 
 	/**
-	 * Gets the plugin file path.
+	 * Gets the plugin file path. Multi-currency doesn't use it for its scripts and styles: `AssetLocator` finds those.
 	 *
 	 * @return string
 	 */

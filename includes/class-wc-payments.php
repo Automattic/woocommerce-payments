@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use WCPay\Core\Mode;
 use WCPay\Core\Server\Request;
+use WCPay\Internal\PluginManagement\AssetLocator;
 use WCPay\Migrations\Allowed_Payment_Request_Button_Types_Update;
 use WCPay\Payment_Methods\UPE_Payment_Method;
 use WCPay\WooPay_Tracker;
@@ -1199,8 +1200,9 @@ class WC_Payments {
 	 * @return string The cache buster value to use for the given file.
 	 */
 	public static function get_file_version( $file ): string {
-		if ( defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG && file_exists( WCPAY_ABSPATH . $file ) ) {
-			return (string) filemtime( WCPAY_ABSPATH . trim( $file, '/' ) );
+		$path = AssetLocator::get_path( $file );
+		if ( defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG && file_exists( $path ) ) {
+			return (string) filemtime( $path );
 		}
 		return WCPAY_VERSION_NUMBER;
 	}
@@ -1225,8 +1227,8 @@ class WC_Payments {
 	 */
 	public static function register_script_with_dependencies( string $handler, string $script, array $dependencies = [] ) {
 		$script_file                  = $script . '.js';
-		$script_src_url               = plugins_url( $script_file, WCPAY_PLUGIN_FILE );
-		$script_asset_path            = WCPAY_ABSPATH . $script . '.asset.php';
+		$script_src_url               = AssetLocator::get_url( $script_file );
+		$script_asset_path            = AssetLocator::get_path( $script . '.asset.php' );
 		$script_asset                 = file_exists( $script_asset_path ) ? require $script_asset_path : [ 'dependencies' => [] ]; // nosemgrep: audit.php.lang.security.file.inclusion-arg -- server generated path is used.
 		$script_asset['dependencies'] = array_merge( $script_asset['dependencies'], $dependencies, WC_Payments_Utils::get_bundle_polyfill_dependencies() );
 		$registered                   = wp_register_script(
@@ -2017,7 +2019,7 @@ class WC_Payments {
 			// Enqueue cart block styles.
 			WC_Payments_Utils::enqueue_style(
 				'WCPAY_CART_BLOCK',
-				plugins_url( 'dist/cart-block.css', WCPAY_PLUGIN_FILE ),
+				AssetLocator::get_url( 'dist/cart-block.css' ),
 				[],
 				self::get_file_version( 'dist/cart-block.css' ),
 				'all'
@@ -2075,8 +2077,8 @@ class WC_Payments {
 	 * @return void
 	 */
 	public static function enqueue_dev_runtime_scripts() {
-		if ( ( defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG ) && file_exists( WCPAY_ABSPATH . 'dist/runtime.js' ) ) {
-			wp_enqueue_script( 'WCPAY_RUNTIME', plugins_url( 'dist/runtime.js', WCPAY_PLUGIN_FILE ), [], self::get_file_version( 'dist/runtime.js' ), true );
+		if ( ( defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG ) && file_exists( AssetLocator::get_path( 'dist/runtime.js' ) ) ) {
+			wp_enqueue_script( 'WCPAY_RUNTIME', AssetLocator::get_url( 'dist/runtime.js' ), [], self::get_file_version( 'dist/runtime.js' ), true );
 		}
 	}
 
@@ -2129,7 +2131,7 @@ class WC_Payments {
 			'WCPAY_ASSETS',
 			'wcpayAssets',
 			[
-				'url' => plugins_url( '/dist/', WCPAY_PLUGIN_FILE ),
+				'url' => AssetLocator::get_url( 'dist/' ),
 			]
 		);
 	}

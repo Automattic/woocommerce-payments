@@ -7,6 +7,7 @@
 
 namespace WCPay\MultiCurrency;
 
+use WCPay\Internal\PluginManagement\AssetLocator;
 use WCPay\MultiCurrency\Compatibility\WooCommerceSubscriptions;
 use WCPay\MultiCurrency\Exceptions\InvalidCurrencyException;
 use WCPay\MultiCurrency\Exceptions\InvalidCurrencyRateException;
@@ -2110,8 +2111,8 @@ class MultiCurrency {
 	 */
 	public function register_script_with_dependencies( string $handler, string $script, array $additional_dependencies = [] ) {
 		$script_file       = $script . '.js';
-		$script_src_url    = plugins_url( $script_file, $this->settings_service->get_plugin_file_path() );
-		$script_asset_path = plugin_dir_path( $this->settings_service->get_plugin_file_path() ) . $script . '.asset.php';
+		$script_src_url    = AssetLocator::get_url( $script_file );
+		$script_asset_path = AssetLocator::get_path( $script . '.asset.php' );
 		$script_asset      = file_exists( $script_asset_path ) ? require $script_asset_path : [ 'dependencies' => [] ]; // nosemgrep: audit.php.lang.security.file.inclusion-arg -- server generated path is used.
 		$all_dependencies  = array_merge( $script_asset['dependencies'], $additional_dependencies, \WC_Payments_Utils::get_bundle_polyfill_dependencies() );
 
@@ -2133,10 +2134,10 @@ class MultiCurrency {
 	 * @return string
 	 */
 	public function get_file_version( $file ) {
-		$plugin_path = plugin_dir_path( $this->settings_service->get_plugin_file_path() );
+		$path = AssetLocator::get_path( $file );
 
-		if ( defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG && file_exists( $plugin_path . $file ) ) {
-			return (string) filemtime( $plugin_path . trim( $file, '/' ) );
+		if ( defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG && file_exists( $path ) ) {
+			return (string) filemtime( $path );
 		}
 
 		return $this->settings_service->get_plugin_version();
@@ -2714,7 +2715,7 @@ class MultiCurrency {
 
 		wp_register_style(
 			'WCPAY_MULTI_CURRENCY_SETTINGS',
-			plugins_url( 'dist/multi-currency.css', $this->settings_service->get_plugin_file_path() ),
+			AssetLocator::get_url( 'dist/multi-currency.css' ),
 			[ 'wc-components', 'WCPAY_ADMIN_SETTINGS' ],
 			$this->get_file_version( 'dist/multi-currency.css' ),
 			'all'

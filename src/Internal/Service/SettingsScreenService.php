@@ -9,6 +9,7 @@ namespace WCPay\Internal\Service;
 
 use Automattic\WooCommerce\Admin\Features\Features;
 use Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen;
+use WCPay\Internal\PluginManagement\AssetLocator;
 use WC_Payment_Gateway_WCPay;
 use WC_Payments;
 use WC_Payments_Account;
@@ -563,7 +564,7 @@ class SettingsScreenService {
 			return;
 		}
 
-		if ( file_exists( WCPAY_ABSPATH . 'dist/settings-screen.js' ) ) {
+		if ( file_exists( AssetLocator::get_path( 'dist/settings-screen.js' ) ) ) {
 			$entities = $this->get_entity_metadata();
 
 			$account_country      = $this->get_account_country();
@@ -602,10 +603,10 @@ class SettingsScreenService {
 			do_action( 'wcpay_settings_screen_register_scripts', self::SCRIPT_HANDLE );
 		}
 
-		if ( file_exists( WCPAY_ABSPATH . 'dist/settings-screen.css' ) ) {
+		if ( file_exists( AssetLocator::get_path( 'dist/settings-screen.css' ) ) ) {
 			WC_Payments_Utils::enqueue_style(
 				self::SCRIPT_HANDLE,
-				plugins_url( 'dist/settings-screen.css', WCPAY_PLUGIN_FILE ),
+				AssetLocator::get_url( 'dist/settings-screen.css' ),
 				[ 'WCPAY_ADMIN_SETTINGS' ],
 				WC_Payments::get_file_version( 'dist/settings-screen.css' ),
 				'all'
@@ -827,13 +828,13 @@ class SettingsScreenService {
 	 * @return string[]|null
 	 */
 	private function register_script_module( string $part, string $path ): ?array {
-		$asset_path = WCPAY_ABSPATH . $path . '.asset.php';
+		$asset_path = AssetLocator::get_path( $path . '.asset.php' );
 		if ( ! function_exists( 'wp_register_script_module' ) || ! file_exists( $asset_path ) ) {
 			return null;
 		}
 		$asset = require $asset_path; // nosemgrep: audit.php.lang.security.file.inclusion-arg -- server generated path is used.
 		$id    = self::SCRIPT_HANDLE . '/' . $part;
-		wp_register_script_module( $id, plugins_url( $path . '.js', WCPAY_PLUGIN_FILE ), $asset['module_dependencies'], $asset['version'] );
+		wp_register_script_module( $id, AssetLocator::get_url( $path . '.js' ), $asset['module_dependencies'], $asset['version'] );
 		if ( function_exists( 'wp_set_script_module_translations' ) ) {
 			wp_set_script_module_translations( $id, 'woocommerce-payments' );
 		}
