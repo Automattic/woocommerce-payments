@@ -15,6 +15,7 @@ use WCPay\Core\Server\Request\Get_Account;
 use WCPay\Core\Server\Request;
 use WCPay\Core\Server\Request\Update_Account;
 use WCPay\Exceptions\API_Exception;
+use WCPay\Internal\Service\SettingsScreenService;
 use WCPay\Logger;
 use WCPay\Database_Cache;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyAccountInterface;
@@ -959,8 +960,13 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 			'section' => 'woocommerce_payments',
 		];
 
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only route matching.
+		$is_classic_settings = count( $params ) === count( array_intersect_assoc( $_GET, $params ) );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only route matching.
+		$is_new_settings = SettingsScreenService::is_settings_screen_request( wp_unslash( $_GET ) );
+
 		// We're not in the WooPayments settings page, don't redirect.
-		if ( count( $params ) !== count( array_intersect_assoc( $_GET, $params ) ) ) { // phpcs:disable WordPress.Security.NonceVerification.Recommended
+		if ( ! $is_classic_settings && ! $is_new_settings ) {
 			return false;
 		}
 

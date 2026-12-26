@@ -84,7 +84,7 @@ const PaymentMethodsList = ( { methodIds } ) => {
 		<>
 			<ul className="payment-methods-list payment-methods__available-methods">
 				{ availableMethods.map(
-					( { id, label, icon: Icon, description } ) => (
+					( { id, label, icon: Icon, squareIcon, description } ) => (
 						<PaymentMethod
 							id={ id }
 							key={ id }
@@ -98,6 +98,7 @@ const PaymentMethodsList = ( { methodIds } ) => {
 								)
 							}
 							Icon={ Icon }
+							SquareIcon={ squareIcon }
 							onUncheckClick={ () => {
 								handleUncheckClick( id );
 							} }

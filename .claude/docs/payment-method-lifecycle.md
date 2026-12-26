@@ -1,6 +1,6 @@
 # Payment Method Lifecycle — Reference
 
-**Last updated:** 2026-12-18
+**Last updated:** 2026-12-23
 
 This documents how a payment method comes to be offered at checkout: the two independent pieces of state involved, where each lives, and what mutates them. Read this when working on the settings payment-methods list, `upe_enabled_payment_method_ids`, capability statuses, onboarding payment-method selection, or any "why isn't this method showing up?" investigation.
 
@@ -105,7 +105,7 @@ Stripe account capabilities
 
 `PUT /wc/v3/payments/settings` → `update_enabled_payment_methods()` in `includes/admin/class-wc-rest-payments-settings-controller.php`:
 
-1. **Manual-capture filter**, when manual capture is being enabled in the same request — drops every method that does not allow manual capture; Link is always kept, since it follows card's capture behaviour.
+1. **Manual-capture filter**, whenever manual capture is active after the save (either enabled in the request or already stored as enabled and not being turned off) — drops every method that does not allow manual capture; Link is always kept, since it follows card's capture behaviour. When a partial update enables manual capture without sending `enabled_payment_method_ids`, the controller filters the currently enabled payment methods directly (skipping step 2's availability intersection and step 3's capability requests) and persists the narrowed list.
 2. **Filter to available.** Intersects the result with `get_upe_available_payment_methods()` = registered definitions ∩ methods the account has **fees** for. Fees are composed by Transact and arrive in the cached account data — there is no local fee table. Apple Pay and Google Pay borrow card's fee entry. A method with no fee entry does not appear as available, which is what shapes the settings list. Treat this as a **client-side filter, not an enforcement boundary** — it runs in the plugin and is filterable via `wcpay_upe_available_payment_methods`. Enforcement is server-side and independent: Transact validates every capability request (step 3), and the checkout gate requires an `active` capability that only Stripe grants. Bypassing the filter locally cannot make a method chargeable.
 3. **`request_unrequested_payment_methods()`** — for each method whose cached status is `unrequested` *or absent*, POST to the Transact `accounts/capabilities` endpoint with `requested: true`. Absent is treated as unrequested deliberately: a never-requested capability simply does not appear in the account payload.
 4. Refresh the account cache if any request changed a status.

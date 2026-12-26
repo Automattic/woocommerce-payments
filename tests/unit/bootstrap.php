@@ -73,6 +73,7 @@ function _manually_load_plugin() {
 	require_once $_plugin_dir . 'includes/class-wc-payment-gateway-wcpay.php';
 
 	require_once $_plugin_dir . 'includes/exceptions/class-rest-request-exception.php';
+	require_once $_plugin_dir . 'includes/inline-script-payloads/class-woo-payments-payment-method-definitions.php';
 	require_once $_plugin_dir . 'includes/admin/class-wc-payments-admin.php';
 	require_once $_plugin_dir . 'includes/admin/class-wc-payments-admin-settings.php';
 	require_once $_plugin_dir . 'includes/admin/attach-rate/class-wc-payments-abstract-admin-notice.php';

@@ -45,3 +45,4 @@ parameters:
         - dev/phpstan-wcpay-constants.php
         - dev/phpstan-abilities-stubs.php
         - dev/phpstan-woocommerce-internal-stubs.php
+        - dev/phpstan-settings-screen-stubs.php
