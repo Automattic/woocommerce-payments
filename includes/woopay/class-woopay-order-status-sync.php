@@ -7,6 +7,7 @@
 
 namespace WCPay\WooPay;
 
+use WC_Payments;
 use WC_Payments_Account;
 use WC_Payments_API_Client;
 use WCPay\Exceptions\API_Exception;
@@ -164,10 +165,13 @@ class WooPay_Order_Status_Sync {
 			return $payload;
 		}
 
+		// The payload is built as the user who created the webhook, and has no status once that user cannot read orders.
+		$order = wc_get_order( $resource_id );
+
 		return [
 			'blog_id'      => \Jetpack_Options::get_option( 'id' ),
 			'order_id'     => $resource_id,
-			'order_status' => $payload['status'],
+			'order_status' => $payload['status'] ?? ( $order ? $order->get_status( 'edit' ) : null ),
 		];
 	}
 
@@ -209,7 +213,18 @@ class WooPay_Order_Status_Sync {
 	}
 
 	/**
-	 * Removes the webhook if woopay is disabled.
+	 * Removes the webhook after an account refresh, unless the store can still use WooPay.
+	 *
+	 * @return void
+	 */
+	public static function maybe_remove_webhook() {
+		if ( ! ( new WooPay_Utilities() )->should_enable_woopay( WC_Payments::get_gateway() ) ) {
+			self::remove_webhook();
+		}
+	}
+
+	/**
+	 * Removes the webhook.
 	 *
 	 * @return void
 	 */
