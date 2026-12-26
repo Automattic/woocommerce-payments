@@ -669,7 +669,7 @@ class WC_Payments {
 		add_action(
 			'setup_theme',
 			function () {
-				add_action( 'woocommerce_payments_account_refreshed', [ WooPay_Order_Status_Sync::class, 'remove_webhook' ] );
+				add_action( 'woocommerce_payments_account_refreshed', [ WooPay_Order_Status_Sync::class, 'maybe_remove_webhook' ] );
 
 				self::maybe_register_woopay_hooks();
 				self::maybe_init_woopay_direct_checkout();
@@ -1696,7 +1696,6 @@ class WC_Payments {
 
 	/**
 	 * Registers woopay hooks if the woopay feature flag is enabled.
-	 * Removes WooPay webhooks if the merchant is not eligible.
 	 *
 	 * @return void
 	 */
