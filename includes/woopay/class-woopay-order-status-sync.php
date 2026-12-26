@@ -62,12 +62,12 @@ class WooPay_Order_Status_Sync {
 	}
 
 	/**
-	 * Return the webhook name.
+	 * Return the webhook name. The webhook is looked up by it, so it must not depend on the language.
 	 *
 	 * @return string
 	 */
 	private static function get_webhook_name() {
-		return __( 'WooPayments woopay order status sync', 'woocommerce-payments' );
+		return 'WooPayments woopay order status sync';
 	}
 
 	/**
@@ -100,16 +100,24 @@ class WooPay_Order_Status_Sync {
 	 * @return array
 	 */
 	public static function get_webhook() {
-		$data_store = \WC_Data_Store::load( 'webhook' );
+		return self::search_webhooks(
+			[
+				'search' => self::get_webhook_name(),
+				'status' => 'active',
+				'limit'  => 1,
+			]
+		);
+	}
 
-		$args = [
-			'search' => self::get_webhook_name(),
-			'status' => 'active',
-			'limit'  => 1,
-		];
-
-		$webhooks = $data_store->search_webhooks( $args );
-		return $webhooks;
+	/**
+	 * Return the IDs of the WooCommerce webhooks that match.
+	 *
+	 * @param array $args Search arguments of the webhook data store.
+	 *
+	 * @return array
+	 */
+	private static function search_webhooks( array $args ): array {
+		return \WC_Data_Store::load( 'webhook' )->search_webhooks( $args );
 	}
 
 	/**
@@ -129,6 +137,8 @@ class WooPay_Order_Status_Sync {
 
 		try {
 			$this->payments_api_client->update_woopay( [ 'webhook_secret' => $webhook->get_secret() ] );
+			// WooPay keeps a single secret per store, so it refuses what any older webhook sends.
+			self::delete_webhooks( $webhook->get_id() );
 		} catch ( API_Exception $e ) {
 			$webhook->delete();
 		}
@@ -214,11 +224,20 @@ class WooPay_Order_Status_Sync {
 	 * @return void
 	 */
 	public static function remove_webhook() {
+		self::delete_webhooks();
+	}
 
-		if ( self::is_webhook_created() ) {
-			$webhook_id = self::get_webhook()[0];
-			$webhook    = new \WC_Webhook( $webhook_id );
-			$webhook->delete();
+	/**
+	 * Deletes the webhooks that deliver to WooPay, whatever their name, status or WooPay host.
+	 *
+	 * @param int $before_id Only delete webhooks older than the one with this ID.
+	 */
+	private static function delete_webhooks( int $before_id = PHP_INT_MAX ) {
+		foreach ( self::search_webhooks( [ 'limit' => -1 ] ) as $webhook_id ) {
+			$webhook = wc_get_webhook( $webhook_id );
+			if ( $webhook && $webhook_id < $before_id && str_ends_with( $webhook->get_delivery_url(), '/platform-checkout/v1/merchant-notification' ) ) {
+				$webhook->delete();
+			}
 		}
 	}
 }

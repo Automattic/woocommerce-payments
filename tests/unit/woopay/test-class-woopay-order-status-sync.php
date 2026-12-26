@@ -179,6 +179,32 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 	}
 
 	/**
+	 * WooPay only accepts the newest webhook's secret, so one left from another language must not stay or be reused.
+	 */
+	public function test_webhook_from_another_language_is_replaced_and_removed() {
+		wp_set_current_user( self::BOOTSTRAP_ADMIN_ID );
+		$this->account_mock->method( 'is_stripe_account_valid' )->willReturn( true );
+		$translate = static function ( $translation, $text ) {
+			return 'WooPayments woopay order status sync' === $text ? 'Sincronización del estado del pedido de woopay' : $translation;
+		};
+
+		$other_webhook_id = $this->create_non_woopay_specific_webhook();
+		$old_webhook_id   = $this->create_webhook( 'Synchroniser la commande woopay', 'https://old-host.example/wp-json/platform-checkout/v1/merchant-notification' );
+
+		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
+		$webhook_id = WooPay_Order_Status_Sync::get_webhook()[0];
+		$this->assertNotSame( $old_webhook_id, $webhook_id );
+
+		add_filter( 'gettext_woocommerce-payments', $translate, 10, 2 );
+		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
+		$data_store = new WC_Webhook_Data_Store();
+		$this->assertSame( [ $webhook_id, $other_webhook_id ], $data_store->get_webhooks_ids() );
+
+		WooPay_Order_Status_Sync::remove_webhook();
+		$this->assertSame( [ $other_webhook_id ], $data_store->get_webhooks_ids() );
+	}
+
+	/**
 	 * Tests that the webhook is not created for under review WCPay accounts.
 	 */
 	public function test_webhook_is_not_created_for_under_review() {
@@ -253,14 +279,16 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 	}
 
 	private function create_non_woopay_specific_webhook() {
-		$delivery_url_non_specific_for_woopay = 'some-woocommerce-core-webhook-delivery-url';
+		return $this->create_webhook( 'WCPay woopay order status sync', 'some-woocommerce-core-webhook-delivery-url' );
+	}
 
+	private function create_webhook( string $name, string $delivery_url ) {
 		$webhook = new \WC_Webhook();
-		$webhook->set_name( 'WCPay woopay order status sync' );
+		$webhook->set_name( $name );
 		$webhook->set_user_id( get_current_user_id() );
 		$webhook->set_topic( 'order.status_changed' );
 		$webhook->set_secret( wp_generate_password( 50, false ) );
-		$webhook->set_delivery_url( $delivery_url_non_specific_for_woopay );
+		$webhook->set_delivery_url( $delivery_url );
 		$webhook->set_status( 'active' );
 		$webhook->save();
 
