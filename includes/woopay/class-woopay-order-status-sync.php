@@ -57,17 +57,19 @@ class WooPay_Order_Status_Sync {
 		add_filter( 'woocommerce_valid_webhook_resources', [ __CLASS__, 'add_resource' ], 10, 1 );
 		add_filter( 'woocommerce_valid_webhook_events', [ __CLASS__, 'add_event' ], 10, 1 );
 		add_action( 'woocommerce_order_status_changed', [ __CLASS__, 'send_webhook' ], 10, 3 );
+		add_action( 'woocommerce_webhook_delivery', [ __CLASS__, 'delete_refused_webhook' ], 10, 5 );
 
 		add_action( 'admin_init', [ $this, 'maybe_create_woopay_order_webhook' ], 10 );
 	}
 
 	/**
-	 * Return the webhook name.
+	 * Return the webhook name. The webhook is looked up by it, so it must not depend on the language.
+	 * Changing it makes every store register a new webhook on the next admin page.
 	 *
 	 * @return string
 	 */
 	private static function get_webhook_name() {
-		return __( 'WooPayments woopay order status sync', 'woocommerce-payments' );
+		return 'WooPay order status updates';
 	}
 
 	/**
@@ -214,11 +216,48 @@ class WooPay_Order_Status_Sync {
 	 * @return void
 	 */
 	public static function remove_webhook() {
+		// Older webhooks can have another name or status.
+		foreach ( ( new \WC_Webhook_Data_Store() )->get_webhooks_ids() as $webhook_id ) {
+			$webhook = wc_get_webhook( $webhook_id );
+			if ( $webhook && self::is_woopay_webhook( $webhook ) ) {
+				$webhook->delete();
+			}
+		}
+	}
 
-		if ( self::is_webhook_created() ) {
-			$webhook_id = self::get_webhook()[0];
-			$webhook    = new \WC_Webhook( $webhook_id );
+	/**
+	 * Deletes the webhook when WooPay refuses its secret. WooPay keeps one secret per store, the last one registered,
+	 * so this removes older webhooks, and lets the next admin page register a new one when none is left.
+	 * A new webhook is kept for an hour, because WooPay gets its secret some time after it is registered.
+	 *
+	 * @param array           $http_args  Request arguments.
+	 * @param array|\WP_Error $response   Response of the delivery.
+	 * @param float           $duration   Duration of the delivery.
+	 * @param mixed           $arg        Argument of the hook that triggered the webhook.
+	 * @param int             $webhook_id ID of the webhook.
+	 */
+	public static function delete_refused_webhook( $http_args, $response, $duration, $arg, $webhook_id ) {
+		if ( 401 !== wp_remote_retrieve_response_code( $response ) ) {
+			return;
+		}
+
+		$webhook = wc_get_webhook( $webhook_id );
+		if ( ! $webhook || ! self::is_woopay_webhook( $webhook ) ) {
+			return;
+		}
+
+		$created = $webhook->get_date_created();
+		if ( ! $created || $created->getTimestamp() < time() - HOUR_IN_SECONDS ) {
 			$webhook->delete();
 		}
+	}
+
+	/**
+	 * Whether the webhook delivers to WooPay, on any host.
+	 *
+	 * @param \WC_Webhook $webhook The webhook.
+	 */
+	private static function is_woopay_webhook( \WC_Webhook $webhook ): bool {
+		return str_ends_with( $webhook->get_delivery_url(), '/platform-checkout/v1/merchant-notification' );
 	}
 }
