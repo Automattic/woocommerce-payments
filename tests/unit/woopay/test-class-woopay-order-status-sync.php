@@ -119,6 +119,29 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Another plugin that makes the topic fire for every order must not change what triggers the WooPay webhook.
+	 */
+	public function test_only_the_woopay_webhook_keeps_its_hook_when_the_topic_is_replaced() {
+		wp_set_current_user( self::BOOTSTRAP_ADMIN_ID );
+		$this->account_mock->method( 'is_stripe_account_valid' )->willReturn( true );
+		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
+		$woopay_webhook = new WC_Webhook( current( WooPay_Order_Status_Sync::get_webhook() ) );
+		$other_webhook  = new WC_Webhook( $this->create_non_woopay_specific_webhook() );
+
+		add_filter(
+			'woocommerce_webhook_topic_hooks',
+			function ( $topic_hooks ) {
+				$topic_hooks['order.status_changed'] = [ 'woocommerce_order_status_changed' ];
+				return $topic_hooks;
+			},
+			100
+		);
+
+		$this->assertSame( [ 'wcpay_webhook_platform_checkout_order_status_changed' ], $woopay_webhook->get_hooks() );
+		$this->assertSame( [ 'woocommerce_order_status_changed' ], $other_webhook->get_hooks() );
+	}
+
+	/**
 	 * Tests that non WooPay webhooks (e.g. Product Updated, Order created) are filtered out and eventually not modified.
 	 */
 	public function test_non_woopay_specific_webhook_payload_remains_unaffected() {
