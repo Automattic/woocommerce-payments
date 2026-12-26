@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Keep WooPay order status updates working on stores used in more than one language.
+Keep a single working webhook for WooPay order status updates, whatever the language, and replace the outdated ones that existing stores have.

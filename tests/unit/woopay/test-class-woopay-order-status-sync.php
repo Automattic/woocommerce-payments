@@ -179,17 +179,17 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 	}
 
 	/**
-	 * WooPay only accepts the newest webhook's secret, so one left from another language must not stay or be reused.
+	 * WooPay only accepts the newest webhook's secret, so one left from an earlier name or language must not be reused.
 	 */
-	public function test_webhook_from_another_language_is_replaced_and_removed() {
+	public function test_webhook_with_another_name_is_not_reused_and_is_removed() {
 		wp_set_current_user( self::BOOTSTRAP_ADMIN_ID );
 		$this->account_mock->method( 'is_stripe_account_valid' )->willReturn( true );
 		$translate = static function ( $translation, $text ) {
-			return 'WooPayments woopay order status sync' === $text ? 'Sincronización del estado del pedido de woopay' : $translation;
+			return 'WooPay order status updates' === $text ? 'Actualizaciones de pedidos de WooPay' : $translation;
 		};
 
 		$other_webhook_id = $this->create_non_woopay_specific_webhook();
-		$old_webhook_id   = $this->create_webhook( 'Synchroniser la commande woopay', 'https://old-host.example/wp-json/platform-checkout/v1/merchant-notification' );
+		$old_webhook_id   = $this->create_webhook( 'WooPayments woopay order status sync', 'https://old-host.example/wp-json/platform-checkout/v1/merchant-notification' );
 
 		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
 		$webhook_id = WooPay_Order_Status_Sync::get_webhook()[0];
@@ -198,10 +198,36 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 		add_filter( 'gettext_woocommerce-payments', $translate, 10, 2 );
 		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
 		$data_store = new WC_Webhook_Data_Store();
-		$this->assertSame( [ $webhook_id, $other_webhook_id ], $data_store->get_webhooks_ids() );
+		$this->assertSame( [ $webhook_id, $old_webhook_id, $other_webhook_id ], $data_store->get_webhooks_ids() );
 
 		WooPay_Order_Status_Sync::remove_webhook();
 		$this->assertSame( [ $other_webhook_id ], $data_store->get_webhooks_ids() );
+	}
+
+	/**
+	 * A webhook whose secret WooPay refuses must not be taken for a working one.
+	 *
+	 * @dataProvider provider_deliveries
+	 */
+	public function test_webhook_is_deleted_when_woopay_refuses_it( string $delivery_url, int $code, string $created, int $remaining ) {
+		wp_set_current_user( self::BOOTSTRAP_ADMIN_ID );
+		$webhook_id = $this->create_webhook( 'WooPay order status updates', $delivery_url, $created );
+
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires WooCommerce's documented action.
+		do_action( 'woocommerce_webhook_delivery', [], [ 'response' => [ 'code' => $code ] ], 0.1, 417, $webhook_id );
+
+		$this->assertCount( $remaining, WooPay_Order_Status_Sync::get_webhook() );
+	}
+
+	public function provider_deliveries(): array {
+		$woopay_url = 'https://pay.woo.com/wp-json/platform-checkout/v1/merchant-notification';
+
+		return [
+			'refused'                    => [ $woopay_url, 401, '-1 day', 0 ],
+			'refused, just registered'   => [ $woopay_url, 401, '-1 minute', 1 ],
+			'order not found on WooPay'  => [ $woopay_url, 400, '-1 day', 1 ],
+			'refused by another service' => [ 'https://example.com/merchant-notification', 401, '-1 day', 1 ],
+		];
 	}
 
 	/**
@@ -282,13 +308,14 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 		return $this->create_webhook( 'WCPay woopay order status sync', 'some-woocommerce-core-webhook-delivery-url' );
 	}
 
-	private function create_webhook( string $name, string $delivery_url ) {
+	private function create_webhook( string $name, string $delivery_url, string $created = 'now' ) {
 		$webhook = new \WC_Webhook();
 		$webhook->set_name( $name );
 		$webhook->set_user_id( get_current_user_id() );
 		$webhook->set_topic( 'order.status_changed' );
 		$webhook->set_secret( wp_generate_password( 50, false ) );
 		$webhook->set_delivery_url( $delivery_url );
+		$webhook->set_date_created( strtotime( $created ) );
 		$webhook->set_status( 'active' );
 		$webhook->save();
 
