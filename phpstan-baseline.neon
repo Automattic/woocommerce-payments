@@ -343,12 +343,6 @@ parameters:
 			path: includes/class-wc-payments-account.php
 
 		-
-			rawMessage: 'Parameter #1 $post of function get_edit_post_link expects int|WP_Post, string given.'
-			identifier: argument.type
-			count: 1
-			path: includes/class-wc-payments-account.php
-
-		-
 			rawMessage: 'Strict comparison using === between null and array|bool|string will always evaluate to false.'
 			identifier: identical.alwaysFalse
 			count: 1
@@ -431,12 +425,6 @@ parameters:
 			identifier: ternary.alwaysTrue
 			count: 1
 			path: includes/class-wc-payments-customer-service.php
-
-		-
-			rawMessage: 'Call to function is_countable() with array<WC_Subscription> will always evaluate to true.'
-			identifier: function.alreadyNarrowedType
-			count: 1
-			path: includes/class-wc-payments-features.php
 
 		-
 			rawMessage: 'Call to function is_callable() with ''\\Automattic…'' will always evaluate to true.'

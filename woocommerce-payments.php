@@ -24,6 +24,12 @@ defined( 'ABSPATH' ) || exit;
 define( 'WCPAY_PLUGIN_FILE', __FILE__ );
 define( 'WCPAY_ABSPATH', __DIR__ . '/' );
 define( 'WCPAY_MIN_WC_ADMIN_VERSION', '0.23.2' );
+/**
+ * Where WooPayments used to load its built-in subscriptions engine from.
+ *
+ * @deprecated 11.5.0 WooPayments no longer includes a subscriptions engine, so nothing is loaded from this path.
+ *                    Kept defined for code that still reads it.
+ */
 define( 'WCPAY_SUBSCRIPTIONS_ABSPATH', __DIR__ . '/vendor/woocommerce/subscriptions-core/' );
 
 require_once __DIR__ . '/vendor/autoload_packages.php';
@@ -38,9 +44,8 @@ function wcpay_activated() {
 	// This way we don't end up with stale incentives that were caller-bound.
 	delete_transient( 'woocommerce_admin_pes_incentive_woopayments_cache' );
 
-	// When WooCommerce Payments is installed and activated from the WooCommerce onboarding wizard (via wc-admin REST request), check if the site is eligible for subscriptions.
+	// Activation from a REST request, such as the WooCommerce onboarding wizard, does not redirect to onboarding.
 	if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
-		update_option( 'wcpay_check_subscriptions_eligibility_after_onboarding', true );
 		return;
 	}
 
@@ -176,132 +181,28 @@ function wcpay_init() {
 add_action( 'plugins_loaded', 'wcpay_init', 11 );
 
 if ( ! function_exists( 'wcpay_init_subscriptions_core' ) ) {
-
 	/**
-	 * Initialise subscriptions-core if WC Subscriptions (the plugin) isn't loaded
+	 * Started the subscriptions engine that used to be built into WooPayments.
+	 *
+	 * @deprecated 11.5.0 WooPayments no longer includes a subscriptions engine. Use WooCommerce Subscriptions.
 	 */
 	function wcpay_init_subscriptions_core() {
-		// Hooked twice (see below), so it loads subscriptions-core at most once.
-		static $is_loaded = false;
-
-		if ( $is_loaded || ! class_exists( 'WooCommerce' ) || ! WC_Payments_Features::is_wcpay_subscriptions_enabled() ) {
-			return;
-		}
-
-		$is_plugin_active = function ( $plugin_name ) {
-			$plugin_slug = "$plugin_name/$plugin_name.php";
-
-			// Check if the specified $plugin_name is in the process of being activated via the Admin > Plugins screen.
-			if ( isset( $_REQUEST['action'], $_REQUEST['_wpnonce'] ) && current_user_can( 'activate_plugin', $plugin_slug ) ) {
-				$action            = sanitize_text_field( wp_unslash( $_REQUEST['action'] ) );
-				$activating_plugin = '';
-
-				switch ( $action ) {
-					case 'activate':
-					case 'activate-plugin':
-						if ( isset( $_REQUEST['plugin'] ) && wp_verify_nonce( wc_clean( wp_unslash( $_REQUEST['_wpnonce'] ) ), "activate-plugin_{$plugin_slug}" ) ) {
-							$activating_plugin = sanitize_text_field( wp_unslash( $_REQUEST['plugin'] ) );
-						}
-						break;
-					case 'activate-selected':
-						// When multiple plugins are being activated at once the $_REQUEST['checked'] is an array of plugin slugs. Check if the specified $plugin_name is in that array.
-						if ( isset( $_REQUEST['checked'] ) && is_array( $_REQUEST['checked'] ) && in_array( $plugin_slug, $_REQUEST['checked'], true ) && wp_verify_nonce( wc_clean( wp_unslash( $_REQUEST['_wpnonce'] ) ), 'bulk-plugins' ) ) {
-							$activating_plugin = $plugin_slug;
-						}
-						break;
-				}
-
-				if ( ! empty( $activating_plugin ) && $plugin_slug === $activating_plugin ) {
-					return true;
-				}
-			}
-
-			// Check if specified $plugin_name is in the process of being activated via the WP CLI.
-			if ( defined( 'WP_CLI' ) && WP_CLI && isset( $GLOBALS['argv'] ) ) {
-				$expected_arguments = [
-					'plugin',
-					'activate',
-					$plugin_name,
-				];
-				if ( array_intersect( $expected_arguments, $GLOBALS['argv'] ) === $expected_arguments ) {
-					return true;
-				}
-			}
-
-			// Finally check if specified $plugin_name is active, on this site or network-wide. WooCommerce's
-			// PluginsHelper::is_plugin_active() gives the same answer for a plugin path, but only after get_plugins() has
-			// read the header of every plugin file.
-			if ( ! function_exists( 'is_plugin_active' ) ) {
-				include_once ABSPATH . 'wp-admin/includes/plugin.php';
-			}
-
-			return is_plugin_active( $plugin_slug );
-		};
-
-		// The REST requests that WooCommerce > Extensions, WooCommerce.com and WordPress send to activate WooCommerce Subscriptions.
-		// Not all of them name the plugin. WordPress prefers a `rest_route` parameter over the path, so a request with one can be for another route.
-		// Other scripts also accept a path after their name, as in `/wp-cron.php/wp-json/`, and `ALTERNATE_WP_CRON` runs cron jobs in GET requests. Both need the engine.
-		$request_path = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_parse_url( esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ), PHP_URL_PATH ) : '';
-		if (
-			'index.php' === ( $GLOBALS['pagenow'] ?? '' )
-			&& 'GET' !== ( $_SERVER['REQUEST_METHOD'] ?? 'GET' ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
-			&& ! isset( $_REQUEST['rest_route'] ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			&& preg_match( '#/' . rest_get_url_prefix() . '/(wc/v3/marketplace/subscriptions/(activate|activate-plugin|connect)|wccom-site/v\d+/installer|wp/v2/plugins/woocommerce-subscriptions/woocommerce-subscriptions)/?$#', $request_path )
-		) {
-			return;
-		}
-
-		$is_subscriptions_active = $is_plugin_active( 'woocommerce-subscriptions' );
-		$is_wcs_core_active      = $is_plugin_active( 'woocommerce-subscriptions-core' );
-		$wcs_core_path           = $is_wcs_core_active ? WP_PLUGIN_DIR . '/woocommerce-subscriptions-core/' : WCPAY_SUBSCRIPTIONS_ABSPATH;
-
-		/**
-		 * If the current request is to activate subscriptions, don't load the subscriptions-core package.
-		 *
-		 * WP loads the newly activated plugin's base file later than `plugins_loaded`, and so there's no opportunity for us to not load our core feature set on a consistent hook.
-		 * We also cannot init subscriptions core too late, because if we do, we miss hooks that register the subscription post types etc.
-		 */
-		if ( $is_subscriptions_active ) {
-			return;
-		}
-
-		require_once $wcs_core_path . 'includes/class-wc-subscriptions-core-plugin.php';
-		new WC_Subscriptions_Core_Plugin();
-		$is_loaded = true;
-
-		add_filter( 'wc_subscriptions_object_data', 'wcpay_prepare_subscriptions_copied_data', PHP_INT_MAX );
-
-		require_once __DIR__ . '/includes/subscriptions/class-wc-payments-subscriptions-core-payment-guard.php';
-		( new WC_Payments_Subscriptions_Core_Payment_Guard() )->init_hooks();
+		_deprecated_function( __FUNCTION__, '11.5.0' );
 	}
 }
-// Run before WooCommerce fires `woocommerce_loaded` (`plugins_loaded` priority -1): subscriptions-core attaches some of its callbacks on that action.
-add_action( 'plugins_loaded', 'wcpay_init_subscriptions_core', -2 );
-// Run again after it, for stores that turn the feature on with a `wcpay_is_wcpay_subscriptions_enabled` callback added on `woocommerce_loaded`.
-// subscriptions-core then misses its `woocommerce_loaded` callbacks, as it did when it loaded at this priority.
-add_action( 'plugins_loaded', 'wcpay_init_subscriptions_core', 0 );
 
 if ( ! function_exists( 'wcpay_prepare_subscriptions_copied_data' ) ) {
 	/**
-	 * Keeps string values copied by the subscriptions-core data copier as they are on HPOS stores.
+	 * Adjusted data copied by the subscriptions engine that used to be built into WooPayments.
 	 *
-	 * The copier decodes every value after this filter, but HPOS values come from the order CRUD and are already
-	 * decoded. Encoding strings once more means the copier's decode returns them unchanged.
+	 * @deprecated 11.5.0 WooPayments no longer includes a subscriptions engine. Returns the data unchanged.
 	 *
-	 * @param mixed $data The data the copier is about to set on the destination object.
+	 * @param mixed $data The data being copied.
 	 *
-	 * @return mixed
+	 * @return mixed The same data.
 	 */
 	function wcpay_prepare_subscriptions_copied_data( $data ) {
-		if ( ! is_array( $data ) || ! wcs_is_custom_order_tables_usage_enabled() ) {
-			return $data;
-		}
-
-		foreach ( $data as $key => $value ) {
-			if ( is_string( $value ) ) {
-				$data[ $key ] = maybe_serialize( $value );
-			}
-		}
+		_deprecated_function( __FUNCTION__, '11.5.0' );
 
 		return $data;
 	}

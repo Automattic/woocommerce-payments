@@ -8,15 +8,15 @@
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Tells merchants whose active subscriptions run on the subscriptions feature built into WooPayments that it is going away.
+ * Warns merchants who used the subscriptions feature that was built into WooPayments that Stripe may still charge their customers.
  */
 class WC_Payments_Subscriptions_Admin_Notices {
 	use WC_Payments_Subscriptions_Utilities;
 
 	/**
-	 * Name under which WooCommerce remembers, per user, that the notice was dismissed.
+	 * Name under which WooCommerce remembers, per user, that the warning was dismissed.
 	 */
-	const NOTICE_NAME = 'wcpay_bundled_subscriptions_removal';
+	const NOTICE_NAME = 'wcpay_unrecorded_stripe_billing';
 
 	/**
 	 * Initializes this class's WP hooks.
@@ -28,26 +28,26 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	}
 
 	/**
-	 * Displays the notice on the Dashboard, Plugins and Orders screens.
+	 * Displays the warning to people who manage a store with active subscriptions that only Stripe still runs.
 	 *
 	 * @return void
 	 */
 	public function display_stripe_billing_deprecation_notice() {
 		if (
 			! in_array( $this->get_screen_id(), [ 'dashboard', 'plugins', 'edit-shop_order', 'woocommerce_page_wc-orders' ], true )
-			// The order editor shares its screen ID with the list. Dismissing the notice there would reload the page and lose unsaved changes.
+			// The order editor shares its screen ID with the list. Dismissing the warning there would reload the page and lose unsaved changes.
 			|| ( isset( $_GET['action'] ) && in_array( $_GET['action'], [ 'edit', 'new' ], true ) ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			|| ! current_user_can( 'manage_woocommerce' )
 			|| get_user_meta( get_current_user_id(), 'dismissed_' . self::NOTICE_NAME . '_notice', true )
 			|| ! $this->is_bundled_subscriptions_enabled()
-			|| ! $this->has_active_subscription()
+			|| ! $this->has_active_stripe_billing_subscription()
 		) {
 			return;
 		}
 
 		$message = sprintf(
 			/* translators: %1$s: WooCommerce Subscriptions product page URL */
-			__( '<strong>WooPayments is removing its built-in subscriptions feature.</strong> Your store has active subscriptions that use this feature, which an upcoming version of WooPayments will remove. After that, your customers may still be charged, but your store won\'t record those payments as orders. To view and manage them, install and activate <a target="_blank" href="%1$s">WooCommerce Subscriptions</a> before then. Once it\'s active, go to WooCommerce &gt; Status &gt; Tools and, if it\'s listed there, run <strong>Migrate Stripe Billing subscriptions</strong>.', 'woocommerce-payments' ),
+			__( '<strong>Stripe may still be charging your customers for subscriptions.</strong> WooPayments no longer includes its built-in subscriptions feature, so your store doesn\'t record these payments as orders. To manage or cancel these subscriptions, install and activate <a target="_blank" href="%1$s">WooCommerce Subscriptions</a>.', 'woocommerce-payments' ),
 			'https://woocommerce.com/products/woocommerce-subscriptions/'
 		);
 
@@ -58,7 +58,7 @@ class WC_Payments_Subscriptions_Admin_Notices {
 			esc_html__( 'Dismiss this notice.', 'woocommerce-payments' )
 		);
 
-		printf( '<div class="notice wcpay-notice notice-warning is-dismissible"><p>%s</p></div>', wp_kses_post( $message ) );
+		WC_Payments::display_admin_notice( $message, 'notice-warning is-dismissible' );
 	}
 
 	/**
@@ -67,43 +67,48 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	 * @return string|false
 	 */
 	protected function get_screen_id() {
-		$screen = get_current_screen();
-		if ( ! $screen ) {
-			return false;
-		}
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
 
-		return $screen->id;
+		return $screen ? $screen->id : false;
 	}
 
 	/**
-	 * Whether the built-in subscriptions feature runs this store's subscriptions.
+	 * Whether the store still had the built-in subscriptions feature on when it was removed, and WooCommerce Subscriptions isn't active.
 	 *
 	 * @return bool
 	 */
 	protected function is_bundled_subscriptions_enabled() {
-		return WC_Payments_Features::is_wcpay_subscriptions_enabled() && ! $this->is_subscriptions_plugin_active();
+		return '1' === get_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '0' ) && ! $this->is_subscriptions_plugin_active();
 	}
 
 	/**
-	 * Whether the store has an active subscription.
+	 * Whether the store has at least one active subscription billed by Stripe Billing.
 	 *
-	 * Other statuses don't count: on-hold subscriptions are usually paused, and the rest have ended or are about to.
+	 * Reads the order store directly, because no code that knows about subscriptions is loaded.
 	 *
 	 * @return bool
 	 */
-	protected function has_active_subscription() {
-		// WooPayments doesn't load the feature when WooCommerce Subscriptions is active but stopped itself.
-		if ( ! function_exists( 'wcs_get_subscriptions' ) ) {
-			return false;
+	private function has_active_stripe_billing_subscription(): bool {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery
+		if ( WC_Payments_Utils::is_hpos_tables_usage_enabled() ) {
+			$found = $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT 1 FROM {$wpdb->prefix}wc_orders o INNER JOIN {$wpdb->prefix}wc_orders_meta m ON m.order_id = o.id WHERE o.type = 'shop_subscription' AND o.status = 'wc-active' AND m.meta_key = %s LIMIT 1",
+					WC_Payments_Subscription_Service::SUBSCRIPTION_ID_META_KEY
+				)
+			);
+		} else {
+			$found = $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT 1 FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID WHERE p.post_type = 'shop_subscription' AND p.post_status = 'wc-active' AND m.meta_key = %s LIMIT 1",
+					WC_Payments_Subscription_Service::SUBSCRIPTION_ID_META_KEY
+				)
+			);
 		}
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery
 
-		$subscriptions = wcs_get_subscriptions(
-			[
-				'subscriptions_per_page' => 1,
-				'subscription_status'    => 'active',
-			]
-		);
-
-		return ! empty( $subscriptions );
+		return null !== $found;
 	}
 }

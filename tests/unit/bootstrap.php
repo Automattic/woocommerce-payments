@@ -51,26 +51,12 @@ function _manually_load_plugin() {
 	// is not loaded even though it's set during the tests setup.
 	update_option( 'woocommerce_currency', 'USD' );
 
-	// Enable the WCPay Subscriptions feature flag in tests to ensure we can test
-	// subscriptions functionality. Using 'default_option_' filter provides a default
-	// only when the option doesn't exist in the database, allowing tests to override
-	// via update_option().
-	add_filter(
-		'default_option__wcpay_feature_subscriptions',
-		function ( $_unused_default_value ) {
-			return '1';
-		},
-		10,
-		1
-	);
+	// Load the WooCommerce Subscriptions test doubles before WooPayments initializes, like the real plugin would be.
+	add_action( 'plugins_loaded', 'wcpay_load_subscriptions_test_doubles', 0 );
 
 	$_plugin_dir = __DIR__ . '/../../';
 
 	require $_plugin_dir . 'woocommerce-payments.php';
-
-	// Keep wcpay_init_subscriptions_core() from starting the subscriptions-core package while WordPress loads.
-	add_filter( 'wcpay_is_wcpay_subscriptions_enabled', '__return_false' );
-	add_action( 'plugins_loaded', 'wcpay_tests_load_subscriptions_mocks', 1 );
 
 	require_once $_plugin_dir . 'includes/class-wc-payments-db.php';
 	require_once $_plugin_dir . 'includes/wc-payment-api/models/class-wc-payments-api-charge.php';
@@ -172,17 +158,12 @@ if ( defined( 'PHP_VERSION_ID' ) && PHP_VERSION_ID >= 70400 ) {
 }
 
 /**
- * Don't init the subscriptions-core package when running WCPAY unit tests.
+ * Loads the WooCommerce Subscriptions test doubles that must exist before the PHPUnit FileLoader runs.
  *
- * Init'ing the subscriptions-core loads all subscriptions class and hooks, which breaks existing WCPAY unit tests.
- * WCPAY already mocks the WC Subscriptions classes/functions it needs so there's no need to load them anyway.
- *
- * This function runs right after wcpay_init_subscriptions_core(), which saw the feature as off and did nothing. It
- * should only be used to load any mocked Subscriptions Core classes that need to be loaded before the PHPUnit FileLoader.
+ * WooPayments' subscriptions integration checks for these classes and functions when it initializes, so they are
+ * loaded at the same point the real plugin would be. Other doubles live in the helpers folder and load with it.
  */
-function wcpay_tests_load_subscriptions_mocks() {
-	remove_filter( 'wcpay_is_wcpay_subscriptions_enabled', '__return_false' );
-
+function wcpay_load_subscriptions_test_doubles() {
 	require_once __DIR__ . '/helpers/class-wcs-helper-background-repairer.php';
 	require_once __DIR__ . '/helpers/class-wc-helper-subscriptions.php';
 	require_once __DIR__ . '/helpers/class-wc-subscriptions-change-payment-gateway.php';

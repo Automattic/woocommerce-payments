@@ -13,7 +13,6 @@
         "allow-plugins": {
             "dealerdirect/phpcodesniffer-composer-installer": true,
             "composer/package-versions-deprecated": true,
-            "composer/installers": true,
             "automattic/jetpack-autoloader": true,
             "cweagans/composer-patches": true,
             "kalessil/production-dependencies-guard": true,
@@ -27,11 +26,9 @@
         "automattic/jetpack-config": "4.0.1",
         "automattic/jetpack-autoloader": "6.0.4",
         "automattic/jetpack-sync": "5.4.1",
-        "woocommerce/subscriptions-core": "6.7.1",
         "automattic/jetpack-constants": "4.0.1"
     },
     "require-dev": {
-        "composer/installers": "1.10.0",
         "phpunit/phpunit": "9.6.34",
         "woocommerce/woocommerce-sniffs": "2.0.0",
         "woocommerce/action-scheduler": "4.2.0",
@@ -75,7 +72,6 @@
             "phpcbf": "Fix coding standards warnings/errors automatically with PHP Code Beautifier",
             "phpstan": "Run static analysis with PHPStan"
         },
-        "installer-disable": true,
         "production-dependencies-guard": [
             "check-lock-file"
         ],
@@ -106,11 +102,5 @@
         "files": [
             "src/wcpay-get-container.php"
         ]
-    },
-    "repositories": [
-        {
-            "type": "vcs",
-            "url": "https://github.com/automattic/woocommerce-subscriptions-core.git"
-        }
-    ]
+    }
 }

@@ -24,7 +24,10 @@ class WC_Payments_Subscription_Change_Payment_Method_Handler {
 	 * Registers the hooks for this class.
 	 */
 	public function init_hooks() {
-		if ( ! WC_Payments_Features::should_use_stripe_billing() ) {
+		// The same stores as WC_Payments_Invoice_Service::init_hooks(): Stripe Billing on with WooCommerce Subscriptions,
+		// or the built-in option on without it, where another copy of the core may still run linked subscriptions.
+		$is_built_in_store = '1' === get_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '0' ) && ! class_exists( 'WC_Subscriptions' );
+		if ( ! WC_Payments_Features::should_use_stripe_billing() && ! $is_built_in_store ) {
 			return;
 		}
 

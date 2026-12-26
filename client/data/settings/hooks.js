@@ -138,23 +138,6 @@ export const useMultiCurrency = () => {
 	return [ isMultiCurrencyEnabled, updateIsMultiCurrencyEnabled ];
 };
 
-export const useWCPaySubscriptions = () => {
-	const { updateIsWCPaySubscriptionsEnabled } = useDispatch( STORE_NAME );
-
-	const isWCPaySubscriptionsEnabled = useSelect( ( select ) =>
-		select( STORE_NAME ).getIsWCPaySubscriptionsEnabled()
-	);
-	const isWCPaySubscriptionsEligible = useSelect( ( select ) =>
-		select( STORE_NAME ).getIsWCPaySubscriptionsEligible()
-	);
-
-	return [
-		isWCPaySubscriptionsEnabled,
-		isWCPaySubscriptionsEligible,
-		updateIsWCPaySubscriptionsEnabled,
-	];
-};
-
 /**
  * @return {import('wcpay/types/wcpay-data-settings-hooks').GenericSettingsHook<string>}
  */

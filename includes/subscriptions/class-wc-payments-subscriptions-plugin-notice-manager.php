@@ -24,6 +24,10 @@ class WC_Payments_Subscriptions_Plugin_Notice_Manager {
 	 * Registers the hooks for this class.
 	 */
 	public function init_hooks() {
+		if ( ! $this->is_subscriptions_plugin_active() ) {
+			return;
+		}
+
 		add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_scripts_and_styles' ], 100 );
 		add_action( 'admin_footer', [ $this, 'output_notice_template' ] );
 	}
@@ -82,12 +86,6 @@ class WC_Payments_Subscriptions_Plugin_Notice_Manager {
 		}
 
 		wc_get_template( 'html-subscriptions-plugin-notice.php', [], '', dirname( __DIR__ ) . '/subscriptions/templates/' );
-
-		// Load a slightly different notice for folks still using the legacy WCPay Subscriptions functionality.
-		if ( WC_Payments::get_gateway()->is_subscriptions_plugin_active() ) {
-			wc_get_template( 'html-woo-payments-deactivate-warning.php', [], '', dirname( __DIR__ ) . '/subscriptions/templates/' );
-		} else {
-			wc_get_template( 'html-wcpay-deactivate-warning.php', [], '', dirname( __DIR__ ) . '/subscriptions/templates/' );
-		}
+		wc_get_template( 'html-woo-payments-deactivate-warning.php', [], '', dirname( __DIR__ ) . '/subscriptions/templates/' );
 	}
 }

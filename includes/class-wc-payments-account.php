@@ -2108,24 +2108,9 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	 * @return string
 	 */
 	private function get_onboarding_return_url( string $wcpay_connect_from ): string {
-		$is_from_subscription_product_publish = preg_match(
-			'/WC_SUBSCRIPTIONS_PUBLISH_PRODUCT_(\d+)/',
-			$wcpay_connect_from,
-			$matches
-		);
-
-		if ( 1 === $is_from_subscription_product_publish ) {
-			return add_query_arg( // nosemgrep: audit.php.wp.security.xss.query-arg -- specific admin url passed in.
-				[ 'wcpay-subscriptions-onboarded' => '1' ],
-				get_edit_post_link( $matches[1], 'url' )
-			);
-		}
-
 		// Custom return URL for the connect page based on the source.
 		// Defaults to using a connect link - this way we will route the user to the correct place.
 		switch ( $wcpay_connect_from ) {
-			case 'WC_SUBSCRIPTIONS_TABLE':
-				return admin_url( add_query_arg( [ 'post_type' => 'shop_subscription' ], 'edit.php' ) );
 			case WC_Payments_Onboarding_Service::FROM_WCADMIN_NOX_IN_CONTEXT:
 				// Build the URL to point to the WC NOX in-context onboarding.
 				$params = [
