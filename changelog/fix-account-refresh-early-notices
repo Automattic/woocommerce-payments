@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix PHP notices logged when the account data refreshes before WordPress has finished loading, on stores eligible for Instant Payouts or with an active loan.

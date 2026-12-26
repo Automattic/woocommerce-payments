@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use Automattic\WooCommerce\Admin\Notes\Note;
 use Automattic\WooCommerce\Admin\Notes\Notes;
 use WCPay\Core\Server\Request\Get_Account;
 use WCPay\Core\Server\Request\Get_Account_Login_Data;
@@ -3914,6 +3915,36 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		$this->wcpay_account->handle_loan_approved_inbox_note( $account );
 		$note_id = WC_Payments_Notes_Loan_Approved::NOTE_NAME;
 		$this->assertSame( [], ( WC_Data_Store::load( 'admin-note' ) )->get_notes_with_name( $note_id ) );
+	}
+
+	public function test_inbox_notes_wait_for_init_when_account_refreshes_early() {
+		$account = [
+			'is_live'                   => true,
+			'instant_deposits_eligible' => true,
+			'capital'                   => [ 'has_active_loan' => false ],
+		];
+		require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-instant-deposits-eligible.php';
+		require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-loan-approved.php';
+		$note_store = WC_Data_Store::load( 'admin-note' );
+		$loan_note  = new Note();
+		$loan_note->set_name( WC_Payments_Notes_Loan_Approved::NOTE_NAME );
+		$loan_note->set_title( 'Outdated loan note' );
+		$loan_note->set_content( 'Outdated loan note' );
+		$loan_note->save();
+
+		// The base test case restores both after the test.
+		unset( $GLOBALS['wp_actions']['init'], $GLOBALS['wp_filter']['init'] );
+
+		$this->wcpay_account->handle_instant_deposits_inbox_note( $account );
+		$this->wcpay_account->handle_loan_approved_inbox_note( $account );
+
+		$this->assertCount( 0, $note_store->get_notes_with_name( WC_Payments_Notes_Instant_Deposits_Eligible::NOTE_NAME ) );
+		$this->assertCount( 1, $note_store->get_notes_with_name( WC_Payments_Notes_Loan_Approved::NOTE_NAME ) );
+
+		do_action( 'init' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires the core action.
+
+		$this->assertCount( 1, $note_store->get_notes_with_name( WC_Payments_Notes_Instant_Deposits_Eligible::NOTE_NAME ) );
+		$this->assertCount( 0, $note_store->get_notes_with_name( WC_Payments_Notes_Loan_Approved::NOTE_NAME ) );
 	}
 
 	public function get_cached_account_loan_data() {

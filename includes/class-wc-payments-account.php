@@ -2808,6 +2808,12 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 			return;
 		}
 
+		// The account cache can be refreshed before `init`, when translations and Action Scheduler are not ready.
+		if ( ! did_action( 'init' ) ) {
+			add_action( 'init', fn() => $this->handle_instant_deposits_inbox_note( $account ) );
+			return;
+		}
+
 		if ( ! $this->is_instant_deposits_eligible( $account ) ) {
 			return;
 		}
@@ -2834,6 +2840,12 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 
 		// If the account cache is empty, don't try to create an inbox note.
 		if ( empty( $account ) ) {
+			return;
+		}
+
+		// The account cache can be refreshed before `init`, when translations and Action Scheduler are not ready.
+		if ( ! did_action( 'init' ) ) {
+			add_action( 'init', fn() => $this->handle_loan_approved_inbox_note( $account ) );
 			return;
 		}
 
