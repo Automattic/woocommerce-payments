@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Fix missing card logos in Transactions and missing styles on the order received page in right-to-left languages.
+Fix missing card logos in Transactions, and missing styles on the order received page and in the warnings about deactivating WooPayments or Woo Subscriptions, in right-to-left languages.
