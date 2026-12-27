@@ -1,4 +1,4 @@
 Significance: patch
 Type: update
 
-Reduce database queries on stores without a persistent object cache by loading groups of WooPayments settings together (WordPress 6.4 or newer).
+Multi-Currency: load the settings of all enabled currencies with one database query on stores without a persistent object cache, instead of up to three queries per currency (WordPress 6.4 or newer).
