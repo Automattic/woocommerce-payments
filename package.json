@@ -26,7 +26,7 @@
 		"postbuild:client": "pnpm run i18n:pot && pnpm run i18n:build && pnpm run assets:rtl",
 		"i18n:pot": "wpi18n makepot --domain-path languages --pot-file woocommerce-payments.pot --type plugin --main-file woocommerce-payments.php --exclude bin,dist,docker,node_modules,release,tasks,tests,vendor",
 		"i18n:build": "php bin/combine-pot-files.php languages/woocommerce-payments-client.pot languages/woocommerce-payments.pot",
-		"assets:rtl": "rtlcss assets/css/admin.css && rtlcss assets/css/success.css",
+		"assets:rtl": "rtlcss assets/css/admin.css assets/css/admin-rtl.css && rtlcss assets/css/success.css assets/css/success-rtl.css",
 		"test": "pnpm run test:js && pnpm run test:php",
 		"test:js": "jest --config tests/js/jest.config.js",
 		"test:watch": "pnpm run test:js -- --watch",
