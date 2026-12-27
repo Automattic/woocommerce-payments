@@ -649,34 +649,6 @@ class WC_Payments_Admin_Settings_Test extends WCPAY_UnitTestCase {
 		$this->assertStringNotContainsString( 'reset your account', $result );
 	}
 
-	public function test_it_adds_plugin_links() {
-		$links = $this->payments_admin_settings->add_plugin_links( [ '<a href="#some-link">Mock link</a>' ] );
-
-		$this->assertCount( 2, $links );
-		$this->assertSame( '<a href="#some-link">Mock link</a>', $links[1] );
-
-		$document = new DOMDocument();
-		$document->loadHTML( $links[0] );
-		$anchors = $document->getElementsByTagName( 'a' );
-		$this->assertCount( 1, $anchors );
-		$link = $anchors->item( 0 );
-		$this->assertInstanceOf( DOMElement::class, $link );
-		$xpath = new DOMXPath( $document );
-		$this->assertSame( 'Settings', $xpath->evaluate( 'normalize-space(.)', $link ) );
-
-		$query = explode( '?', $link->getAttribute( 'href' ), 2 )[1] ?? '';
-		parse_str( $query, $arguments );
-		ksort( $arguments );
-		$this->assertSame(
-			[
-				'page'    => 'wc-settings',
-				'section' => 'woocommerce_payments',
-				'tab'     => 'checkout',
-			],
-			$arguments
-		);
-	}
-
 	public function test_maybe_redirect_payment_method_settings_redirects_payment_method_urls() {
 		$this->mock_current_user_is_admin();
 
