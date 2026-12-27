@@ -483,6 +483,7 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 'value', $event_obj->test_property );
 		$this->assertEquals( 1234, $event_obj->_ui );
 		$this->assertEquals( $event_name, $event_obj->_en );
+		$this->assertSame( 'extension', $event_obj->wcpay_runtime );
 	}
 
 	public function test_checkout_block_records_a_checkout_page_view(): void {
