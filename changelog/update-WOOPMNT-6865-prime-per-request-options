@@ -1,4 +1,4 @@
 Significance: patch
 Type: update
 
-Multi-Currency: load the settings of all enabled currencies with one database query on stores without a persistent object cache, instead of up to three queries per currency (WordPress 6.4 or newer).
+Reduce Multi-Currency database queries on stores with many enabled currencies and no persistent object cache, by loading the currencies' settings together (WordPress 6.4 or newer).
