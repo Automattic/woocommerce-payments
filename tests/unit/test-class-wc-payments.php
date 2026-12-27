@@ -488,6 +488,39 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * @dataProvider wordpress_versions_and_whether_they_lack_use_event
+	 *
+	 * @param string $wp_version      WordPress version.
+	 * @param bool   $lacks_use_event Whether that version has no `wp.compose.useEvent`.
+	 */
+	public function test_use_event_is_defined_after_wp_compose_only_where_wordpress_lacks_it( $wp_version, $lacks_use_event ) {
+		$original_wp_version = $GLOBALS['wp_version'];
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- restored below.
+		$GLOBALS['wp_version'] = $wp_version;
+
+		try {
+			// A new script list fires `wp_default_scripts`, as the first script of a page load does.
+			$scripts           = new WP_Scripts();
+			$after_wp_compose  = implode( (array) $scripts->get_data( 'wp-compose', 'after' ) );
+			$defines_use_event = false !== strpos( $after_wp_compose, 'wp.compose.useEvent = ' );
+
+			$this->assertSame( $lacks_use_event, $defines_use_event );
+		} finally {
+			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- restores the real version.
+			$GLOBALS['wp_version'] = $original_wp_version;
+		}
+	}
+
+	public function wordpress_versions_and_whether_they_lack_use_event() {
+		return [
+			'WordPress 6.2'   => [ '6.2', true ],
+			'WordPress 6.6.2' => [ '6.6.2', true ],
+			'WordPress 6.7'   => [ '6.7', false ],
+			'WordPress 7.2'   => [ '7.2', false ],
+		];
+	}
+
+	/**
 	 * Assert that all WooPayments gateways are in the result
 	 *
 	 * @param array $gateways Expected gateway IDs

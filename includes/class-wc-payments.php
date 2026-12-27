@@ -369,6 +369,7 @@ class WC_Payments {
 
 		add_action( 'woocommerce_blocks_payment_method_type_registration', [ __CLASS__, 'register_checkout_gateway' ] );
 		add_action( 'enqueue_block_editor_assets', [ __CLASS__, 'disable_express_checkout_in_block_editor' ], 1 );
+		add_action( 'wp_default_scripts', [ __CLASS__, 'define_missing_use_event' ], 20 );
 
 		include_once __DIR__ . '/class-wc-payments-db.php';
 		self::$db_helper = new WC_Payments_DB();
@@ -1243,6 +1244,43 @@ class WC_Payments {
 		if ( $registered && in_array( 'wp-i18n', $script_asset['dependencies'], true ) ) {
 			wp_set_script_translations( $handler, 'woocommerce-payments' );
 		}
+	}
+
+	/**
+	 * Defines `wp.compose.useEvent` on WordPress older than 6.7, which doesn't have it.
+	 *
+	 * The `@wordpress/ui` and `@wordpress/theme` code in our scripts calls it from the store's own `wp-compose`
+	 * script. Without it, their tooltips and notice lists fail to render. The function is the same as WordPress's.
+	 *
+	 * Once WooPayments requires WordPress 6.7 or newer, this can go.
+	 *
+	 * @param WP_Scripts $scripts The script registry.
+	 *
+	 * @return void
+	 */
+	public static function define_missing_use_event( $scripts ) {
+		if ( version_compare( get_bloginfo( 'version' ), '6.7', '>=' ) ) {
+			return;
+		}
+
+		$scripts->add_inline_script(
+			'wp-compose',
+			'( function ( wp ) {
+				const { useCallback, useInsertionEffect, useRef } = wp.element;
+				if ( wp.compose.useEvent || ! useInsertionEffect ) {
+					return;
+				}
+				wp.compose.useEvent = ( callback ) => {
+					const ref = useRef( () => {
+						throw new Error( "Callbacks created with `useEvent` cannot be called during rendering." );
+					} );
+					useInsertionEffect( () => {
+						ref.current = callback;
+					} );
+					return useCallback( ( ...args ) => ref.current?.( ...args ), [] );
+				};
+			} )( window.wp );'
+		);
 	}
 
 	/**

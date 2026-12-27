@@ -1,0 +1,5 @@
+Significance: patch
+Type: fix
+Comment: Fix for an unreleased change: tooltips and notice lists from the new WordPress components work on WordPress older than 6.7.
+
+
