@@ -72,7 +72,7 @@ class WC_Payments_Subscription_Migration_File_Log_Handler_Test extends WCPAY_Uni
 		file_put_contents( $old_path, "Migration message\n" );
 
 		// Let the real cleanup handlers rotate the fixture before WooCommerce expires old logs.
-		do_action( 'woocommerce_cleanup_logs' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle
+		do_action( 'woocommerce_cleanup_logs' );
 
 		$this->assertFileDoesNotExist( $old_path );
 		$this->assertFileExists( $new_path );
@@ -105,11 +105,9 @@ class WC_Payments_Subscription_Migration_File_Log_Handler_Test extends WCPAY_Uni
 		wp_mkdir_p( $log_dir );
 
 		// Create an "old" log file with old date in filename.
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
 		file_put_contents( $old_file_path, $old_message . "\n" );
 
 		// Create a "new" log file with today's date in filename.
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
 		file_put_contents( $new_file_path, $new_message . "\n" );
 
 		// Verify both files exist before cleanup.
@@ -117,7 +115,7 @@ class WC_Payments_Subscription_Migration_File_Log_Handler_Test extends WCPAY_Uni
 		$this->assertFileExists( $new_file_path, 'New log file should exist before cleanup.' );
 
 		// Trigger WC's log cleanup - our handler merges and renames files.
-		do_action( 'woocommerce_cleanup_logs' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle
+		do_action( 'woocommerce_cleanup_logs' );
 
 		// Old file should be gone (merged into new file).
 		$this->assertFileDoesNotExist( $old_file_path, 'Old log file should be deleted after merge.' );
@@ -125,7 +123,6 @@ class WC_Payments_Subscription_Migration_File_Log_Handler_Test extends WCPAY_Uni
 		// New file should exist with merged content.
 		$this->assertFileExists( $new_file_path, 'New log file should exist after merge.' );
 
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 		$merged_content = file_get_contents( $new_file_path );
 
 		// Verify both messages are present.

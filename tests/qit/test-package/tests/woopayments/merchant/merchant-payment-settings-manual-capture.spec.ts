@@ -46,13 +46,12 @@ test.describe(
 			adminPage,
 		} ) => {
 			// The beforeEach already clicked the checkbox, so we should see the modal
-			await expect(
-				adminPage.getByText(
-					/must be captured on the order details screen within 7 days of authorization/i
-				)
-			).toBeVisible( {
-				timeout: 10000,
-			} );
+			await expect( adminPage.getByRole( 'dialog' ) ).toContainText(
+				'Klarna authorizations expire at 00:00 UTC on the 28th day after the payment request.',
+				{
+					timeout: 10000,
+				}
+			);
 		} );
 
 		test( 'should not show the confirmation dialog when disabling the manual capture', async ( {
@@ -74,13 +73,12 @@ test.describe(
 				adminPage.locator( '.wcpay-modal' )
 			).not.toBeVisible();
 
-			// Verify non-card payment methods are re-enabled (like Bancontact)
 			await expect(
 				adminPage.getByRole( 'checkbox', { name: 'Bancontact' } )
 			).not.toBeDisabled();
 		} );
 
-		test( 'should show the non-card methods disabled when manual capture is enabled', async ( {
+		test( 'should disable Bancontact when manual capture is enabled', async ( {
 			adminPage,
 		} ) => {
 			// Confirm the modal to enable manual capture

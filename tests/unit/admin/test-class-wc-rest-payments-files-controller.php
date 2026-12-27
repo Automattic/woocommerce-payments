@@ -142,7 +142,7 @@ class WC_REST_Payments_Files_Controller_Test extends WCPAY_UnitTestCase {
 			->with( 'file_store_logo' )
 			->willReturn(
 				[
-					'file_content' => base64_encode( 'logo_bytes' ), // @codingStandardsIgnoreLine
+					'file_content' => base64_encode( 'logo_bytes' ),
 					'content_type' => 'image/png',
 				]
 			);
@@ -184,7 +184,7 @@ class WC_REST_Payments_Files_Controller_Test extends WCPAY_UnitTestCase {
 			->with( 'file_other' )
 			->willReturn(
 				[
-					'file_content' => base64_encode( 'evidence_bytes' ), // @codingStandardsIgnoreLine
+					'file_content' => base64_encode( 'evidence_bytes' ),
 					'content_type' => 'application/pdf',
 				]
 			);
@@ -197,7 +197,7 @@ class WC_REST_Payments_Files_Controller_Test extends WCPAY_UnitTestCase {
 
 	public function test_get_file() {
 		$file_response = [
-			'file_content' => base64_encode( 'test_file_content' ), // @codingStandardsIgnoreLine
+			'file_content' => base64_encode( 'test_file_content' ),
 			'content_type' => 'image/png',
 		];
 
@@ -224,7 +224,7 @@ class WC_REST_Payments_Files_Controller_Test extends WCPAY_UnitTestCase {
 
 	public function test_get_file_caches_purpose_between_requests() {
 		$file_response = [
-			'file_content' => base64_encode( 'test_file_content' ), // @codingStandardsIgnoreLine
+			'file_content' => base64_encode( 'test_file_content' ),
 			'content_type' => 'image/png',
 		];
 

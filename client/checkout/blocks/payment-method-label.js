@@ -49,12 +49,13 @@ const PaymentMethodIcon = memo( function PaymentMethodIcon( {
 	} );
 
 	useEffect( () => {
-		const handler = () =>
-			setTheme( getCachedTheme( 'blocks_checkout', stylesCacheVersion ) );
+		// The event also fires when nothing could be cached, so use its theme
+		// rather than reading the cache.
+		const handler = ( event ) => setTheme( event.detail.theme );
 		window.addEventListener( 'wcpay-appearance-cached', handler );
 		return () =>
 			window.removeEventListener( 'wcpay-appearance-cached', handler );
-	}, [ stylesCacheVersion ] );
+	}, [] );
 
 	const testModeBadge = isTestMode && (
 		<span className="test-mode badge">

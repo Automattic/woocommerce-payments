@@ -1,0 +1,61 @@
+// The notice below Klarna's settings row uses `BannerNotice`. These values come from the info `Notice` of the WordPress
+// design system, which the Klarna default-on design uses. They replace `BannerNotice`'s own look (white box, accent
+// left border, shadow), so the selectors repeat its class.
+.wcpay-klarna-auto-enablement-notice.wcpay-banner-notice {
+	align-items: flex-start;
+	gap: 4px;
+	padding: 12px;
+	background-color: #f3f9ff;
+	border: 1px solid #adc6e2;
+	border-radius: 8px;
+	box-shadow: none;
+	color: #001b4f;
+	font-size: 13px;
+	line-height: 20px;
+	letter-spacing: -0.078px;
+
+	.wcpay-banner-notice__icon {
+		margin: 0;
+		fill: #006bd7;
+	}
+
+	.wcpay-banner-notice__content {
+		min-width: 0;
+	}
+
+	.wcpay-klarna-auto-enablement-notice__text {
+		margin: 0;
+		padding: 2px 0;
+		font-size: inherit;
+		line-height: inherit;
+		color: inherit;
+	}
+
+	.wcpay-banner-notice__dismiss.components-button.has-icon {
+		width: 24px;
+		color: $gray-900;
+	}
+}
+
+// Below Klarna's settings row, the notice lines up with the method's logo and runs to the right edge. The indent is
+// the width of the row's checkbox column.
+.payment-method__list-item
+	.wcpay-klarna-auto-enablement-notice.wcpay-banner-notice {
+	margin: 8px 0 0 28px;
+	border-color: #a9c6e7;
+}
+
+// The top notice on the Overview and settings pages is a `@wordpress/ui` `Notice`, which brings its own look.
+.wcpay-klarna-auto-enablement-notice:not( .wcpay-banner-notice ) {
+	margin: 0 0 $gap-large;
+}
+
+// At the top of the settings page, the notice lines up with the sections' cards, past their description column
+// (see `settings-section.scss`), and the design leaves more room before the first section.
+.wcpay-settings-layout > .wcpay-klarna-auto-enablement-notice {
+	margin-bottom: 32px;
+
+	@include breakpoint( '>800px' ) {
+		margin-left: calc( min( 33%, 328px ) + 24px );
+	}
+}

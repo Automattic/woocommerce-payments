@@ -25,6 +25,8 @@ export interface PaymentMethodItemBodyProps {
 export interface PaymentMethodItemSubgroupProps {
 	// eslint-disable-next-line @typescript-eslint/naming-convention
 	Icon?: ComponentType< Record< string, unknown > >;
+	// eslint-disable-next-line @typescript-eslint/naming-convention
+	SquareIcon?: ComponentType< Record< string, unknown > >;
 	label: ReactNode;
 	children?: ReactNode;
 	className?: string;

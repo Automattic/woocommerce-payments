@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix a fatal error on Store API requests that WooPay rejects, on WordPress 6.3 to 6.7 or while WooPayments logging is on.

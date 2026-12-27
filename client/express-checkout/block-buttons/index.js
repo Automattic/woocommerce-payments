@@ -10,6 +10,7 @@ import { lazy, Suspense } from 'react';
 import { PAYMENT_METHOD_NAME_EXPRESS_CHECKOUT_ELEMENT } from 'wcpay/checkout/constants';
 import { getConfig } from 'wcpay/utils/checkout';
 import ExpressCheckoutContainer from './components/express-checkout-container';
+import LazyAmazonPayPreview from './components/lazy-amazon-pay-preview';
 import { checkPaymentMethodIsAvailable } from '../utils/checkPaymentMethodIsAvailable';
 import { getExpressCheckoutData, filterCartMethodsByLocation } from '../utils';
 import '../compatibility/wc-order-attribution';
@@ -27,13 +28,6 @@ const LazyGooglePayPreview = lazy(
 			/* webpackChunkName: "express-checkout-previews" */ './components/google-pay-preview'
 		)
 );
-const LazyAmazonPayPreview = lazy(
-	() =>
-		import(
-			/* webpackChunkName: "express-checkout-previews" */ './components/amazon-pay-preview'
-		)
-);
-
 const PreviewFallback = () => <div style={ { minHeight: '40px' } } />;
 
 const getEnabledMethodsForCart = ( cart ) => {
@@ -57,11 +51,7 @@ const GooglePayPreview = ( props ) => (
 	</Suspense>
 );
 
-const AmazonPayPreview = ( props ) => (
-	<Suspense fallback={ <PreviewFallback /> }>
-		<LazyAmazonPayPreview { ...props } />
-	</Suspense>
-);
+const AmazonPayPreview = ( props ) => <LazyAmazonPayPreview { ...props } />;
 
 export const expressCheckoutElementApplePay = ( api ) => ( {
 	paymentMethodId: PAYMENT_METHOD_NAME_EXPRESS_CHECKOUT_ELEMENT,

@@ -103,6 +103,13 @@ function wcs_order_contains_resubscribe( $order ) {
 	return ( WC_Subscriptions::$wcs_order_contains_resubscribe )( $order );
 }
 
+function wcs_order_contains_early_renewal( $order ) {
+	if ( ! WC_Subscriptions::$wcs_order_contains_early_renewal ) {
+		return false;
+	}
+	return ( WC_Subscriptions::$wcs_order_contains_early_renewal )( $order );
+}
+
 function wcs_get_orders_with_meta_query( $args ) {
 	if ( ! WC_Subscriptions::$wcs_get_orders_with_meta_query ) {
 		return [];
@@ -243,6 +250,13 @@ class WC_Subscriptions {
 	public static $wcs_order_contains_resubscribe = null;
 
 	/**
+	 * wcs_order_contains_early_renewal mock.
+	 *
+	 * @var function
+	 */
+	public static $wcs_order_contains_early_renewal = null;
+
+	/**
 	 * wcs_is_manual_renewal_required mock.
 	 *
 	 * @var function
@@ -332,6 +346,10 @@ class WC_Subscriptions {
 
 	public static function wcs_order_contains_resubscribe( $callback ) {
 		self::$wcs_order_contains_resubscribe = $callback;
+	}
+
+	public static function wcs_order_contains_early_renewal( $callback ) {
+		self::$wcs_order_contains_early_renewal = $callback;
 	}
 
 	public static function is_duplicate_site() {

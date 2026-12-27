@@ -127,7 +127,6 @@ class DuplicatePaymentPreventionServiceTest extends WCPAY_UnitTestCase {
 		$service         = new DuplicatePaymentPreventionService( $session_service, new HooksProxy(), $legacy_proxy );
 
 		// Isolate the receipt handler from other callbacks that can redirect or exit.
-		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restored below.
 		$wp_filter['template_redirect'] = new WP_Hook();
 		add_filter( 'woocommerce_is_order_received_page', $is_receipt_page );
 
@@ -151,7 +150,7 @@ class DuplicatePaymentPreventionServiceTest extends WCPAY_UnitTestCase {
 			}
 
 			$service->init_hooks();
-			$wp_filter['template_redirect']->do_action( [] ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Dispatch the isolated WordPress hook.
+			$wp_filter['template_redirect']->do_action( [] );
 
 			$this->assertSame( $expected_order_id, WC()->session->get( 'wcpay_processing_order' ) );
 		} finally {
@@ -163,7 +162,6 @@ class DuplicatePaymentPreventionServiceTest extends WCPAY_UnitTestCase {
 			if ( null === $previous_hook ) {
 				unset( $wp_filter['template_redirect'] );
 			} else {
-				// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the original hook.
 				$wp_filter['template_redirect'] = $previous_hook;
 			}
 		}

@@ -270,7 +270,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 			->method( 'format_response' )
 			->willThrowException( new API_Exception( 'Too many requests', 'wcpay_too_many_requests', 429 ) );
 
-		do_action( 'woocommerce_woocommerce_payments_updated' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action( 'woocommerce_woocommerce_payments_updated' );
 
 		$this->assertSame(
 			[
@@ -2380,6 +2380,56 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 					'section' => 'woocommerce_payments',
 				],
 			],
+			'new_settings_screen_server_not_connected' => [
+				1,
+				'redirect_to_nox_flow',
+				true,
+				false,
+				[
+					'page' => 'wc-settings-screen-wp-admin',
+					'p'    => '/settings/payments/woopayments',
+				],
+			],
+			'new_settings_screen_stripe_not_connected' => [
+				1,
+				'redirect_to_nox_flow',
+				false,
+				true,
+				[
+					'page' => 'wc-settings-screen-wp-admin',
+					'p'    => '/settings/payments/woopayments',
+				],
+			],
+			'new_settings_screen_subpage_stripe_not_connected' => [
+				1,
+				'redirect_to_nox_flow',
+				false,
+				true,
+				[
+					'page' => 'wc-settings-screen-wp-admin',
+					'p'    => '/settings/payments/woopayments/woopay',
+				],
+			],
+			'new_settings_screen_other_gateway'        => [
+				0,
+				'redirect_to_nox_flow',
+				false,
+				false,
+				[
+					'page' => 'wc-settings-screen-wp-admin',
+					'p'    => '/settings/payments/cheque',
+				],
+			],
+			'new_settings_screen_happy_path'           => [
+				0,
+				'redirect_to_nox_flow',
+				true,
+				true,
+				[
+					'page' => 'wc-settings-screen-wp-admin',
+					'p'    => '/settings/payments/woopayments',
+				],
+			],
 		];
 	}
 
@@ -4135,12 +4185,11 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		global $current_screen;
 
 		if ( ! $is_admin ) {
-			$current_screen = null; // phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
+			$current_screen = null;
 
 			return;
 		}
 
-		// phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
 		$current_screen = $this->getMockBuilder( \stdClass::class )
 			->setMethods( [ 'in_admin' ] )
 			->getMock();

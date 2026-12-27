@@ -303,6 +303,23 @@ class WC_Payments_Action_Scheduler_Service {
 	}
 
 	/**
+	 * Checks whether an action with the hook and args is pending or running in the WooPayments group.
+	 *
+	 * @param string $hook Hook name.
+	 * @param array  $args Action args.
+	 *
+	 * @return bool False also before Action Scheduler's data store is initialized.
+	 */
+	public function has_scheduled_action( string $hook, array $args ): bool {
+		// Asked before its data store is ready, Action Scheduler only returns false with a "doing it wrong" notice.
+		// Not `action_scheduler_init`, which Action Scheduler fires only from 3.5.5 (WooCommerce 7.9).
+		if ( ! \ActionScheduler::is_initialized() ) {
+			return false;
+		}
+		return as_has_scheduled_action( $hook, $args, self::GROUP_ID );
+	}
+
+	/**
 	 * Schedule an action unless an equivalent pending one already runs no later than $timestamp.
 	 *
 	 * Otherwise, any pending action with the same name, args and group is unscheduled and replaced,

@@ -5,7 +5,6 @@
  */
 import React, { act } from 'react';
 import { render, screen, within } from '@testing-library/react';
-import user from '@testing-library/user-event';
 import apiFetch from '@wordpress/api-fetch';
 import {
 	getHistory,
@@ -18,16 +17,17 @@ import { PAYMENT_METHOD_BRANDS } from 'wcpay/constants/payment-method';
 /**
  * Internal dependencies
  */
+import {
+	setupUserWithFakeTimers,
+	cleanupUserWithFakeTimers,
+} from 'jest-utils/user-event-timers';
 import { TransactionsList } from '..';
 import {
 	useTransactions,
 	useTransactionsSummary,
 } from 'wcpay/data/transactions';
 import type { Transaction } from 'wcpay/data/transactions/hooks';
-import {
-	installScopedBrowserClock,
-	overrideWindowMethod,
-} from 'jest-utils/browser-state';
+import { overrideWindowMethod } from 'jest-utils/browser-state';
 
 jest.mock( '@woocommerce/data', () => {
 	const actualModule = jest.requireActual( '@woocommerce/data' );
@@ -233,6 +233,8 @@ const getMockTransactions: () => Transaction[] = () => [
 	},
 ];
 
+let user: ReturnType< typeof setupUserWithFakeTimers >;
+
 async function sortBy(
 	field: string,
 	rerender: ( ui: React.ReactElement ) => void
@@ -246,10 +248,9 @@ describe( 'Transactions list', () => {
 	let incomingUrl: string;
 	let incomingSettings: typeof global.wcpaySettings;
 	let incomingPaymentMethods: PropertyDescriptor | undefined;
-	let browserClock: ReturnType< typeof installScopedBrowserClock >;
 
 	beforeEach( () => {
-		browserClock = installScopedBrowserClock();
+		user = setupUserWithFakeTimers();
 		incomingUrl =
 			window.location.pathname +
 			window.location.search +
@@ -318,7 +319,7 @@ describe( 'Transactions list', () => {
 	} );
 
 	afterEach( () =>
-		browserClock.finish( () => {
+		cleanupUserWithFakeTimers( () => {
 			global.wcpaySettings = incomingSettings;
 			if ( incomingPaymentMethods ) {
 				Object.defineProperty(
@@ -416,7 +417,7 @@ describe( 'Transactions list', () => {
 		);
 		await user.hover( indicator );
 		await act( async () => {
-			browserClock.advanceBy( 700 );
+			jest.advanceTimersByTime( 700 );
 		} );
 		expect( screen.getByRole( 'tooltip' ) ).toHaveTextContent(
 			/^Converted from MOK 30\.00$/
@@ -793,6 +794,7 @@ describe( 'Transactions list', () => {
 		await user.click(
 			screen.getByRole( 'button', { name: 'All currencies' } )
 		);
+
 		expect(
 			screen.getByRole( 'button', { name: 'Euro' } )
 		).toBeInTheDocument();
@@ -907,9 +909,7 @@ describe( 'Transactions list', () => {
 
 			const { getByRole } = render( <TransactionsList /> );
 
-			await act( async () => {
-				await user.click( getByRole( 'button', { name: 'Export' } ) );
-			} );
+			await user.click( getByRole( 'button', { name: 'Export' } ) );
 
 			expect( confirmExport ).toHaveBeenCalledTimes( 1 );
 			expect( confirmExport ).toHaveBeenCalledWith(
@@ -970,9 +970,7 @@ describe( 'Transactions list', () => {
 				<TransactionsList depositId="po_mock" />
 			);
 
-			await act( async () => {
-				await user.click( getByRole( 'button', { name: 'Export' } ) );
-			} );
+			await user.click( getByRole( 'button', { name: 'Export' } ) );
 
 			expect( mockApiFetch.mock.calls ).toStrictEqual( [
 				[

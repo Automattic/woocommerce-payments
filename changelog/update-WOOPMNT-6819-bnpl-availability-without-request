@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Check buy now, pay later availability on the product page in the browser instead of with a request on every variation or quantity change, and stop updating the payment message twice per variation change.

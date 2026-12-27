@@ -1,7 +1,7 @@
 /**
  * External Dependencies
  */
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { check, chevronDown, chevronUp, Icon } from '@wordpress/icons';
 import clsx from 'clsx';
 import { __ } from '@wordpress/i18n';
@@ -43,6 +43,9 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 	searchable,
 }: GroupedSelectControlProps< ItemType > ): JSX.Element => {
 	const searchRef = useRef< HTMLInputElement >( null );
+	const toggleButtonRef = useRef< HTMLButtonElement >( null );
+	const restoreFocusRef = useRef( false );
+	const instanceId = useId();
 	const previousStateRef = useRef<
 		| {
 				visibleItems: Set< string >;
@@ -67,6 +70,18 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 		visibleItems.has( item.key )
 	);
 
+	// Groups only toggle their items, which search has already expanded, so
+	// search results show them as headings that can't be highlighted or picked.
+	const isSearching = searchText !== '';
+	const selectableItems = isSearching
+		? itemsToRender.filter( ( item ) => ! item.items )
+		: itemsToRender;
+	const getGroupHeadingId = ( groupKey: string ) =>
+		`${ instanceId }-group-${ groupKey }`;
+	const labelId = `${ instanceId }-label`;
+	const menuId = `${ instanceId }-menu`;
+	const getItemId = ( index: number ) => `${ instanceId }-item-${ index }`;
+
 	const {
 		isOpen,
 		selectedItem,
@@ -75,11 +90,23 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 		getLabelProps,
 		highlightedIndex,
 		getItemProps,
+		setHighlightedIndex,
 	} = useSelect( {
-		items: itemsToRender,
+		items: selectableItems,
+		labelId,
+		menuId,
+		getItemId,
 		itemToString: ( item ) => item?.name || '',
 		selectedItem: value || ( {} as ItemType ),
 		onSelectedItemChange,
+		onIsOpenChange: ( { isOpen: willOpen, type } ) => {
+			restoreFocusRef.current =
+				! willOpen &&
+				( type === useSelect.stateChangeTypes.MenuKeyDownEnter ||
+					type === useSelect.stateChangeTypes.MenuKeyDownEscape ||
+					type === useSelect.stateChangeTypes.ItemClick ||
+					type === useSelect.stateChangeTypes.ToggleButtonClick );
+		},
 		stateReducer: ( state, { changes, type } ) => {
 			if (
 				searchable &&
@@ -89,7 +116,6 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 			}
 
 			if ( changes.selectedItem && changes.selectedItem.items ) {
-				if ( searchText ) return state;
 				const key = changes.selectedItem.key;
 				if ( openedGroups.has( key ) ) {
 					openedGroups.delete( key );
@@ -111,6 +137,16 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 		},
 	} );
 
+	// Focus sits inside the menu, so closing it would leave focus on the page
+	// body; send it back to the field after a pick, Escape or a click on the
+	// field, which Safari doesn't focus. A click elsewhere keeps its own focus.
+	useEffect( () => {
+		if ( ! isOpen && restoreFocusRef.current ) {
+			restoreFocusRef.current = false;
+			toggleButtonRef.current?.focus();
+		}
+	}, [ isOpen ] );
+
 	const handleSearch = ( {
 		target,
 	}: React.ChangeEvent< HTMLInputElement > ) => {
@@ -120,8 +156,9 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 			};
 		}
 
+		let nextVisibleItems: Set< string >;
 		if ( target.value === '' ) {
-			setVisibleItems( previousStateRef.current.visibleItems );
+			nextVisibleItems = previousStateRef.current.visibleItems;
 			previousStateRef.current = undefined;
 		} else {
 			const filteredItems = listItems.filter(
@@ -134,13 +171,26 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 			const filteredGroups = filteredItems.map(
 				( item ): string => item?.group || ''
 			);
-			const filteredVisibleItems = new Set( [
+			nextVisibleItems = new Set( [
 				...filteredItems.map( ( i ) => i.key ),
 				...filteredGroups,
 			] );
-			setVisibleItems( filteredVisibleItems );
 		}
 
+		// Downshift keeps the highlighted index when the items change, so it
+		// would point at whichever option moved into that position. Follow the
+		// selected option instead, or highlight nothing if it isn't listed.
+		const nextSelectableItems = listItems.filter(
+			( item ) =>
+				nextVisibleItems.has( item.key ) &&
+				( target.value === '' || ! item.items )
+		);
+		setHighlightedIndex(
+			nextSelectableItems.findIndex(
+				( item ) => item.key === selectedItem?.key
+			)
+		);
+		setVisibleItems( nextVisibleItems );
 		setSearchText( target.value );
 	};
 
@@ -160,6 +210,10 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 		},
 	} );
 
+	// Search headings are not in `selectableItems`, so only option rows take
+	// the next index.
+	let selectableIndex = 0;
+
 	return (
 		<div
 			className={ clsx(
@@ -177,6 +231,7 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 			</label>
 			<button
 				{ ...getToggleButtonProps( {
+					ref: toggleButtonRef,
 					type: 'button',
 					className: clsx(
 						'components-text-control__input wcpay-component-grouped-select-control__button',
@@ -197,10 +252,23 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 				{ isOpen && (
 					<>
 						{ searchable && (
+							// Focus moves here while the menu is open, so the
+							// input has to announce the highlighted option;
+							// Downshift only marks it on the unfocused menu.
 							<input
 								className="wcpay-component-grouped-select-control__search"
 								ref={ searchRef }
 								type="text"
+								role="combobox"
+								aria-labelledby={ labelId }
+								aria-controls={ menuId }
+								aria-expanded={ isOpen }
+								aria-autocomplete="list"
+								aria-activedescendant={
+									selectableItems[ highlightedIndex ]
+										? getItemId( highlightedIndex )
+										: undefined
+								}
 								value={ searchText }
 								onChange={ handleSearch }
 								tabIndex={ -1 }
@@ -211,16 +279,42 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 							/>
 						) }
 						<div className="wcpay-component-grouped-select-control__list-container">
-							{ itemsToRender.map( ( item, index ) => {
+							{ itemsToRender.map( ( item ) => {
 								const isGroup = !! item.items;
 
+								if ( isSearching && isGroup ) {
+									return (
+										<li
+											key={ item.key }
+											id={ getGroupHeadingId( item.key ) }
+											role="presentation"
+											className="wcpay-component-grouped-select-control__item is-group"
+										>
+											<div className="wcpay-component-grouped-select-control__item-content">
+												{ item.name }
+											</div>
+											<Icon
+												icon={ chevronUp }
+												size={ 18 }
+											/>
+										</li>
+									);
+								}
+
+								const index = selectableIndex++;
+
 								return (
-									// eslint-disable-next-line react/jsx-key
 									<li
+										key={ item.key }
 										{ ...getItemProps( {
 											item,
 											index,
-											key: item.key,
+											'aria-describedby':
+												isSearching && item.group
+													? getGroupHeadingId(
+															item.group
+														)
+													: undefined,
 											className: clsx(
 												'wcpay-component-grouped-select-control__item',
 												item.className,
@@ -231,6 +325,7 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 												},
 												{
 													'is-group': isGroup,
+													'is-item': ! isGroup,
 												}
 											),
 										} ) }
@@ -241,13 +336,14 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 										{ item.key === selectedItem?.key && (
 											<Icon icon={ check } />
 										) }
-										{ ! searchText && isGroup && (
+										{ isGroup && (
 											<Icon
 												icon={
 													openedGroups.has( item.key )
 														? chevronUp
 														: chevronDown
 												}
+												size={ 18 }
 											/>
 										) }
 									</li>

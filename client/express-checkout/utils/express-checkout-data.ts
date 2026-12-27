@@ -50,6 +50,13 @@ export interface WCPayExpressCheckoutParams {
 	 */
 	setup_future_usage?: SetupFutureUsage;
 
+	/**
+	 * The cart total the cart or checkout page was rendered with, in Stripe's
+	 * minor units. `wp_localize_script()` prints it as a string, and as `null`
+	 * on other pages.
+	 */
+	cart_total?: string | null;
+
 	is_manual_capture?: boolean;
 
 	/**
@@ -115,6 +122,7 @@ export interface WCPayExpressCheckoutParams {
 	methods_enabled_at_location: Array< 'payment_request' | 'amazon_pay' >;
 	flags: {
 		isEceUsingConfirmationTokens: boolean;
+		isWalletAvailabilityRemembered?: boolean;
 	};
 }
 

@@ -145,7 +145,7 @@ class PaymentMethodCapabilityRequestService {
 		}
 
 		$existing_state = $this->get_state( $payment_method_id );
-		if ( null !== $existing_state && ! $this->is_lost( $existing_state ) ) {
+		if ( null !== $existing_state && ! $this->is_lost( $payment_method_id, $existing_state ) ) {
 			return true;
 		}
 
@@ -189,6 +189,12 @@ class PaymentMethodCapabilityRequestService {
 			$this->logger->info( sprintf( 'Ignoring capability request job for %s: no request in progress.', $payment_method_id ) );
 			return;
 		}
+
+		// A late job's chain is overdue, so the account refresh in its step could make `schedule_request()` treat it as
+		// lost, restart it and queue a duplicate job. Mark the chain as running first, without relying on Action
+		// Scheduler reporting this job as running.
+		$state['next_run_at'] = time();
+		$this->save_state( $payment_method_id, $state );
 
 		try {
 			$this->run_step( $payment_method_id, $state );
@@ -454,14 +460,19 @@ class PaymentMethodCapabilityRequestService {
 	}
 
 	/**
-	 * Whether the chain's next run is long overdue, meaning its scheduled action was lost.
+	 * Whether the chain's scheduled action was lost: its next run is long overdue and no action is pending or running.
 	 *
-	 * @param array $state Chain state.
+	 * On quiet stores Action Scheduler can run hours late, and an account refresh before it does must not restart a
+	 * chain whose action is still queued. Before Action Scheduler is initialized only the time is checked.
+	 *
+	 * @param string $payment_method_id Payment method ID.
+	 * @param array  $state             Chain state.
 	 *
 	 * @return bool
 	 */
-	private function is_lost( array $state ): bool {
-		return (int) ( $state['next_run_at'] ?? 0 ) + self::LOST_CHAIN_GRACE_PERIOD < time();
+	private function is_lost( string $payment_method_id, array $state ): bool {
+		return (int) ( $state['next_run_at'] ?? 0 ) + self::LOST_CHAIN_GRACE_PERIOD < time()
+			&& ! $this->action_scheduler_service->has_scheduled_action( self::JOB_HOOK, [ $payment_method_id ] );
 	}
 
 	/**

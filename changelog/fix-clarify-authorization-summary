@@ -1,0 +1,3 @@
+Significance: patch
+Type: fix
+Comment: fix: clarify why the authorizations summary returns a null total (unreleased).

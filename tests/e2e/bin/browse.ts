@@ -565,6 +565,9 @@ const open = async ( headless: boolean ) => {
 					headless,
 					args: [ '--remote-debugging-port=0' ],
 				},
+				contextOptions: {
+					deviceScaleFactor: 2,
+				},
 			},
 		} )
 	);
@@ -613,5 +616,13 @@ if ( command === 'open' || Object.hasOwn( commands, command ) ) {
 			process.exitCode = 1;
 		} );
 } else {
-	process.exitCode = playwrightCli( process.argv.slice( 2 ) );
+	const cliArgs = process.argv.slice( 2 );
+	if (
+		command === 'screenshot' &&
+		! cliArgs.includes( '--hires' ) &&
+		! cliArgs.includes( '--no-hires' )
+	) {
+		cliArgs.push( '--hires' );
+	}
+	process.exitCode = playwrightCli( cliArgs );
 }

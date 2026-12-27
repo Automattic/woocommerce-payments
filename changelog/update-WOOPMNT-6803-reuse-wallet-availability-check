@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Check which express checkout wallets are available once per cart, instead of again after every cart total change on the cart and checkout blocks.

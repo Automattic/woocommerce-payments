@@ -21,7 +21,7 @@ import {
 	LinkWooPayConflictNotice,
 	WooPayIncompatibilityNotice,
 } from '../settings-warnings/incompatibility-notice';
-import { WooIcon } from 'wcpay/payment-methods-icons';
+import { WooIcon, WooSquareIcon } from 'wcpay/payment-methods-icons';
 import InlineNotice from 'wcpay/components/inline-notice';
 import methodsConfiguration from 'wcpay/payment-methods-map';
 import PaymentMethodItem from 'wcpay/components/payment-method-item';
@@ -66,6 +66,7 @@ const WooPayExpressCheckoutItem = (): React.ReactElement | null => {
 				<div>
 					<PaymentMethodItem.Subgroup
 						Icon={ WooIcon }
+						SquareIcon={ WooSquareIcon }
 						label={ __( 'WooPay', 'woocommerce-payments' ) }
 					>
 						{

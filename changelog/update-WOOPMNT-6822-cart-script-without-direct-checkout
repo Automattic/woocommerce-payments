@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Stop bundling WooPay Direct Checkout into the cart page's tracking script, which only needs the checkout button selectors.

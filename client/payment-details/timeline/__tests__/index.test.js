@@ -111,10 +111,15 @@ describe( 'PaymentDetailsTimeline', () => {
 			<PaymentDetailsTimeline chargeId="ch_test" />
 		);
 
-		expect( container ).toMatchSnapshot();
+		expect(
+			screen.getByText( 'Error while loading timeline' )
+		).toBeInTheDocument();
+		expect(
+			container.querySelector( '.woocommerce-timeline' )
+		).not.toBeInTheDocument();
 	} );
 
-	test( 'renders correctly (with a mocked Timeline component)', () => {
+	test( 'renders a timeline item for each mapped event', () => {
 		// Mock all the possible events.
 		useTimeline.mockReturnValue( {
 			timeline: [
@@ -227,7 +232,18 @@ describe( 'PaymentDetailsTimeline', () => {
 			<PaymentDetailsTimeline chargeId="ch_test" />
 		);
 
-		expect( container ).toMatchSnapshot();
+		// The 11 mocked events expand into 27 timeline items (including status and payout entries).
+		expect(
+			container.querySelectorAll( '.woocommerce-timeline-item' )
+		).toHaveLength( 27 );
+		expect(
+			screen.getByText(
+				'A payment of $79.00 was successfully authorized.'
+			)
+		).toBeInTheDocument();
+		expect(
+			screen.getByText( 'A payment of $63.00 was successfully charged.' )
+		).toBeInTheDocument();
 	} );
 
 	test( 'renders subscription fee correctly', () => {
@@ -285,11 +301,14 @@ describe( 'PaymentDetailsTimeline', () => {
 			isLoading: false,
 		} );
 
-		const { container } = render(
-			<PaymentDetailsTimeline chargeId="ch_test" />
-		);
+		render( <PaymentDetailsTimeline chargeId="ch_test" /> );
 
-		expect( container ).toMatchSnapshot();
+		expect(
+			screen.getByText( 'Fee (3.9% + $0.30): -$0.34' )
+		).toBeInTheDocument();
+		expect(
+			screen.getByText( 'Subscription transaction fee: 1%' )
+		).toBeInTheDocument();
 	} );
 } );
 

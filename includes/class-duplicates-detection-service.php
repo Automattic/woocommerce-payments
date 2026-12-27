@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use WC_Payments;
+use WCPay\Constants\Payment_Method;
 use WCPay\PaymentMethods\Configs\Definitions\CardDefinition;
 use WCPay\PaymentMethods\Configs\Registry\PaymentMethodDefinitionRegistry;
 
@@ -19,6 +20,13 @@ use WCPay\PaymentMethods\Configs\Registry\PaymentMethodDefinitionRegistry;
  * Class handling detection of payment methods enabled by multiple plugins simultaneously.
  */
 class Duplicates_Detection_Service {
+
+	/**
+	 * Payment methods of other plugins' gateways whose IDs don't contain the method's keywords, by gateway ID.
+	 */
+	private const PAYMENT_METHODS_BY_GATEWAY_ID = [
+		'kco' => Payment_Method::KLARNA, // Klarna Checkout for WooCommerce.
+	];
 
 	/**
 	 * Registered gateways.
@@ -60,6 +68,27 @@ class Duplicates_Detection_Service {
 	}
 
 	/**
+	 * Finds the enabled gateways of other plugins that offer a payment method, whether or not WooPayments offers it.
+	 *
+	 * Covers payment methods with definitions, not cards or wallets.
+	 *
+	 * @param string $payment_method_id Payment method ID, e.g. `klarna`.
+	 *
+	 * @return string[] Gateway IDs.
+	 */
+	public function find_other_plugin_gateways( string $payment_method_id ): array {
+		$this->gateways_qualified_by_duplicates_detector = [];
+		$this->search_for_additional_payment_methods();
+
+		return array_values(
+			array_diff(
+				$this->gateways_qualified_by_duplicates_detector[ $payment_method_id ] ?? [],
+				$this->get_woopayments_gateway_ids()
+			)
+		);
+	}
+
+	/**
 	 * Search for credit card gateways.
 	 *
 	 * @return Duplicates_Detection_Service
@@ -79,6 +108,10 @@ class Duplicates_Detection_Service {
 
 	/**
 	 * Search for additional payment methods.
+	 *
+	 * Adds the matching gateways to `$gateways_qualified_by_duplicates_detector`.
+	 *
+	 * @phpstan-impure
 	 *
 	 * @return Duplicates_Detection_Service
 	 */
@@ -101,6 +134,11 @@ class Duplicates_Detection_Service {
 		}
 
 		foreach ( $this->get_enabled_gateways() as $gateway ) {
+			if ( isset( self::PAYMENT_METHODS_BY_GATEWAY_ID[ $gateway->id ] ) ) {
+				$this->gateways_qualified_by_duplicates_detector[ self::PAYMENT_METHODS_BY_GATEWAY_ID[ $gateway->id ] ][] = $gateway->id;
+				continue;
+			}
+
 			foreach ( $keywords as $keyword => $payment_method ) {
 				if ( strpos( $gateway->id, $keyword ) !== false ) {
 					$this->gateways_qualified_by_duplicates_detector[ $payment_method ][] = $gateway->id;

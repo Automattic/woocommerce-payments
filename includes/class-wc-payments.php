@@ -417,6 +417,7 @@ class WC_Payments {
 		include_once __DIR__ . '/core/server/request/class-woopay-create-and-confirm-setup-intention.php';
 		include_once __DIR__ . '/core/server/request/class-paginated.php';
 		include_once __DIR__ . '/core/server/request/class-list-transactions.php';
+		include_once __DIR__ . '/core/server/request/class-list-transactions-without-order-info.php';
 		include_once __DIR__ . '/core/server/request/class-get-transactions-summary.php';
 		include_once __DIR__ . '/core/server/request/class-get-reporting-balance-summary.php';
 		include_once __DIR__ . '/core/server/request/class-list-fraud-outcome-transactions.php';
@@ -647,7 +648,11 @@ class WC_Payments {
 
 		wcpay_get_container()->get( \WCPay\Internal\Service\PaymentMethodCapabilityRequestService::class )->init_hooks();
 
-		wcpay_get_container()->get( \WCPay\Internal\Service\SettingsRedirectService::class )->init_hooks();
+		wcpay_get_container()->get( \WCPay\Internal\Service\AdminRedirectService::class )->init_hooks();
+		wcpay_get_container()->get( \WCPay\Internal\Service\SettingsScreenService::class )->init_hooks();
+		( new \WCPay\WC_Payments_VAT_Redirect_Service() )->init_hooks();
+
+		wcpay_get_container()->get( \WCPay\Internal\Service\KlarnaAutoEnablementService::class )->init_hooks();
 
 		self::$apple_pay_registration = new WC_Payments_Apple_Pay_Registration( self::$api_client, self::$account, self::get_gateway() );
 		self::$apple_pay_registration->init_hooks();
@@ -748,6 +753,7 @@ class WC_Payments {
 		require_once __DIR__ . '/migrations/class-retire-post-kyc-activation-emails.php';
 		require_once __DIR__ . '/migrations/class-invalidate-cached-shipping-rates.php';
 		require_once __DIR__ . '/migrations/class-multi-currency-cache-autodetect-existing-install.php';
+		require_once __DIR__ . '/migrations/class-repair-amazon-pay-zero-transaction-fees.php';
 		add_action( 'woocommerce_woocommerce_payments_updated', [ new Allowed_Payment_Request_Button_Types_Update( self::get_gateway() ), 'maybe_migrate' ] );
 		add_action( 'woocommerce_woocommerce_payments_updated', [ new \WCPay\Migrations\Allowed_Payment_Request_Button_Sizes_Update( self::get_gateway() ), 'maybe_migrate' ] );
 		add_action( 'woocommerce_woocommerce_payments_updated', [ new \WCPay\Migrations\Additional_Payment_Methods_Admin_Notes_Removal(), 'maybe_migrate' ] );
@@ -774,6 +780,9 @@ class WC_Payments {
 		add_action( 'woocommerce_woocommerce_payments_updated', [ new \WCPay\Migrations\Multi_Currency_Cache_Autodetect_Existing_Install(), 'maybe_migrate' ] );
 		add_action( 'woocommerce_woocommerce_payments_updated', [ new \WCPay\Migrations\Retire_Post_Kyc_Activation_Emails(), 'maybe_migrate' ] );
 		add_action( 'woocommerce_woocommerce_payments_updated', [ new \WCPay\Migrations\Invalidate_Cached_Shipping_Rates(), 'maybe_migrate' ] );
+		$amazon_pay_fee_repair = new \WCPay\Migrations\Repair_Amazon_Pay_Zero_Transaction_Fees( self::$account );
+		$amazon_pay_fee_repair->init();
+		add_action( 'woocommerce_woocommerce_payments_updated', [ $amazon_pay_fee_repair, 'maybe_migrate' ] );
 		add_action( 'woocommerce_woocommerce_payments_updated', [ 'WC_Payments_Styles_Cache', 'handle_theme_change' ] );
 
 		include_once WCPAY_ABSPATH . '/includes/class-wc-payments-explicit-price-formatter.php';
@@ -822,7 +831,7 @@ class WC_Payments {
 			// Use tracks loader only in admin screens because it relies on WC_Tracks loaded by WC_Admin.
 			include_once WCPAY_ABSPATH . 'includes/admin/tracks/tracks-loader.php';
 
-			$wcpay_status = new WC_Payments_Status( self::get_gateway(), self::get_wc_payments_http(), self::get_account_service() );
+			$wcpay_status = new WC_Payments_Status( self::get_gateway(), self::get_wc_payments_http(), self::get_account_service(), self::$database_cache );
 			$wcpay_status->init_hooks();
 
 			$wcpay_order_frt_meta_box = new WCPay\Fraud_Prevention\Order_Fraud_And_Risk_Meta_Box( self::$order_service );
@@ -1219,7 +1228,7 @@ class WC_Payments {
 		$script_src_url               = plugins_url( $script_file, WCPAY_PLUGIN_FILE );
 		$script_asset_path            = WCPAY_ABSPATH . $script . '.asset.php';
 		$script_asset                 = file_exists( $script_asset_path ) ? require $script_asset_path : [ 'dependencies' => [] ]; // nosemgrep: audit.php.lang.security.file.inclusion-arg -- server generated path is used.
-		$script_asset['dependencies'] = array_merge( $script_asset['dependencies'], $dependencies );
+		$script_asset['dependencies'] = array_merge( $script_asset['dependencies'], $dependencies, WC_Payments_Utils::get_bundle_polyfill_dependencies() );
 		$registered                   = wp_register_script(
 			$handler,
 			$script_src_url,
@@ -1660,6 +1669,9 @@ class WC_Payments {
 
 			require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-canceled-auth-remediation.php';
 			WC_Payments_Notes_Canceled_Auth_Remediation::possibly_delete_note();
+
+			require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-klarna-auto-enabled.php';
+			WC_Payments_Notes_Klarna_Auto_Enabled::possibly_delete_note();
 		}
 	}
 
@@ -2178,6 +2190,11 @@ class WC_Payments {
 	 * @see WC_Payments_Features::is_wcpay_subscriptions_eligible() for eligibility criteria.
 	 */
 	public static function maybe_disable_wcpay_subscriptions_on_update() {
+		// Requests that activate plugins run without a subscriptions engine, so they can't tell whether the store has subscriptions.
+		if ( ! function_exists( 'wcs_get_subscriptions' ) ) {
+			return;
+		}
+
 		if ( WC_Payments_Features::is_wcpay_subscriptions_enabled() && ( class_exists( 'WC_Subscriptions' ) || ! WC_Payments_Features::is_wcpay_subscriptions_eligible() ) ) {
 			update_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '0' );
 		}

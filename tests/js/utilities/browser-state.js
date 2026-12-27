@@ -2,7 +2,6 @@
  * External dependencies
  */
 import { createRequire } from 'node:module';
-import { act, cleanup } from '@testing-library/react';
 
 // Use the clock bundled with the declared Jest environment.
 const requireFromJestEnvironment = createRequire(
@@ -106,23 +105,5 @@ export function installScopedBrowserClock( {
 		runAllTimersAsync: () => clock.runAllTimersAsync(),
 		getTimerCount: () => clock.getTimerCount(),
 		restore,
-		finish: async ( restoreFixtures ) => {
-			try {
-				try {
-					// Let floating UI finish its queued work before removing its elements.
-					await act( async () => clock.advanceTimersByTime( 0 ) );
-				} finally {
-					try {
-						cleanup();
-					} finally {
-						restoreFixtures?.();
-					}
-				}
-				// Unmount cancels component timers, and history restoration queues work.
-				await act( async () => clock.runOnlyPendingTimers() );
-			} finally {
-				restore();
-			}
-		},
 	};
 }

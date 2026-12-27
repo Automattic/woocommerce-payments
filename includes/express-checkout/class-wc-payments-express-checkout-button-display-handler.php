@@ -253,6 +253,7 @@ class WC_Payments_Express_Checkout_Button_Display_Handler {
 		$tracked_events_prefixes = [
 			'wcpay_applepay',
 			'wcpay_gpay',
+			'wcpay_express_remembered_wallets_mismatch',
 		];
 
 		foreach ( $tracked_events_prefixes as $prefix ) {

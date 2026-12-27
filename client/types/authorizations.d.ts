@@ -10,6 +10,7 @@ export interface Authorization {
 	captured: boolean;
 	charge_id: string;
 	created: string;
+	source?: string | null;
 	order_id: number;
 	risk_level: number;
 	amount: number;

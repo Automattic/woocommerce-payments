@@ -778,7 +778,7 @@ class WC_Payments_Webhook_Processing_Service {
 		// The processing email can go out before the checkout response reaches the store.
 		$details = $charges_data[0]['payment_method_details'] ?? null;
 		if ( is_array( $details ) && null !== LinkDefinition::get_funding_source( $details ) ) {
-			$this->order_service->store_payment_method_details( $order, $details );
+			$this->order_service->store_payment_method_details_for_charge( $order, $details, $charge_id );
 		} elseif ( null !== $this->order_service->get_payment_method_details( $order ) ) {
 			$this->order_service->remove_payment_method_details_for_new_intent( $order, $intent_id );
 		}

@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Tell merchants with active subscriptions on the built-in subscriptions feature that it will be removed, and show the Stripe Billing migration tool as soon as WooCommerce Subscriptions is active.

@@ -552,6 +552,15 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 	 * Record a Tracks event that the blocks checkout page has loaded.
 	 */
 	public function blocks_checkout_start() {
+		// The Checkout block fires this on the receipt and pay pages too, then shows the classic page instead.
+		if ( is_wc_endpoint_url( 'order-received' ) ) {
+			return;
+		}
+
+		if ( is_wc_endpoint_url( 'order-pay' ) ) {
+			return;
+		}
+
 		$is_woopay_enabled = WC_Payments_Features::is_woopay_enabled();
 		$this->maybe_record_wcpay_shopper_event(
 			'checkout_page_view',

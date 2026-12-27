@@ -165,7 +165,7 @@ class WC_Payments_Localization_Service_Test extends WCPAY_UnitTestCase {
 
 		// Give both transients an empty in-memory backend without evicting the caller's cached maps.
 		$original_cache  = $wp_object_cache;
-		$wp_object_cache = new WP_Object_Cache(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Isolate transient writes in this test.
+		$wp_object_cache = new WP_Object_Cache();
 		$had_cache_mode  = array_key_exists( '_wp_using_ext_object_cache', $GLOBALS );
 		$using_ext_cache = wp_using_ext_object_cache( true );
 		try {
@@ -186,11 +186,12 @@ class WC_Payments_Localization_Service_Test extends WCPAY_UnitTestCase {
 			$this->assertSame( 'pt_BR', $locales['BR']['default_locale'] ?? null );
 		} finally {
 			if ( $had_cache_mode ) {
-				$GLOBALS['_wp_using_ext_object_cache'] = $using_ext_cache; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- The setter treats null as a read.
+				// wp_using_ext_object_cache( null ) is a read, so restore the global directly.
+				$GLOBALS['_wp_using_ext_object_cache'] = $using_ext_cache;
 			} else {
 				unset( $GLOBALS['_wp_using_ext_object_cache'] );
 			}
-			$wp_object_cache = $original_cache; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the caller's cache instance.
+			$wp_object_cache = $original_cache;
 		}
 	}
 

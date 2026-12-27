@@ -4,6 +4,7 @@
  */
 import clsx from 'clsx';
 import React, { useContext } from 'react';
+import { Icon as WPIcon, info } from '@wordpress/icons';
 
 /**
  * Internal dependencies
@@ -39,13 +40,19 @@ import usePaymentMethodAvailability from './use-payment-method-availability';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { usePmPromotions } from 'wcpay/data/pm-promotions';
 import { useEnabledPaymentMethodIds } from 'wcpay/data/settings';
-import PaymentMethodItem from 'wcpay/components/payment-method-item';
+import PaymentMethodItem, {
+	PaymentMethodItemToggleContext,
+} from 'wcpay/components/payment-method-item';
+import KlarnaAutoEnablementMethodNotice from 'promotions/klarna-auto-enablement/method-notice';
+import { dismissKlarnaAutoEnablementNotices } from 'promotions/klarna-auto-enablement/hooks';
 
 interface PaymentMethodProps {
 	id: string;
 	label: string;
 	// eslint-disable-next-line @typescript-eslint/naming-convention
 	Icon: () => JSX.Element | null;
+	// eslint-disable-next-line @typescript-eslint/naming-convention
+	SquareIcon?: () => JSX.Element | null;
 	description: string;
 	onCheckClick: ( id: string ) => void;
 	onUncheckClick: ( id: string ) => void;
@@ -95,11 +102,12 @@ const PaymentMethodLabel = ( {
 	};
 
 	const badgeContent = getBadgeContent();
+	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
 
 	return (
 		<>
 			{ label }
-			{ PAYMENT_METHOD_IDS.CARD === id && (
+			{ PAYMENT_METHOD_IDS.CARD === id && ! isSettingsScreen && (
 				<span className="payment-method__required-label">
 					{ '(' + __( 'Required', 'woocommerce-payments' ) + ')' }
 				</span>
@@ -135,6 +143,7 @@ const PaymentMethod = ( {
 	id,
 	label,
 	Icon = () => null,
+	SquareIcon,
 	description,
 	onCheckClick,
 	onUncheckClick,
@@ -148,6 +157,7 @@ const PaymentMethod = ( {
 		noticeType = 'warning' as const,
 	} = usePaymentMethodAvailability( id );
 	const [ enabledMethodIds ] = useEnabledPaymentMethodIds();
+	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
 
 	const { accountFees }: { accountFees?: Record< string, FeeStructure > } =
 		useContext( WCPaySettingsContext );
@@ -174,6 +184,11 @@ const PaymentMethod = ( {
 		if ( newStatus ) {
 			return onCheckClick( id );
 		}
+		// Unticking Klarna shows the merchant has seen that it was turned on automatically, so it dismisses the
+		// notices for good, even if the form is never saved; whatever they choose next is their own decision.
+		if ( id === PAYMENT_METHOD_IDS.KLARNA ) {
+			dismissKlarnaAutoEnablementNotices();
+		}
 		return onUncheckClick( id );
 	};
 
@@ -191,6 +206,7 @@ const PaymentMethod = ( {
 			<PaymentMethodItem.Body>
 				<PaymentMethodItem.Subgroup
 					Icon={ Icon }
+					SquareIcon={ SquareIcon }
 					label={
 						<PaymentMethodLabel
 							label={ label }
@@ -201,7 +217,7 @@ const PaymentMethod = ( {
 					}
 				>
 					{ description }
-					{ id === PAYMENT_METHOD_IDS.CARD && (
+					{ id === PAYMENT_METHOD_IDS.CARD && ! isSettingsScreen && (
 						<div className="payment-method__supported-cards">
 							<PaymentMethodsLogos
 								paymentMethods={ cardBrands }
@@ -238,6 +254,9 @@ const PaymentMethod = ( {
 										accountFees[ id ]
 									) }
 								</span>
+								{ isSettingsScreen && (
+									<WPIcon icon={ info } size={ 20 } />
+								) }
 							</Pill>
 						</HoverTooltip>
 					</PaymentMethodItem.Action>
@@ -257,6 +276,9 @@ const PaymentMethod = ( {
 						setDismissedDuplicateNotices
 					}
 				/>
+			) }
+			{ id === PAYMENT_METHOD_IDS.KLARNA && (
+				<KlarnaAutoEnablementMethodNotice />
 			) }
 		</PaymentMethodItem>
 	);

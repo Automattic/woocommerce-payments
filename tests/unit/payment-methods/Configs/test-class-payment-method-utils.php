@@ -381,7 +381,9 @@ class PaymentMethodUtilsTest extends WCPAY_UnitTestCase {
 	 */
 	public function test_get_payment_method_definitions_json_returns_valid_json() {
 		$shipped = json_decode( PaymentMethodUtils::get_payment_method_definitions_json(), true );
+
 		$this->assertTrue( $shipped['card']['allows_manual_capture'] );
+		$this->assertTrue( $shipped['klarna']['allows_manual_capture'] );
 		$this->assertTrue( $shipped['afterpay_clearpay']['allows_pay_later'] );
 		$this->assertTrue( $shipped['afterpay_clearpay']['accepts_only_domestic_payment'] );
 

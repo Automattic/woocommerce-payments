@@ -126,7 +126,7 @@ describe( 'TransactionsPage', () => {
 			isLoading: false,
 			isSaving: false,
 			isDirty: false,
-			saveSettings: () => null,
+			saveSettings: () => Promise.resolve( true ),
 		} );
 
 		mockUseTransactions.mockReturnValue( {

@@ -6,11 +6,11 @@
  * External dependencies
  */
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
  */
+import { setupUserWithFakeTimers } from 'jest-utils/user-event-timers';
 import { WoopayExpressCheckoutButton } from '../woopay-express-checkout-button';
 import WooPayFirstPartyAuth from '../woopay-first-party-auth';
 import { INJECTED_STATE } from '../../connect/connect-utils';
@@ -87,7 +87,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 		const api = new WCPayAPI( {}, request );
 		let view;
 
-		jest.useFakeTimers();
+		const user = setupUserWithFakeTimers();
 		try {
 			view = render(
 				<WoopayExpressCheckoutButton
@@ -97,9 +97,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 				/>
 			);
 
-			await userEvent.click(
-				screen.getByRole( 'link', { name: 'WooPay' } )
-			);
+			await user.click( screen.getByRole( 'link', { name: 'WooPay' } ) );
 			await act( async () => {
 				await jest.advanceTimersByTimeAsync( 0 );
 			} );

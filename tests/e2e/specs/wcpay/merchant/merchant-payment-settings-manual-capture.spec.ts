@@ -22,13 +22,12 @@ test.describe(
 		test( 'should show the confirmation dialog when enabling the manual capture', async ( {
 			page,
 		} ) => {
-			await expect(
-				page.getByText(
-					/must be captured on the order details screen within 7 days of authorization/i
-				)
-			).toBeVisible( {
-				timeout: 10000,
-			} );
+			await expect( page.getByRole( 'dialog' ) ).toContainText(
+				'Klarna authorizations expire at 00:00 UTC on the 28th day after the payment request.',
+				{
+					timeout: 10000,
+				}
+			);
 		} );
 
 		test( 'should not show the confirmation dialog when disabling the manual capture', async ( {
@@ -45,7 +44,7 @@ test.describe(
 			).not.toBeDisabled();
 		} );
 
-		test( 'should show the non-card methods disabled when manual capture is enabled', async ( {
+		test( 'should disable Bancontact when manual capture is enabled', async ( {
 			page,
 		} ) => {
 			await page

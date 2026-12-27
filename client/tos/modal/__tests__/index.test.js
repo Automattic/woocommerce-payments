@@ -91,7 +91,7 @@ describe( 'ToS modal', () => {
 	test( 'should accept ToS', async () => {
 		render( <TosModal /> );
 		const dialog = termsDialog();
-		userEvent.click(
+		await userEvent.click(
 			within( dialog ).getByRole( 'button', { name: 'Accept' } )
 		);
 		await waitFor( () => expect( dialog ).not.toBeInTheDocument() );
@@ -164,7 +164,7 @@ describe( 'ToS modal', () => {
 		const errors = global.console.error.mock.calls;
 		const previousErrorCount = errors.length;
 		try {
-			userEvent.click(
+			await userEvent.click(
 				within( dialog ).getByRole( 'button', { name: 'Disable' } )
 			);
 			await waitFor( () => expect( dialog ).not.toBeInTheDocument() );

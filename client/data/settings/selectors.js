@@ -208,6 +208,11 @@ export const getAdvancedFraudProtectionSettings = ( state ) => {
 	return getSettings( state ).advanced_fraud_protection_settings || EMPTY_ARR;
 };
 
+export const getFraudPreventionProxySupport = ( state ) => {
+	const value = getSettings( state ).fraud_prevention_proxy_support;
+	return undefined === value ? true : value;
+};
+
 export const getShowWooPayIncompatibilityNotice = ( state ) => {
 	return getSettings( state ).show_woopay_incompatibility_notice || false;
 };

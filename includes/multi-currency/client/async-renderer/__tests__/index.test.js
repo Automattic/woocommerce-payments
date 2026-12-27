@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 /**
  * Internal dependencies
  */
-import { WCPayAsyncPriceRenderer } from '../index';
+import { WCPayAsyncPriceRenderer, createAsyncCurrencyApi } from '../index';
 
 // Resolve the clock through Jest's declared environment dependency.
 const requireFromJestEnvironment = createRequire(
@@ -406,6 +406,209 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 			renderer.convertPrice( '999.99', 'product' );
 			expect( renderer.cache.size ).toBe( 500 );
 			expect( renderer.cache.has( '0.01_product' ) ).toBe( false );
+		} );
+	} );
+
+	describe( 'convertAmount', () => {
+		it( 'returns the converted amount as an unformatted number', () => {
+			// 10.00 USD * 0.85 = 8.50, ceil to 9, charm -0.01 = 8.99.
+			expect(
+				renderer.convertAmount( '10.00', 'product' ).toNumber()
+			).toBe( 8.99 );
+		} );
+
+		it( 'returns the amount unchanged in the default currency', () => {
+			renderer.config = { ...mockConfig, selected_currency: 'USD' };
+
+			expect(
+				renderer.convertAmount( '10.00', 'product' ).toNumber()
+			).toBe( 10 );
+		} );
+	} );
+
+	describe( 'getEffectiveCurrency', () => {
+		it( 'returns the selected currency', () => {
+			expect( renderer.getEffectiveCurrency().code ).toBe( 'EUR' );
+		} );
+
+		it( 'falls back to the default currency when the selected one is missing', () => {
+			renderer.config = { ...mockConfig, selected_currency: 'GBP' };
+
+			expect( renderer.getEffectiveCurrency().code ).toBe( 'USD' );
+		} );
+	} );
+
+	describe( 'createAsyncCurrencyApi', () => {
+		// The localized store currency: display fields only, no rate,
+		// rounding or charm.
+		const localizedUsd = {
+			code: 'USD',
+			symbol: '$',
+			decimals: 2,
+			decimal_sep: '.',
+			thousand_sep: ',',
+			symbol_pos: 'left',
+		};
+		const ready = Promise.resolve( 'eur' );
+
+		// Build the API and let `ready` settle, as scripts are told to.
+		const createReadyApi = async () => {
+			const api = createAsyncCurrencyApi( renderer, ready );
+			await api.ready;
+			return api;
+		};
+
+		beforeEach( () => {
+			global.wcpayAsyncPriceConfig = {
+				apiUrl: '',
+				defaultCurrency: localizedUsd,
+			};
+		} );
+
+		afterEach( () => {
+			delete global.wcpayAsyncPriceConfig;
+		} );
+
+		it( 'exposes the ready promise and a version', () => {
+			const api = createAsyncCurrencyApi( renderer, ready );
+
+			expect( api.ready ).toBe( ready );
+			expect( api.version ).toBe( 1 );
+		} );
+
+		it( 'converts amounts like skeleton prices, as numbers', async () => {
+			const api = await createReadyApi();
+
+			expect( api.convert( 10 ) ).toBe( 8.99 );
+			expect( api.convert( '10.00', 'shipping' ) ).toBe( 9 );
+			expect( api.convert( '1.50', 'tax' ) ).toBe( 1.28 );
+		} );
+
+		it( 'matches the cart when unit prices are converted before adding', async () => {
+			const api = await createReadyApi();
+			const items = [ { price: 16, quantity: 3 } ];
+
+			// The cart converts each unit price: 16 * 0.85 = 13.6, rounded up
+			// to 14, charm -0.01 = 13.99, times 3 = 41.97.
+			const total = items.reduce(
+				( sum, item ) =>
+					sum + api.convert( item.price ) * item.quantity,
+				0
+			);
+			expect( api.format( total ) ).toBe( '41,97\u00a0\u20ac' );
+
+			// Converting the total applies rounding and charm once instead.
+			expect( api.convert( 48 ) ).toBe( 40.99 );
+		} );
+
+		it( 'formats converted amounts in the selected currency', async () => {
+			const api = await createReadyApi();
+
+			// 2000.00 USD * 0.85 = 1700, charm -0.01 = 1699.99.
+			expect( api.format( api.convert( 2000 ) ) ).toBe(
+				'1.699,99\u00a0\u20ac'
+			);
+		} );
+
+		it( 'returns only the display fields of the selected currency', async () => {
+			const api = await createReadyApi();
+			const currency = api.getCurrency();
+
+			expect( currency ).toEqual( {
+				code: 'EUR',
+				symbol: '\u20ac',
+				decimals: 2,
+				decimal_sep: ',',
+				thousand_sep: '.',
+				symbol_pos: 'right_space',
+			} );
+			currency.symbol = 'X';
+			expect( mockConfig.currencies.EUR.symbol ).toBe( '\u20ac' );
+		} );
+
+		it( 'rejects unsupported types', async () => {
+			const api = await createReadyApi();
+
+			expect( () => api.convert( 10, 'fee' ) ).toThrow( TypeError );
+			expect( () => api.convert( 10, 'Product' ) ).toThrow( TypeError );
+		} );
+
+		it.each( [
+			[ 'loaded', mockConfig ],
+			[ 'not loaded', null ],
+		] )(
+			'rejects invalid amounts the same way when the config is %s',
+			async ( _, config ) => {
+				renderer.config = config;
+				const api = await createReadyApi();
+
+				for ( const amount of [
+					'',
+					'  ',
+					'1,50',
+					'$10',
+					'abc',
+					NaN,
+					Infinity,
+					null,
+					undefined,
+				] ) {
+					expect( () => api.convert( amount ) ).toThrow( TypeError );
+					expect( () => api.format( amount ) ).toThrow( TypeError );
+				}
+			}
+		);
+
+		it( 'accepts plain numeric strings', async () => {
+			const api = await createReadyApi();
+
+			expect( api.convert( ' 10 ' ) ).toBe( 8.99 );
+			expect( api.convert( '.50', 'tax' ) ).toBe( 0.43 );
+		} );
+
+		it( 'keeps store-currency amounts when the config did not load', async () => {
+			renderer.config = null;
+			const api = await createReadyApi();
+
+			expect( api.convert( '10.00' ) ).toBe( 10 );
+			expect( api.format( 10 ) ).toBe( '$10.00' );
+			expect( api.getCurrency() ).toEqual( localizedUsd );
+		} );
+
+		it( 'warns once when called before ready resolves', () => {
+			const warn = jest
+				.spyOn( console, 'warn' )
+				.mockImplementation( () => {} );
+			renderer.config = null;
+			const api = createAsyncCurrencyApi(
+				renderer,
+				new Promise( () => {} )
+			);
+
+			expect( api.convert( 18 ) ).toBe( 18 );
+			expect( api.format( 18 ) ).toBe( '$18.00' );
+			expect( warn ).toHaveBeenCalledTimes( 1 );
+			expect( warn ).toHaveBeenCalledWith(
+				expect.stringContaining( 'before wcpayAsyncCurrency.ready' )
+			);
+			warn.mockRestore();
+		} );
+
+		it( 'does not warn after ready resolves without a config', async () => {
+			renderer.config = null;
+			const api = await createReadyApi();
+
+			api.convert( 18 );
+			expect( console ).not.toHaveWarned();
+		} );
+
+		it( 'returns null and plain amounts without any currency data', async () => {
+			renderer.config = null;
+			delete global.wcpayAsyncPriceConfig.defaultCurrency;
+			const api = await createReadyApi();
+
+			expect( api.getCurrency() ).toBeNull();
+			expect( api.format( 10 ) ).toBe( '10' );
 		} );
 	} );
 

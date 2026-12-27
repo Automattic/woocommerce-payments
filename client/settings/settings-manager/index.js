@@ -13,6 +13,7 @@ import { dispatch } from '@wordpress/data';
  */
 import AdvancedSettings from '../advanced-settings';
 import ExpressCheckout from '../express-checkout';
+import ExpressCheckoutDescription from '../express-checkout/description';
 import SettingsSection from '../settings-section';
 import GeneralSettings from '../general-settings';
 import SettingsLayout from '../settings-layout';
@@ -36,23 +37,8 @@ import FraudProtection from '../fraud-protection';
 import DuplicatedPaymentMethodsContext from './duplicated-payment-methods-context';
 import VatFormModal from '../../vat/form-modal';
 import SpotlightPromotion from 'promotions/spotlight';
+import KlarnaAutoEnablementNotice from 'promotions/klarna-auto-enablement';
 import './style.scss';
-
-const ExpressCheckoutDescription = () => (
-	<>
-		<h2>{ __( 'Express checkouts', 'woocommerce-payments' ) }</h2>
-		<p>
-			{ __(
-				'Let your customers use their favorite express payment methods and digital wallets ' +
-					'for faster, more secure checkouts across different parts of your store.',
-				'woocommerce-payments'
-			) }
-		</p>
-		<ExternalLink href="https://woocommerce.com/document/woopayments/settings-guide/#express-checkouts">
-			{ __( 'Learn more', 'woocommerce-payments' ) }
-		</ExternalLink>
-	</>
-);
 
 const GeneralSettingsDescription = () => (
 	<>
@@ -246,6 +232,9 @@ const SettingsManager = () => {
 
 	return (
 		<SettingsLayout>
+			<ErrorBoundary>
+				<KlarnaAutoEnablementNotice />
+			</ErrorBoundary>
 			<FormBusyState isBusy={ isSaving }>
 				<SettingsSection
 					description={ GeneralSettingsDescription }

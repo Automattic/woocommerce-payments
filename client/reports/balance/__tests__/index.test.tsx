@@ -562,11 +562,13 @@ describe( 'BalanceReport', () => {
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Export' } )
 		);
+
 		expect( mockDownloadCSVFile ).not.toHaveBeenCalled();
 
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Reload report' } )
 		);
+
 		expect( onReload ).toHaveBeenCalledWith( period );
 	} );
 
@@ -1469,13 +1471,11 @@ describe( 'BalanceReport Tracks', () => {
 				screen.queryByRole( 'button', { name: label } )
 			).not.toBeInTheDocument();
 
-			await act( async () => {
-				await userEvent.click(
-					screen.getByRole( 'button', {
-						name: /Date between \(inc\):/,
-					} )
-				);
-			} );
+			await userEvent.click(
+				screen.getByRole( 'button', {
+					name: /Date between \(inc\):/,
+				} )
+			);
 			const filterPopover = await screen.findByRole( 'dialog' );
 			const presetButton = await within( filterPopover ).findByRole(
 				'button',
@@ -1542,13 +1542,11 @@ describe( 'BalanceReport Tracks', () => {
 				{ onReload: jest.fn() }
 			);
 
-			await act( async () => {
-				await userEvent.click(
-					screen.getByRole( 'button', {
-						name: /Date between \(inc\):/,
-					} )
-				);
-			} );
+			await userEvent.click(
+				screen.getByRole( 'button', {
+					name: /Date between \(inc\):/,
+				} )
+			);
 			const filterPopover = await screen.findByRole( 'dialog' );
 			const presetButton = await within( filterPopover ).findByRole(
 				'button',
@@ -1585,13 +1583,11 @@ describe( 'BalanceReport Tracks', () => {
 			onReload,
 		} );
 
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'button', {
-					name: /Date between \(inc\):/,
-				} )
-			);
-		} );
+		await userEvent.click(
+			screen.getByRole( 'button', {
+				name: /Date between \(inc\):/,
+			} )
+		);
 		let filterPopover = await screen.findByRole( 'dialog' );
 		expect(
 			within( filterPopover ).getByRole( 'button', {
@@ -1652,13 +1648,11 @@ describe( 'BalanceReport Tracks', () => {
 				onReload,
 			} );
 
-			await act( async () => {
-				await userEvent.click(
-					screen.getByRole( 'button', {
-						name: /Date between \(inc\):/,
-					} )
-				);
-			} );
+			await userEvent.click(
+				screen.getByRole( 'button', {
+					name: /Date between \(inc\):/,
+				} )
+			);
 			const filterPopover = await screen.findByRole( 'dialog' );
 			const nativePreset = within( filterPopover ).getByRole( 'button', {
 				name: nativeLabel,
@@ -1671,6 +1665,7 @@ describe( 'BalanceReport Tracks', () => {
 			);
 
 			await userEvent.click( nativePreset );
+
 			expect( nativePreset ).toHaveAttribute( 'aria-pressed', 'true' );
 
 			const clock = installScopedBrowserClock( {

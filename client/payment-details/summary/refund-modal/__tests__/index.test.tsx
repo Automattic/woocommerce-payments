@@ -209,13 +209,10 @@ describe( 'RefundModal', () => {
 			/>
 		);
 
-		// Wrap in act so the refund promise and its trailing state updates flush.
-		userEvent.click( screen.getByRole( 'radio', { name: 'Other' } ) );
-		await act( async () => {
-			userEvent.click(
-				screen.getByRole( 'button', { name: /Refund transaction/i } )
-			);
-		} );
+		await userEvent.click( screen.getByRole( 'radio', { name: 'Other' } ) );
+		await userEvent.click(
+			screen.getByRole( 'button', { name: /Refund transaction/i } )
+		);
 
 		expect( mockDoRefund ).toHaveBeenCalledTimes( 1 );
 		expect( mockDoRefund ).toHaveBeenCalledWith(
@@ -283,9 +280,11 @@ describe( 'RefundModal', () => {
 		} );
 
 		try {
-			userEvent.click( reason );
+			await userEvent.click( reason );
+
 			expect( mockDoRefund ).not.toHaveBeenCalled();
-			userEvent.click( confirm );
+			await userEvent.click( confirm );
+
 			expect(
 				mockUsePaymentIntentWithChargeFallback
 			).toHaveBeenCalledWith( 'pi_refund_776' );
@@ -295,7 +294,8 @@ describe( 'RefundModal', () => {
 			);
 			// A second confirmation while the first refund is unsettled must
 			// never send a second request or close the dialog prematurely.
-			userEvent.click( confirm );
+			await userEvent.click( confirm );
+
 			expect( mockDoRefund ).toHaveBeenCalledTimes( 1 );
 			expect( confirm ).toBeDisabled();
 			expect( onModalClose ).not.toHaveBeenCalled();

@@ -11,9 +11,6 @@ use WCPAY_UnitTestCase;
 use WCPay\Internal\Proxy\HooksProxy;
 use PHPUnit\Framework\MockObject\MockObject;
 
-// We'll have a helper here, which is not used outside of this file.
-// phpcs:disable Generic.Files.OneObjectStructurePerFile.MultipleFound
-
 /**
  * An object, used as a helper for the test.
  */
@@ -68,7 +65,7 @@ class HooksProxyTest extends WCPAY_UnitTestCase {
 
 		$this->sut->add_filter( $hook_name, [ $this->helper, 'action' ], 11, 3 );
 
-		$result = apply_filters( $hook_name, 1, 2, 3 ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		$result = apply_filters( $hook_name, 1, 2, 3 );
 		$this->assertSame( 4, $result );
 	}
 
@@ -82,7 +79,7 @@ class HooksProxyTest extends WCPAY_UnitTestCase {
 
 		$this->sut->add_action( $hook_name, [ $this->helper, 'action' ], 11, 3 );
 
-		$result = do_action( $hook_name, 1, 2, 3 ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		$result = do_action( $hook_name, 1, 2, 3 );
 		$this->assertNull( $result ); // Non-null would be a filter.
 	}
 
@@ -96,7 +93,7 @@ class HooksProxyTest extends WCPAY_UnitTestCase {
 
 		$this->sut->add_filter( $hook_name, [ $this->helper, 'action' ], 11, 3 );
 
-		$result = $this->sut->apply_filters( $hook_name, 1, 2, 3 ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		$result = $this->sut->apply_filters( $hook_name, 1, 2, 3 );
 		$this->assertEquals( 4, $result ); // Non-null would be a filter.
 	}
 }

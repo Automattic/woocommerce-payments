@@ -1,0 +1,5 @@
+Significance: patch
+Type: fix
+Comment: Keep the duplicate payment check for resubscribe and early renewal orders placed again from the same cart, a fix to an unreleased change.
+
+

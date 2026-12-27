@@ -192,15 +192,16 @@ class WC_Payments_Customer_Service {
 	/**
 	 * Update the customer details held on the WCPay server associated with the given WordPress user.
 	 *
-	 * @param string       $customer_id WCPay customer ID.
-	 * @param WP_User|null $user        WordPress user.
-	 * @param array        $customer_data Customer data.
+	 * @param string       $customer_id         WCPay customer ID.
+	 * @param WP_User|null $user                WordPress user.
+	 * @param array        $customer_data       Customer data.
+	 * @param bool         $recreate_if_missing Whether to create and map a new customer when this one no longer exists.
 	 *
 	 * @return string The updated customer's ID. Can be different to the ID parameter if the customer was re-created.
 	 *
-	 * @throws API_Exception Error updating the customer.
+	 * @throws API_Exception Error updating the customer, including a missing customer when it isn't recreated.
 	 */
-	public function update_customer_for_user( string $customer_id, ?WP_User $user, array $customer_data ): string {
+	public function update_customer_for_user( string $customer_id, ?WP_User $user, array $customer_data, bool $recreate_if_missing = true ): string {
 		try {
 			// Update the customer on the WCPay server.
 			$this->payments_api_client->update_customer(
@@ -214,7 +215,7 @@ class WC_Payments_Customer_Service {
 			// If we failed to find the customer we wanted to update, then create a new customer and associate it to the
 			// current user instead. This might happen if the customer was deleted from the server, the linked WCPay
 			// account was changed, or if users were imported from another site.
-			if ( $e->get_error_code() === 'resource_missing' ) {
+			if ( $recreate_if_missing && $e->get_error_code() === 'resource_missing' ) {
 				// Create a new customer to associate with this user. We'll return the new customer ID.
 				return $this->recreate_customer( $user, $customer_data );
 			}

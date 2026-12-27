@@ -28,6 +28,37 @@ require_once __DIR__ . '/helpers/class-wc-mock-wc-data-store.php';
  * WC_Payment_Gateway_WCPay::process_refund unit tests.
  */
 class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
+	/** Refund amount used by the stored payment method type tests. */
+	const REFUND_AMOUNT = 10.5;
+
+	/** The IPP channel of the mobile Point of Sale. */
+	const MOBILE_POS = 'mobile_pos';
+
+	/** The order's current payment. */
+	const INTENT_ID         = 'pi_m05_intent';
+	const CHARGE_ID         = 'ch_m05_charge';
+	const PAYMENT_METHOD_ID = 'pm_m05_method';
+
+	/** An earlier attempt on the same order. */
+	const EARLIER_CHARGE_ID         = 'ch_m05_earlier';
+	const EARLIER_PAYMENT_METHOD_ID = 'pm_m05_earlier';
+
+	/** Payment method details as Stripe reports them on a charge. */
+	const CARD_DETAILS            = [
+		'type' => 'card',
+		'card' => [
+			'brand' => 'visa',
+			'last4' => '4242',
+		],
+	];
+	const INTERAC_PRESENT_DETAILS = [
+		'type'            => 'interac_present',
+		'interac_present' => [
+			'brand' => 'interac',
+			'last4' => '0005',
+		],
+	];
+
 	/**
 	 * System under test.
 	 *
@@ -94,24 +125,8 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 		$this->mock_action_scheduler_service = $this->createMock( WC_Payments_Action_Scheduler_Service::class );
 		$this->mock_rate_limiter             = $this->createMock( Session_Rate_Limiter::class );
 		$this->mock_order_service            = $this->getMockBuilder( WC_Payments_Order_Service::class )->disableOriginalConstructor()->onlyMethods( [ 'get_charge_id_for_order', 'get_payment_method_id_for_order', 'get_intent_id_for_order', 'get_intention_status_for_order', 'get_wcpay_refund_status_for_order', 'get_wcpay_intent_currency_for_order', 'handle_insufficient_balance_for_refund' ] )->getMock();
-		$mock_dpps                           = $this->createMock( Duplicate_Payment_Prevention_Service::class );
-		$mock_payment_method                 = $this->createMock( UPE_Payment_Method::class );
 
-		$this->wcpay_gateway = new WC_Payment_Gateway_WCPay(
-			$this->mock_api_client,
-			$this->mock_wcpay_account,
-			$this->mock_customer_service,
-			$this->mock_token_service,
-			$this->mock_action_scheduler_service,
-			$mock_payment_method,
-			[ 'card' => $mock_payment_method ],
-			$this->mock_order_service,
-			$mock_dpps,
-			$this->createMock( WC_Payments_Localization_Service::class ),
-			$this->createMock( WC_Payments_Fraud_Service::class ),
-			$this->createMock( Duplicates_Detection_Service::class ),
-			$this->mock_rate_limiter
-		);
+		$this->wcpay_gateway = $this->create_gateway( $this->mock_order_service );
 	}
 
 	public function test_process_refund_should_work_without_payment_method_id_meta() {
@@ -1053,5 +1068,212 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 		$this->assertInstanceOf( WP_Error::class, $result );
 		$this->assertSame( 'wcpay_edit_order_refund_not_found', $result->get_error_code() );
 		$this->assertSame( sprintf( 'A refund cannot be found for order: %1$s', $order->get_id() ), $result->get_error_message() );
+	}
+
+	public function test_process_refund_reads_a_card_payment_from_the_details_of_its_charge_without_a_lookup() {
+		$gateway = $this->create_gateway( new WC_Payments_Order_Service( $this->mock_api_client ) );
+		$order   = $this->create_order_for_refund();
+		$this->attach_payment( $order, self::INTENT_ID, self::CHARGE_ID, self::PAYMENT_METHOD_ID, Intent_Status::SUCCEEDED, self::CARD_DETAILS );
+		$this->create_pending_wc_refund( $order );
+
+		$this->mock_api_client->expects( $this->never() )->method( 'get_payment_method' );
+		$this->mock_wcpay_request( Get_Intention::class, 0 );
+		$this->mock_wcpay_request( List_Charge_Refunds::class, 0 );
+		$request = $this->mock_wcpay_request( Refund_Charge::class );
+		$request->expects( $this->once() )->method( 'set_charge' )->with( 'ch_m05_charge' );
+		$request->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn( new Response( $this->refund_response() ) );
+
+		$result = $gateway->process_refund( $order->get_id(), self::REFUND_AMOUNT );
+
+		$this->assertTrue( $result );
+	}
+
+	/**
+	 * An earlier card attempt on the same intent left its details; the success webhook then recorded the intent's
+	 * Interac Present charge without replacing them. The refund must be found among the reader's refunds, not created
+	 * online. Details of another intent can't stay behind: the webhook removes them.
+	 */
+	public function test_process_refund_looks_up_the_payment_method_when_card_details_belong_to_an_earlier_charge() {
+		$gateway = $this->create_gateway( new WC_Payments_Order_Service( $this->mock_api_client ) );
+		$order   = $this->create_order_for_refund();
+		$this->attach_payment( $order, self::INTENT_ID, self::EARLIER_CHARGE_ID, self::EARLIER_PAYMENT_METHOD_ID, Intent_Status::REQUIRES_PAYMENT_METHOD, self::CARD_DETAILS );
+		$this->record_success_webhook( $order );
+		$this->create_pending_wc_refund( $order );
+
+		$this->mock_api_client->expects( $this->once() )
+			->method( 'get_payment_method' )
+			->with( 'pm_m05_method' )
+			->willReturn( self::INTERAC_PRESENT_DETAILS );
+		$this->mock_wcpay_request( Refund_Charge::class, 0 );
+		$request = $this->mock_wcpay_request( List_Charge_Refunds::class );
+		$request->expects( $this->once() )->method( 'set_charge' )->with( 'ch_m05_charge' );
+		$request->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn( new Response( [ 'data' => [ $this->refund_response() ] ] ) );
+
+		$result = $gateway->process_refund( $order->get_id(), self::REFUND_AMOUNT );
+
+		$this->assertTrue( $result );
+	}
+
+	/**
+	 * Orders paid before the charge ID was stored with the details keep the lookup.
+	 */
+	public function test_process_refund_looks_up_the_payment_method_when_card_details_were_stored_without_their_charge() {
+		$gateway = $this->create_gateway( new WC_Payments_Order_Service( $this->mock_api_client ) );
+		$order   = $this->create_order_for_refund();
+		$this->attach_payment( $order, self::INTENT_ID, self::CHARGE_ID, self::PAYMENT_METHOD_ID, Intent_Status::SUCCEEDED, self::CARD_DETAILS );
+		$order->delete_meta_data( WC_Payments_Order_Service::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY );
+		$order->save_meta_data();
+		$this->create_pending_wc_refund( $order );
+
+		$this->mock_api_client->expects( $this->once() )
+			->method( 'get_payment_method' )
+			->with( 'pm_m05_method' )
+			->willReturn( self::CARD_DETAILS );
+		$this->mock_wcpay_request( List_Charge_Refunds::class, 0 );
+		$request = $this->mock_wcpay_request( Refund_Charge::class );
+		$request->expects( $this->once() )->method( 'set_charge' )->with( 'ch_m05_charge' );
+		$request->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn( new Response( $this->refund_response() ) );
+
+		$result = $gateway->process_refund( $order->get_id(), self::REFUND_AMOUNT );
+
+		$this->assertTrue( $result );
+	}
+
+	/**
+	 * @dataProvider provider_in_person_payments
+	 */
+	public function test_process_refund_looks_up_the_payment_method_of_an_in_person_payment( array $stored_details, ?string $ipp_channel ) {
+		$gateway = $this->create_gateway( new WC_Payments_Order_Service( $this->mock_api_client ) );
+		$order   = $this->create_order_for_refund();
+		$this->attach_payment( $order, self::INTENT_ID, self::CHARGE_ID, self::PAYMENT_METHOD_ID, Intent_Status::SUCCEEDED, $stored_details, $ipp_channel );
+		$this->create_pending_wc_refund( $order );
+
+		$this->mock_api_client->expects( $this->once() )
+			->method( 'get_payment_method' )
+			->with( 'pm_m05_method' )
+			->willReturn( self::INTERAC_PRESENT_DETAILS );
+		$this->mock_wcpay_request( Refund_Charge::class, 0 );
+		$request = $this->mock_wcpay_request( List_Charge_Refunds::class );
+		$request->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn( new Response( [ 'data' => [ $this->refund_response() ] ] ) );
+
+		$result = $gateway->process_refund( $order->get_id(), self::REFUND_AMOUNT );
+
+		$this->assertTrue( $result );
+	}
+
+	public function provider_in_person_payments(): array {
+		return [
+			'in-person details of the current charge'  => [ self::INTERAC_PRESENT_DETAILS, null ],
+			'card details on an order taken in person' => [ self::CARD_DETAILS, self::MOBILE_POS ],
+		];
+	}
+
+	/**
+	 * Builds the gateway on the given order service. Only the outgoing API client and the order service vary between
+	 * tests.
+	 *
+	 * @param WC_Payments_Order_Service $order_service The order service, real or mocked.
+	 * @return WC_Payment_Gateway_WCPay
+	 */
+	private function create_gateway( WC_Payments_Order_Service $order_service ): WC_Payment_Gateway_WCPay {
+		$mock_payment_method = $this->createMock( UPE_Payment_Method::class );
+
+		return new WC_Payment_Gateway_WCPay(
+			$this->mock_api_client,
+			$this->mock_wcpay_account,
+			$this->mock_customer_service,
+			$this->mock_token_service,
+			$this->mock_action_scheduler_service,
+			$mock_payment_method,
+			[ 'card' => $mock_payment_method ],
+			$order_service,
+			$this->createMock( Duplicate_Payment_Prevention_Service::class ),
+			$this->createMock( WC_Payments_Localization_Service::class ),
+			$this->createMock( WC_Payments_Fraud_Service::class ),
+			$this->createMock( Duplicates_Detection_Service::class ),
+			$this->mock_rate_limiter
+		);
+	}
+
+	/**
+	 * Attaches a payment attempt to the order through the order service, as checkout and the apps' capture do.
+	 *
+	 * @param WC_Order    $order                  The order.
+	 * @param string      $intent_id              The payment intent ID.
+	 * @param string      $charge_id              The charge ID.
+	 * @param string      $payment_method_id      The payment method ID.
+	 * @param string      $status                 The payment intent status.
+	 * @param array       $payment_method_details The charge's payment method details.
+	 * @param string|null $ipp_channel            The IPP channel in the intent metadata, if any.
+	 */
+	private function attach_payment( WC_Order $order, string $intent_id, string $charge_id, string $payment_method_id, string $status, array $payment_method_details, ?string $ipp_channel = null ): void {
+		$intent = WC_Helper_Intention::create_intention(
+			[
+				'id'                => $intent_id,
+				'payment_method_id' => $payment_method_id,
+				'status'            => $status,
+				'metadata'          => null === $ipp_channel ? [] : [ 'ipp_channel' => $ipp_channel ],
+				'charge'            => [
+					'id'                     => $charge_id,
+					'payment_method'         => $payment_method_id,
+					'payment_method_details' => $payment_method_details,
+				],
+			]
+		);
+
+		( new WC_Payments_Order_Service( $this->mock_api_client ) )->attach_intent_info_to_order( $order, $intent );
+	}
+
+	/**
+	 * Records the current payment as the payment_intent.succeeded webhook does: it updates the intent, charge and
+	 * payment method IDs, and leaves the stored payment method details as they are.
+	 *
+	 * @param WC_Order $order The order.
+	 */
+	private function record_success_webhook( WC_Order $order ): void {
+		$order->update_meta_data( '_intent_id', self::INTENT_ID );
+		$order->update_meta_data( '_charge_id', self::CHARGE_ID );
+		$order->update_meta_data( '_payment_method_id', self::PAYMENT_METHOD_ID );
+		$order->update_meta_data( '_intention_status', Intent_Status::SUCCEEDED );
+		$order->save();
+	}
+
+	/**
+	 * Creates the pending WooCommerce refund that exists when WooCommerce calls the gateway.
+	 *
+	 * @param WC_Order $order The order.
+	 */
+	private function create_pending_wc_refund( WC_Order $order ): void {
+		wc_create_refund(
+			[
+				'amount'   => self::REFUND_AMOUNT,
+				'order_id' => $order->get_id(),
+			]
+		);
+	}
+
+	/**
+	 * A succeeded refund of REFUND_AMOUNT, as the server returns it.
+	 *
+	 * @return array
+	 */
+	private function refund_response(): array {
+		return [
+			'id'                  => 're_m05_refund',
+			'object'              => 'refund',
+			'amount'              => 1050,
+			'balance_transaction' => 'txn_m05',
+			'charge'              => 'ch_m05_charge',
+			'status'              => Intent_Status::SUCCEEDED,
+			'currency'            => 'usd',
+		];
 	}
 }

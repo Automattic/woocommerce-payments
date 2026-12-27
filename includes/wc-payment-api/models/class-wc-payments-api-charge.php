@@ -92,9 +92,10 @@ class WC_Payments_API_Charge implements \JsonSerializable {
 	private $fee_breakdown_v1;
 
 	/**
-	 * Balance transaction that describes the impact of this charge on the account balance
+	 * Balance transaction that describes the impact of this charge on the account balance.
+	 * Only its ID when the response did not expand it.
 	 *
-	 * @var array
+	 * @var array|string|null
 	 */
 	private $balance_transaction;
 
@@ -196,28 +197,28 @@ class WC_Payments_API_Charge implements \JsonSerializable {
 	/**
 	 * WC_Payments_API_Charge constructor.
 	 *
-	 * @param string      $id                     - ID of the charge.
-	 * @param integer     $amount                 - Amount charged.
-	 * @param DateTime    $created                - Time charge created.
-	 * @param array       $payment_method_details - Payment method details object.
-	 * @param string|null $payment_method         - Payment method id.
-	 * @param int|null    $amount_captured        - Amount in cents captured.
-	 * @param int|null    $amount_refunded        - Amount in cents refunded.
-	 * @param int|null    $application_fee_amount - The amount of the application fee requested for the charge.
-	 * @param array       $balance_transaction    - Balance transaction that describes the impact of this charge on the account balance.
-	 * @param array       $billing_details        - Billing information associated with the payment method at the time of the transaction.
-	 * @param string|null $currency               - Charge currency.
-	 * @param array       $dispute                - Charge dispute object.
-	 * @param bool|null   $disputed               - Flag indicating whether the charge has been disputed or not.
-	 * @param array       $order                  - Charge order object.
-	 * @param array       $outcome                - Details about whether the payment was accepted, and why.
-	 * @param bool|null   $paid                   - Flag indicating whether the charge has been paid or not.
-	 * @param array       $paydown                - Charge paydown object.
-	 * @param string|null $payment_intent         - Charge payment intent id.
-	 * @param bool|null   $refunded               - Flag indicating whether the charge has been refunded or not.
-	 * @param array       $refunds                - Charge refunds object.
-	 * @param string|null $status                 - Charge status.
-	 * @param array|null  $disputes               - All dispute objects associated with this charge.
+	 * @param string            $id                     - ID of the charge.
+	 * @param integer           $amount                 - Amount charged.
+	 * @param DateTime          $created                - Time charge created.
+	 * @param array             $payment_method_details - Payment method details object.
+	 * @param string|null       $payment_method         - Payment method id.
+	 * @param int|null          $amount_captured        - Amount in cents captured.
+	 * @param int|null          $amount_refunded        - Amount in cents refunded.
+	 * @param int|null          $application_fee_amount - The amount of the application fee requested for the charge.
+	 * @param array|string|null $balance_transaction    - Balance transaction that describes the impact of this charge on the account balance, or only its ID when not expanded.
+	 * @param array             $billing_details        - Billing information associated with the payment method at the time of the transaction.
+	 * @param string|null       $currency               - Charge currency.
+	 * @param array             $dispute                - Charge dispute object.
+	 * @param bool|null         $disputed               - Flag indicating whether the charge has been disputed or not.
+	 * @param array             $order                  - Charge order object.
+	 * @param array             $outcome                - Details about whether the payment was accepted, and why.
+	 * @param bool|null         $paid                   - Flag indicating whether the charge has been paid or not.
+	 * @param array             $paydown                - Charge paydown object.
+	 * @param string|null       $payment_intent         - Charge payment intent id.
+	 * @param bool|null         $refunded               - Flag indicating whether the charge has been refunded or not.
+	 * @param array             $refunds                - Charge refunds object.
+	 * @param string|null       $status                 - Charge status.
+	 * @param array|null        $disputes               - All dispute objects associated with this charge.
 	 */
 	public function __construct(
 		$id,
@@ -385,7 +386,7 @@ class WC_Payments_API_Charge implements \JsonSerializable {
 	/**
 	 * Returns the balance transaction associated with this charge
 	 *
-	 * @return array
+	 * @return array|string|null The balance transaction, or only its ID when the response did not expand it.
 	 */
 	public function get_balance_transaction() {
 		return $this->balance_transaction;

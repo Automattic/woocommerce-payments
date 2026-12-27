@@ -193,6 +193,7 @@ class KlarnaDefinition implements PaymentMethodDefinitionInterface {
 			PaymentMethodCapability::BUY_NOW_PAY_LATER,
 			PaymentMethodCapability::REFUNDS,
 			PaymentMethodCapability::DOMESTIC_TRANSACTIONS_ONLY,
+			PaymentMethodCapability::CAPTURE_LATER,
 		];
 	}
 

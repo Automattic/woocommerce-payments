@@ -2,19 +2,21 @@
 /**
  * External dependencies
  */
-import { render } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
 import { useUserPreferences } from '@woocommerce/data';
-import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
  */
+import {
+	setupUserWithFakeTimers,
+	cleanupUserWithFakeTimers,
+} from 'jest-utils/user-event-timers';
 import DisputesList from '..';
 import { useDisputes, useDisputesSummary } from 'wcpay/data/disputes';
 import { useSettings } from 'wcpay/data/settings';
 import {
-	installScopedBrowserClock,
 	overrideProperty,
 	overrideWindowMethod,
 } from 'jest-utils/browser-state';
@@ -194,7 +196,7 @@ describe( 'Disputes list', () => {
 		mockUseSettings.mockReturnValue( {
 			isLoading: false,
 			isSaving: false,
-			saveSettings: () => null,
+			saveSettings: () => Promise.resolve( true ),
 			isDirty: false,
 		} );
 
@@ -241,6 +243,69 @@ describe( 'Disputes list', () => {
 		const { container: list } = render( <DisputesList /> );
 		expect( list ).toMatchSnapshot();
 	} );
+
+	const getRespondByCell = () => {
+		const column = screen
+			.getAllByRole( 'columnheader' )
+			.findIndex( ( header ) =>
+				header.textContent?.includes( 'Respond by' )
+			);
+		const [ , firstRow ] = screen.getAllByRole( 'row' );
+		return firstRow.children[ column ].firstElementChild as HTMLElement;
+	};
+
+	const renderRespondByCell = (
+		overrides: Partial< CachedDispute > = {}
+	) => {
+		mockUseDisputes.mockReturnValue( {
+			isLoading: false,
+			disputes: [ { ...mockDisputes[ 0 ], ...overrides } ],
+		} );
+
+		render( <DisputesList /> );
+
+		return getRespondByCell();
+	};
+
+	// The mocked current time is 2019-11-07 12:33:37 UTC.
+	test.each( [
+		[ 'needs_response', '2019-11-08 02:46:00', 'Last day today' ],
+		[ 'needs_response', '2019-11-08 12:33:37', 'Last day today' ],
+		[ 'needs_response', '2019-11-08 13:33:37', '1 day left' ],
+		[ 'needs_response', '2019-11-08 22:00:00', '1 day left' ],
+		[ 'needs_response', '2019-11-10 02:46:00', '2 days left' ],
+		[ 'needs_response', '2019-11-10 12:33:37', '3 days left' ],
+		[ 'needs_response', '2019-11-06 23:00:59', null ],
+		[ 'under_review', '2019-11-08 02:46:00', null ],
+	] )(
+		'renders the respond-by chip for a %s dispute due %s',
+		( status, dueBy, expectedChip ) => {
+			const respondByCell = renderRespondByCell( {
+				status: status as DisputeStatus,
+				due_by: dueBy,
+			} );
+
+			if ( expectedChip ) {
+				expect(
+					within( respondByCell ).getByText( expectedChip )
+				).toHaveClass( 'chip-alert' );
+			} else {
+				expect( respondByCell ).toBeEmptyDOMElement();
+			}
+		}
+	);
+
+	test.each( [
+		[ '2019-11-10 13:33:37', '2019-11-10 / 8:33AM' ],
+		[ '2019-11-10 22:00:00', '2019-11-10 / 5:00PM' ],
+	] )(
+		'renders the respond-by date when the dispute due %s is more than 72 hours away',
+		( dueBy, expectedDate ) => {
+			const respondByCell = renderRespondByCell( { due_by: dueBy } );
+
+			expect( respondByCell ).toHaveTextContent( expectedDate );
+		}
+	);
 
 	test( 'renders columns hidden as per user preferences', () => {
 		mockUseDisputesSummary.mockReturnValue( {
@@ -298,7 +363,7 @@ describe( 'Disputes list', () => {
 		test( 'should fetch export after confirmation when download button is selected for unfiltered exports larger than 1000.', async () => {
 			const confirm = jest.fn( () => true );
 			const restoreConfirm = overrideWindowMethod( 'confirm', confirm );
-			const clock = installScopedBrowserClock();
+			const user = setupUserWithFakeTimers();
 			mockUseDisputesSummary.mockReturnValue( {
 				disputesSummary: {
 					count: 1100,
@@ -318,11 +383,7 @@ describe( 'Disputes list', () => {
 					getByRole( 'button', { name: 'Next Page' } )
 				).toBeEnabled();
 
-				await act( async () => {
-					await userEvent.click(
-						getByRole( 'button', { name: 'Export' } )
-					);
-				} );
+				await user.click( getByRole( 'button', { name: 'Export' } ) );
 
 				expect( confirm ).toHaveBeenCalledTimes( 1 );
 				expect( confirm ).toHaveBeenCalledWith(
@@ -337,17 +398,17 @@ describe( 'Disputes list', () => {
 					],
 				] );
 
-				await act( () => clock.advanceByAsync( 1000 ) );
+				await act( () => jest.advanceTimersByTimeAsync( 1000 ) );
 				expect( mockApiFetch ).toHaveBeenNthCalledWith( 2, {
 					method: 'GET',
 					path: '/wc/v3/payments/disputes/download/disputes-export',
 				} );
 
 				unmount();
-				await act( () => clock.advanceByAsync( 1000 ) );
+				await act( () => jest.advanceTimersByTimeAsync( 1000 ) );
 				expect( mockApiFetch ).toHaveBeenCalledTimes( 2 );
 			} finally {
-				await clock.finish( restoreConfirm );
+				await cleanupUserWithFakeTimers( restoreConfirm );
 			}
 		} );
 	} );

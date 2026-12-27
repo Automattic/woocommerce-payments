@@ -52,8 +52,8 @@ class AbilityRegistrationTest extends WCPAY_UnitTestCase {
 		add_filter( 'woocommerce_payments_write_abilities_enabled', '__return_true' );
 		AbilitiesRegistrar::init();
 
-		/** WooCommerce consumes the class list returned by this filter. */
-		$registered = apply_filters( 'woocommerce_ability_definition_classes', $caller ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
+		// WooCommerce consumes the class list returned by this filter.
+		$registered = apply_filters( 'woocommerce_ability_definition_classes', $caller );
 
 		$this->assertSame( [ '\\Some\\Other\\Class', '\\Another\\Extension\\Class' ], array_slice( $registered, 0, 2 ) );
 		$this->assert_registered_abilities( array_slice( $registered, 2 ) );
