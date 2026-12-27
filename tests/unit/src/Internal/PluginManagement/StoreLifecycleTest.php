@@ -27,10 +27,12 @@ class StoreLifecycleTest extends WCPAY_UnitTestCase {
 	public function test_the_fee_note_is_written_on_leaving_and_other_work_waits_for_the_return() {
 		$due       = time() - MINUTE_IN_SECONDS;
 		$fee_notes = [];
+		$timeout   = null;
 		add_action(
 			self::FEE_NOTE_HOOK,
-			function ( $order_id ) use ( &$fee_notes ) {
+			function ( $order_id ) use ( &$fee_notes, &$timeout ) {
 				$fee_notes[] = $order_id;
+				$timeout     = apply_filters( 'http_request_args', [ 'timeout' => 70 ], 'https://example.com' )['timeout'];
 			}
 		);
 		as_schedule_single_action( $due, self::FEE_NOTE_HOOK, self::ARGS, WC_Payments_Action_Scheduler_Service::GROUP_ID );
@@ -43,6 +45,7 @@ class StoreLifecycleTest extends WCPAY_UnitTestCase {
 		$this->assertTrue( StoreLifecycle::leave() );
 
 		$this->assertSame( [ 12 ], $fee_notes );
+		$this->assertSame( 5, $timeout );
 		$this->assertFalse( as_has_scheduled_action( self::OTHER_HOOK ) );
 
 		StoreLifecycle::come_back();

@@ -51,7 +51,7 @@ class StoreLifecycle {
 
 		// WooPayments did not start, for example because WooCommerce is off.
 		if ( ! class_exists( WooPay_Scheduler::class ) ) {
-			return false;
+			return false; // @codeCoverageIgnore
 		}
 
 		$steps = [
@@ -105,7 +105,7 @@ class StoreLifecycle {
 		delete_transient( 'woocommerce_admin_pes_incentive_woopayments_cache' );
 
 		if ( ! class_exists( ActionScheduler::class ) || ! ActionScheduler::is_initialized() ) {
-			return;
+			return; // @codeCoverageIgnore
 		}
 
 		foreach ( get_option( self::PAUSED_ACTIONS_OPTION, [] ) as [ $timestamp, $hook, $args, $group ] ) {
