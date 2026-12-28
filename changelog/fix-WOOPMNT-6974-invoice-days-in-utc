@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show tax invoices with the same dates on the Documents page as on the invoice, whatever the store's timezone.

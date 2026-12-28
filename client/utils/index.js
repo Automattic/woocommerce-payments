@@ -315,7 +315,7 @@ const getSiteDayStart = ( midnight ) => {
  * lists render their dates in, so the result doesn't depend on the browser's
  * timezone. Each bound uses the offset in effect on its own day, so a range
  * on the far side of a DST change still starts and ends at the site's
- * midnight. Not for payouts: a bank payout's date is a calendar day in UTC.
+ * midnight. Not for payouts and invoices: see `formatUtcDayBound()`.
  *
  * @param {string} date       Date to bound, as YYYY-MM-DD; only the date part of a date-time counts.
  * @param {bool}   upperBound Whether to return the day's last second instead of its first.
@@ -341,6 +341,28 @@ export const formatDateValue = ( date, upperBound = false ) => {
 		: getSiteDayStart( midnight );
 
 	return new Date( bound ).toISOString().slice( 0, 19 ).replace( 'T', ' ' );
+};
+
+/**
+ * Converts a date filter value to the bound of a whole UTC day.
+ *
+ * For bank payouts and invoices. Their dates are calendar days in UTC, so the
+ * bounds of a day in the site timezone would select those of a neighbouring day.
+ *
+ * @param {string}  date       Date to bound, as YYYY-MM-DD; only the date part of a date-time counts.
+ * @param {boolean} upperBound Whether to return the day's last second instead of its first.
+ *
+ * @return {string} UTC date-time as YYYY-MM-DD HH:MM:SS, or the value as given when it is empty or not a date.
+ */
+export const formatUtcDayBound = ( date, upperBound = false ) => {
+	const day = moment.utc( date );
+	if ( ! date || ! day.isValid() ) {
+		return date;
+	}
+
+	return `${ day.locale( 'en' ).format( 'YYYY-MM-DD' ) } ${
+		upperBound ? '23:59:59' : '00:00:00'
+	}`;
 };
 
 /**
