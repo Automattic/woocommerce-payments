@@ -1,0 +1,5 @@
+Significance: patch
+Type: dev
+Comment: Pin the release QIT checks to the same woo-product-deploy and qit-action v2 as the WordPress.org deploy so activation tests run instead of timing out.
+
+

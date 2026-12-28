@@ -1,0 +1,5 @@
+Significance: patch
+Type: fix
+Comment: Keep the billing fields a plugin changed on woocommerce_checkout_init after a checkout refresh. The regression was never released.
+
+

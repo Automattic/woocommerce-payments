@@ -649,6 +649,7 @@ class WC_Payments {
 		wcpay_get_container()->get( \WCPay\Internal\Service\PaymentMethodCapabilityRequestService::class )->init_hooks();
 
 		wcpay_get_container()->get( \WCPay\Internal\Service\AdminRedirectService::class )->init_hooks();
+		wcpay_get_container()->get( \WCPay\Internal\Service\SettingsScreenService::class )->init_hooks();
 		( new \WCPay\WC_Payments_VAT_Redirect_Service() )->init_hooks();
 
 		wcpay_get_container()->get( \WCPay\Internal\Service\KlarnaAutoEnablementService::class )->init_hooks();
@@ -1227,7 +1228,7 @@ class WC_Payments {
 		$script_src_url               = plugins_url( $script_file, WCPAY_PLUGIN_FILE );
 		$script_asset_path            = WCPAY_ABSPATH . $script . '.asset.php';
 		$script_asset                 = file_exists( $script_asset_path ) ? require $script_asset_path : [ 'dependencies' => [] ]; // nosemgrep: audit.php.lang.security.file.inclusion-arg -- server generated path is used.
-		$script_asset['dependencies'] = array_merge( $script_asset['dependencies'], $dependencies );
+		$script_asset['dependencies'] = array_merge( $script_asset['dependencies'], $dependencies, WC_Payments_Utils::get_bundle_polyfill_dependencies() );
 		$registered                   = wp_register_script(
 			$handler,
 			$script_src_url,
@@ -2189,6 +2190,11 @@ class WC_Payments {
 	 * @see WC_Payments_Features::is_wcpay_subscriptions_eligible() for eligibility criteria.
 	 */
 	public static function maybe_disable_wcpay_subscriptions_on_update() {
+		// Requests that activate plugins run without a subscriptions engine, so they can't tell whether the store has subscriptions.
+		if ( ! function_exists( 'wcs_get_subscriptions' ) ) {
+			return;
+		}
+
 		if ( WC_Payments_Features::is_wcpay_subscriptions_enabled() && ( class_exists( 'WC_Subscriptions' ) || ! WC_Payments_Features::is_wcpay_subscriptions_eligible() ) ) {
 			update_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '0' );
 		}

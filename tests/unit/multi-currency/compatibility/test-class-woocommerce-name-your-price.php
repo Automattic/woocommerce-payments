@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Currency_Code;
 use WCPay\MultiCurrency\Compatibility\WooCommerceNameYourPrice;
 use WCPay\MultiCurrency\MultiCurrency;
 use WCPay\MultiCurrency\Utils;
@@ -59,6 +60,28 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 
 		// Set is_nyp to return false by default.
 		$this->set_is_nyp( false );
+	}
+
+	/**
+	 * @dataProvider provider_init_by_version
+	 */
+	public function test_init_registers_cart_conversion_only_before_name_your_price_4( $version, $expected_priority ) {
+		WC_Name_Your_Price::$mock_version = $version;
+
+		try {
+			$nyp = new WooCommerceNameYourPrice( $this->mock_multi_currency, $this->mock_utils );
+		} finally {
+			WC_Name_Your_Price::$mock_version = null;
+		}
+
+		$this->assertSame( $expected_priority, has_filter( 'woocommerce_get_cart_item_from_session', [ $nyp, 'convert_cart_currency' ] ) );
+	}
+
+	public function provider_init_by_version() {
+		return [
+			'before 4.0' => [ '3.8.3', 20 ],
+			'from 4.0'   => [ '4.0.0', false ],
+		];
 	}
 
 	// Tests the return values for get_nyp_prices.
@@ -352,6 +375,14 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 		$expected_price    = $initial_price;
 		$selected_currency = new Currency( $this->localization_service, 'EUR', 2.0 );
 		$store_currency    = new Currency( $this->localization_service, 'USD', 1 );
+		$this->mock_multi_currency
+			->method( 'get_enabled_currencies' )
+			->willReturn(
+				[
+					'USD' => $store_currency,
+					'EUR' => $selected_currency,
+				]
+			);
 
 		// Arrange: Set expectations for calls to get_selected_currency method.
 		if ( $get_selected_currency ) {
@@ -439,7 +470,71 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 				'get_selected_currency' => true,
 				'get_raw_conversion'    => true,
 			],
+			'Lowercase currency - return converted price' => [
+				'initial_price'         => 10.00,
+				'suffix'                => '_suffix',
+				'request'               => [
+					'nyp_raw_suffix' => 10.00,
+					'nyp_currency'   => 'usd',
+				],
+				'get_selected_currency' => true,
+				'get_raw_conversion'    => true,
+			],
+			'Empty currency - return initial_price'       => [
+				'initial_price'         => 10.00,
+				'suffix'                => '_suffix',
+				'request'               => [
+					'nyp_raw_suffix' => 10.00,
+					'nyp_currency'   => '',
+				],
+				'get_selected_currency' => true,
+				'get_raw_conversion'    => false,
+			],
 		];
+	}
+
+	public function test_get_initial_price_keeps_initial_price_when_requested_currency_is_not_enabled() {
+		$selected_currency = new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR, 1 );
+		$initial_price     = 10.0;
+
+		$this->mock_multi_currency
+			->method( 'get_selected_currency' )
+			->willReturn( $selected_currency );
+		$this->mock_multi_currency
+			->method( 'get_enabled_currencies' )
+			->willReturn( [ 'USD' => $selected_currency ] );
+		$this->mock_multi_currency
+			->expects( $this->never() )
+			->method( 'get_raw_conversion' );
+
+		$_REQUEST['nyp_raw']      = '10';
+		$_REQUEST['nyp_currency'] = 'ZZZ';
+		try {
+			$result = $this->woocommerce_nyp->get_initial_price( $initial_price, '', '' );
+		} finally {
+			unset( $_REQUEST['nyp_raw'], $_REQUEST['nyp_currency'] );
+		}
+
+		$this->assertSame( 10.0, $result );
+	}
+
+	public function test_get_initial_price_ignores_a_requested_currency_that_is_not_a_string() {
+		$this->mock_multi_currency
+			->method( 'get_selected_currency' )
+			->willReturn( new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR, 1 ) );
+		$this->mock_multi_currency
+			->expects( $this->never() )
+			->method( 'get_raw_conversion' );
+
+		$_REQUEST['nyp_raw']      = '10';
+		$_REQUEST['nyp_currency'] = [ Currency_Code::EURO ];
+		try {
+			$result = $this->woocommerce_nyp->get_initial_price( 10.0, '', '' );
+		} finally {
+			unset( $_REQUEST['nyp_raw'], $_REQUEST['nyp_currency'] );
+		}
+
+		$this->assertSame( 10.0, $result );
 	}
 
 	/**

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix a fatal error when WooCommerce Subscriptions is activated from WooCommerce > Extensions or WooCommerce.com while the built-in subscriptions feature is on.

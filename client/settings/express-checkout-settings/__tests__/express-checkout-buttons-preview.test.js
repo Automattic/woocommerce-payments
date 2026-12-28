@@ -44,6 +44,7 @@ jest.mock(
 );
 
 // Defaults are set in `beforeEach`.
+const mockIsWooPayEnabled = jest.fn();
 const mockIsPaymentRequestEnabled = jest.fn();
 const mockIsAmazonPayEnabled = jest.fn();
 const mockButtonSize = jest.fn();
@@ -54,7 +55,7 @@ jest.mock( 'wcpay/data/settings', () => {
 	return {
 		__esModule: true,
 		...actual,
-		useWooPayEnabledSettings: () => [ false, jest.fn() ],
+		useWooPayEnabledSettings: () => [ mockIsWooPayEnabled(), jest.fn() ],
 		usePaymentRequestEnabledSettings: () => [
 			mockIsPaymentRequestEnabled(),
 			jest.fn(),
@@ -76,6 +77,7 @@ jest.mock( 'wcpay/data/settings', () => {
 // swapped out: jsdom marks it unforgeable.
 describe( 'ExpressCheckoutButtonsPreview', () => {
 	beforeEach( () => {
+		mockIsWooPayEnabled.mockReturnValue( false );
 		mockIsPaymentRequestEnabled.mockReturnValue( true );
 		mockIsAmazonPayEnabled.mockReturnValue( false );
 		mockButtonSize.mockReturnValue( 'medium' );
@@ -173,5 +175,19 @@ describe( 'ExpressCheckoutButtonsPreview', () => {
 		expect(
 			await screen.findByRole( 'button', { name: 'Amazon Pay' } )
 		).toHaveStyle( { borderRadius: '0px' } );
+	} );
+
+	it( 'renders the WooPay button preview without injecting the connect iframe', () => {
+		mockIsWooPayEnabled.mockReturnValue( true );
+		mockIsPaymentRequestEnabled.mockReturnValue( false );
+
+		render( <ExpressCheckoutButtonsPreview /> );
+
+		expect(
+			screen.getByRole( 'button', { name: 'WooPay' } )
+		).toBeInTheDocument();
+		expect(
+			document.querySelector( '#woopay-connect-iframe-container' )
+		).toBeNull();
 	} );
 } );

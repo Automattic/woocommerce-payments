@@ -8,6 +8,7 @@ import { render, screen, act } from '@testing-library/react';
  */
 import PaymentMethodLabel from '../payment-method-label';
 import { overrideProperty } from 'jest-utils/browser-state';
+import { setCachedAppearance } from 'wcpay/utils/appearance-cache';
 
 const CheckoutLabel = ( { text, icon } ) => (
 	<span>
@@ -28,14 +29,12 @@ const getPaymentIcon = () => screen.getByRole( 'img', { name: 'iDEAL' } );
 
 const cacheKey = 'wcpay_appearance_blocks_checkout';
 const version = 'current-style-version';
+const DARK_BACKGROUND = '#121212';
+const LIGHT_BACKGROUND = '#ffffff';
 const cacheNightTheme = ( cacheVersion = version ) =>
-	localStorage.setItem(
-		cacheKey,
-		JSON.stringify( {
-			version: cacheVersion,
-			appearance: { theme: 'night' },
-		} )
-	);
+	setCachedAppearance( 'blocks_checkout', cacheVersion, {
+		theme: 'night',
+	} );
 
 describe( 'PaymentMethodLabel', () => {
 	let checkout;
@@ -54,6 +53,7 @@ describe( 'PaymentMethodLabel', () => {
 
 	afterEach( () => {
 		checkout.remove();
+		document.body.style.backgroundColor = '';
 		restoreSettings();
 		if ( originalCache === null ) {
 			localStorage.removeItem( cacheKey );
@@ -77,6 +77,18 @@ describe( 'PaymentMethodLabel', () => {
 
 		expect( getPaymentIcon().src ).toBe(
 			new URL( '/dark-icon.svg', document.baseURI ).href
+		);
+	} );
+
+	test( 'renders light icon after the shopper switches the page to light mode', () => {
+		document.body.style.backgroundColor = DARK_BACKGROUND;
+		cacheNightTheme();
+		document.body.style.backgroundColor = LIGHT_BACKGROUND;
+
+		render( <PaymentMethodLabel { ...defaultProps } /> );
+
+		expect( getPaymentIcon().src ).toBe(
+			new URL( '/light-icon.svg', document.baseURI ).href
 		);
 	} );
 
@@ -110,19 +122,41 @@ describe( 'PaymentMethodLabel', () => {
 		);
 	} );
 
-	test( 'swaps to dark icon when appearance-cached event fires', () => {
-		render( <PaymentMethodLabel { ...defaultProps } /> );
-		expect( getPaymentIcon().src ).toBe(
-			new URL( '/light-icon.svg', document.baseURI ).href
-		);
+	test.each( [
+		[
+			'dark',
+			'night',
+			LIGHT_BACKGROUND,
+			'/light-icon.svg',
+			'/dark-icon.svg',
+		],
+		[
+			'light',
+			'stripe',
+			DARK_BACKGROUND,
+			'/dark-icon.svg',
+			'/light-icon.svg',
+		],
+	] )(
+		'swaps to the %s icon when the event carries the %s theme and nothing is cached',
+		( _, theme, pageBackground, initialIcon, expectedIcon ) => {
+			document.body.style.backgroundColor = pageBackground;
+			render( <PaymentMethodLabel { ...defaultProps } /> );
+			expect( getPaymentIcon().src ).toBe(
+				new URL( initialIcon, document.baseURI ).href
+			);
 
-		cacheNightTheme();
-		act( () => {
-			window.dispatchEvent( new Event( 'wcpay-appearance-cached' ) );
-		} );
+			act( () => {
+				window.dispatchEvent(
+					new CustomEvent( 'wcpay-appearance-cached', {
+						detail: { theme },
+					} )
+				);
+			} );
 
-		expect( getPaymentIcon().src ).toBe(
-			new URL( '/dark-icon.svg', document.baseURI ).href
-		);
-	} );
+			expect( getPaymentIcon().src ).toBe(
+				new URL( expectedIcon, document.baseURI ).href
+			);
+		}
+	);
 } );

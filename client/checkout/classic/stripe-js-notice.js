@@ -10,6 +10,7 @@ import { speak } from '@wordpress/a11y';
 import {
 	getPaymentFormLoadedMessage,
 	getStripeJsUnavailableMessage,
+	getTimeLeftSincePageLoad,
 	stripeJsSlowLoadMs,
 } from 'wcpay/checkout/utils/stripe-js-load';
 import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
@@ -248,14 +249,15 @@ function renderStripeJsSlowNotice( domElement ) {
 /**
  * After a few seconds without Stripe.js, explains in each payment method's
  * box that hasn't mounted yet why its fields are missing, and stops that
- * method from being submitted until it mounts.
+ * method from being submitted until it mounts. An async Stripe.js that may
+ * still be downloading gets until the page's load, within a limit.
  *
  * @param {HTMLElement[]} domElements   The UPE elements waiting to mount.
  * @param {Function}      getComponents Returns a UPE element's components entry.
  * @return {Function} Cancels the notice if everything mounts in time.
  */
 export function startStripeJsSlowNotice( domElements, getComponents ) {
-	const timeoutId = setTimeout( () => {
+	const showNotice = () => {
 		// Stripe.js is here, so the fields are only slow to mount. The ad
 		// blocker notice would mislead, and blocking the method could stop a
 		// payment that is about to work.
@@ -286,9 +288,29 @@ export function startStripeJsSlowNotice( domElements, getComponents ) {
 			isBlockageAnnounced = true;
 			speak( getStripeJsUnavailableMessage(), 'assertive' );
 		}
+	};
+	let timeoutId = setTimeout( () => {
+		// An async Stripe.js that is still downloading holds back the window's
+		// load event, so until then it is late, not blocked. A slow image or
+		// third-party script holds it back too, so don't wait for it forever.
+		if (
+			document.querySelector( 'script#stripe-js' )?.async &&
+			document.readyState !== 'complete'
+		) {
+			window.addEventListener( 'load', showNotice, { once: true } );
+			timeoutId = setTimeout(
+				showNotice,
+				getTimeLeftSincePageLoad( stripeJsSlowLoadMs * 2 )
+			);
+			return;
+		}
+		showNotice();
 	}, stripeJsSlowLoadMs );
 
-	return () => clearTimeout( timeoutId );
+	return () => {
+		clearTimeout( timeoutId );
+		window.removeEventListener( 'load', showNotice );
+	};
 }
 
 /**

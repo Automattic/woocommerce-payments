@@ -18,87 +18,77 @@ class WC_Payments_Subscriptions_Admin_Notices_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Test display_stripe_billing_deprecation_notice method.
+	 * @dataProvider notice_provider
 	 *
-	 * @dataProvider display_stripe_billing_deprecation_notice_provider
-	 * @param string $version The version of WooPayments.
-	 * @param string $expected_output The expected output of the notice.
+	 * @param bool   $expected          Whether the notice is shown.
+	 * @param string $screen_id         Current admin screen.
+	 * @param string $role              Role of the current user.
+	 * @param string $builtin_option    Value of the built-in feature's option.
+	 * @param string $subscription_status Status of the store's only subscription.
+	 * @param bool   $has_extension     Whether WooCommerce Subscriptions is active.
+	 * @param string $action            The `action` query arg.
 	 */
-	public function test_display_stripe_billing_deprecation_notice( $version, $expected_output ): void {
-		$admin_notices = $this->get_admin_notices_mock();
+	public function test_notice_is_shown_only_to_merchants_with_active_built_in_subscriptions( bool $expected, string $screen_id, string $role = 'administrator', string $builtin_option = '1', string $subscription_status = 'active', bool $has_extension = false, string $action = '' ): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => $role ] ) );
+		update_option( '_wcpay_feature_subscriptions', $builtin_option );
+		// Stores can have this on without the built-in feature, and off with it.
+		update_option( '_wcpay_feature_stripe_billing', '1' === $builtin_option ? '0' : '1' );
+		$_GET['action'] = $action;
+		WC_Subscriptions::set_wcs_get_subscriptions(
+			function ( $args ) use ( $subscription_status ) {
+				return $args['subscription_status'] === $subscription_status ? [ new WC_Subscription() ] : [];
+			}
+		);
 
-		$admin_notices->expects( $this->once() )
-			->method( 'is_bundled_subscriptions_enabled' )
-			->willReturn( true );
+		$output = $this->render_notice( $screen_id, $has_extension );
 
-		$admin_notices->expects( $this->once() )
-			->method( 'get_screen_id' )
-			->willReturn( 'edit-shop_subscription' );
-
-		$admin_notices->expects( $this->once() )
-			->method( 'get_wcpay_version' )
-			->willReturn( $version );
-
-		ob_start();
-		$admin_notices->display_stripe_billing_deprecation_notice();
-		$output = ob_get_clean();
-
-		$this->assertStringContainsString( $expected_output, $output );
+		$this->assertSame( $expected ? 1 : 0, substr_count( $output, 'WooPayments is removing its built-in subscriptions feature.' ) );
 	}
 
-	/**
-	 * Test that the notice is not displayed when is_bundled_subscriptions_enabled returns false.
-	 */
-	public function test_the_notice_is_not_displayed_when_bundled_subscriptions_is_not_enabled(): void {
-		$admin_notices = $this->get_admin_notices_mock();
+	public function test_dismiss_link_hides_the_notice_for_good(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		update_option( '_wcpay_feature_subscriptions', '1' );
+		WC_Subscriptions::set_wcs_get_subscriptions(
+			function () {
+				return [ new WC_Subscription() ];
+			}
+		);
+		preg_match( '/notice-dismiss"[^>]* href="([^"]+)"/', $this->render_notice( 'dashboard' ), $link );
+		wp_parse_str( wp_parse_url( html_entity_decode( $link[1] ), PHP_URL_QUERY ), $_GET );
 
-		$admin_notices->expects( $this->once() )
-			->method( 'get_screen_id' )
-			->willReturn( 'edit-shop_subscription' );
+		WC_Admin_Notices::hide_notices();
 
-		$admin_notices->expects( $this->once() )
-			->method( 'is_bundled_subscriptions_enabled' )
-			->willReturn( false );
-
-		ob_start();
-		$admin_notices->display_stripe_billing_deprecation_notice();
-		$output = ob_get_clean();
-
-		$this->assertEmpty( $output );
+		$_GET = [];
+		$this->assertSame( '', $this->render_notice( 'dashboard' ) );
 	}
 
-	/**
-	 * Get a mock of the admin notices class.
-	 *
-	 * @return WC_Payments_Subscriptions_Admin_Notices|\PHPUnit\Framework\MockObject\MockObject
-	 */
-	private function get_admin_notices_mock() {
-		return $this->getMockBuilder( WC_Payments_Subscriptions_Admin_Notices::class )
-			->onlyMethods( [ 'is_bundled_subscriptions_enabled', 'get_screen_id', 'get_wcpay_version' ] )
+	private function render_notice( string $screen_id, bool $has_extension = false ): string {
+		$notices = $this->getMockBuilder( WC_Payments_Subscriptions_Admin_Notices::class )
+			->onlyMethods( [ 'get_screen_id', 'is_subscriptions_plugin_active' ] )
 			->getMock();
+		$notices->method( 'get_screen_id' )->willReturn( $screen_id );
+		$notices->method( 'is_subscriptions_plugin_active' )->willReturn( $has_extension );
+
+		ob_start();
+		$notices->display_stripe_billing_deprecation_notice();
+		return ob_get_clean();
 	}
 
 	/**
-	 * Get a provider for the display_stripe_billing_deprecation_notice method.
+	 * Provider for the notice's conditions.
 	 *
-	 * @return iterable
+	 * @return array
 	 */
-	public function display_stripe_billing_deprecation_notice_provider(): iterable {
-		yield '< 9.7.0' => [
-			'version'         => '9.6.0',
-			'expected_output' => '<p><strong>Important:</strong> From version 9.7 of WooPayments (scheduled for 23 July, 2025)',
-		];
-		yield '9.7.0' => [
-			'version'         => '9.7.0',
-			'expected_output' => 'WooPayments no longer allows customers to create new subscriptions',
-		];
-		yield '9.8.0' => [
-			'version'         => '9.8.0',
-			'expected_output' => 'WooPayments no longer supports billing for existing customer subscriptions',
-		];
-		yield '>= 9.9.0' => [
-			'version'         => '9.9.0',
-			'expected_output' => 'WooPayments no longer supports subscriptions capabilities',
+	public function notice_provider(): array {
+		return [
+			'active subscription'        => [ true, 'dashboard' ],
+			'shop manager on orders'     => [ true, 'woocommerce_page_wc-orders', 'shop_manager' ],
+			'order editor'               => [ false, 'woocommerce_page_wc-orders', 'administrator', '1', 'active', false, 'edit' ],
+			'other screen'               => [ false, 'edit-post' ],
+			'user cannot manage store'   => [ false, 'dashboard', 'editor' ],
+			'only Stripe Billing is on'  => [ false, 'dashboard', 'administrator', '0' ],
+			'only on-hold subscriptions' => [ false, 'dashboard', 'administrator', '1', 'on-hold' ],
+			'extension is active'        => [ false, 'dashboard', 'administrator', '1', 'active', true ],
 		];
 	}
 }
