@@ -40,25 +40,11 @@ jest.mock( 'wcpay/data/disputes', () => ( {
 	useDisputeEvidence: jest.fn(),
 } ) );
 
-// Mock the dispatch hooks. `createReduxStore` returns the store name so the
-// slice stores that load through the component resolve to their name string —
-// which is what `useDispatch` is keyed on below.
-jest.mock( '@wordpress/data', () => ( {
-	createRegistryControl: jest.fn(),
-	createReduxStore: jest.fn( ( name ) => name ),
-	register: jest.fn(),
-	combineReducers: jest.fn(),
-	dispatch: jest.fn( () => ( {
-		setIsMatching: jest.fn(),
-		onLoad: jest.fn(),
-		onHistoryChange: jest.fn(),
-	} ) ),
-	registerStore: jest.fn(),
-	select: jest.fn(),
-	useDispatch: jest.fn(),
-	withDispatch: jest.fn( () => jest.fn() ),
-	withSelect: jest.fn( () => jest.fn() ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: jest.fn(),
+	} )
+);
 
 const mockApiFetch = apiFetch as jest.MockedFunction< typeof apiFetch >;
 const mockUseGetSettings = useGetSettings as jest.MockedFunction<
@@ -1780,7 +1766,9 @@ describe( 'NewEvidence - Payment Intent Cache Invalidation', () => {
 		} );
 		mockUseDisputeEvidence.mockReturnValue( { updateDispute: jest.fn() } );
 		( mockUseDispatch as jest.Mock ).mockImplementation(
-			( storeName: string ) => {
+			( store: string | { name: string } ) => {
+				const storeName =
+					typeof store === 'string' ? store : store.name;
 				if ( storeName === PAYMENT_INTENTS_STORE_NAME ) {
 					return {
 						invalidateResolutionForStoreSelector:

@@ -23,17 +23,15 @@ const mockRecordEvent = recordEvent as jest.MockedFunction<
 	typeof recordEvent
 >;
 
-jest.mock( '@wordpress/data', () => ( {
-	// Slice stores self-register on import; stub the registration APIs.
-	createReduxStore: jest.fn(),
-	register: jest.fn(),
-	combineReducers: jest.fn(),
-	useDispatch: () => ( { createNotice: mockCreateNotice } ),
-	select: () => ( {
-		getReportsFeesSummary: ( query: unknown ) =>
-			mockGetReportsFeesSummary( query ),
-	} ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: () => ( { createNotice: mockCreateNotice } ),
+		select: () => ( {
+			getReportsFeesSummary: ( query: unknown ) =>
+				mockGetReportsFeesSummary( query ),
+		} ),
+	} )
+);
 
 jest.mock( '@woocommerce/navigation', () => ( {
 	getPersistedQuery: () => ( {} ),
