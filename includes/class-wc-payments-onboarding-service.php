@@ -974,6 +974,10 @@ class WC_Payments_Onboarding_Service {
 		delete_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
 		$this->clear_onboarding_init_in_progress();
 
+		// Clear account-scoped fraud protection cache and level so a new account does not inherit stale rules.
+		delete_transient( 'wcpay_fraud_protection_settings' );
+		delete_option( 'current_protection_level' );
+
 		// Clear the entire database cache since everything hinges on the account.
 		// If the account is gone, everything else is too.
 		$this->database_cache->delete_all();
