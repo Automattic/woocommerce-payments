@@ -122,6 +122,9 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		'order_key',
 		// Return URLs include the order key.
 		'return_url',
+		'search',
+		'user_email',
+		'download_url',
 	];
 
 	const EVENT_AUTHORIZED            = 'authorized';
