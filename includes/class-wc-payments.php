@@ -649,6 +649,7 @@ class WC_Payments {
 		wcpay_get_container()->get( \WCPay\Internal\Service\PaymentMethodCapabilityRequestService::class )->init_hooks();
 
 		wcpay_get_container()->get( \WCPay\Internal\Service\AdminRedirectService::class )->init_hooks();
+		wcpay_get_container()->get( \WCPay\Internal\Service\SettingsScreenService::class )->init_hooks();
 		( new \WCPay\WC_Payments_VAT_Redirect_Service() )->init_hooks();
 
 		wcpay_get_container()->get( \WCPay\Internal\Service\KlarnaAutoEnablementService::class )->init_hooks();

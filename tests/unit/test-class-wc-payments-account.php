@@ -2380,6 +2380,56 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 					'section' => 'woocommerce_payments',
 				],
 			],
+			'new_settings_screen_server_not_connected' => [
+				1,
+				'redirect_to_nox_flow',
+				true,
+				false,
+				[
+					'page' => 'wc-settings-screen-wp-admin',
+					'p'    => '/settings/payments/woopayments',
+				],
+			],
+			'new_settings_screen_stripe_not_connected' => [
+				1,
+				'redirect_to_nox_flow',
+				false,
+				true,
+				[
+					'page' => 'wc-settings-screen-wp-admin',
+					'p'    => '/settings/payments/woopayments',
+				],
+			],
+			'new_settings_screen_subpage_stripe_not_connected' => [
+				1,
+				'redirect_to_nox_flow',
+				false,
+				true,
+				[
+					'page' => 'wc-settings-screen-wp-admin',
+					'p'    => '/settings/payments/woopayments/woopay',
+				],
+			],
+			'new_settings_screen_other_gateway'        => [
+				0,
+				'redirect_to_nox_flow',
+				false,
+				false,
+				[
+					'page' => 'wc-settings-screen-wp-admin',
+					'p'    => '/settings/payments/cheque',
+				],
+			],
+			'new_settings_screen_happy_path'           => [
+				0,
+				'redirect_to_nox_flow',
+				true,
+				true,
+				[
+					'page' => 'wc-settings-screen-wp-admin',
+					'p'    => '/settings/payments/woopayments',
+				],
+			],
 		];
 	}
 
