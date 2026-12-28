@@ -37,7 +37,7 @@ import {
 } from 'multi-currency/interface/functions';
 import { depositStatusLabels, payoutFailureMessages } from '../strings';
 import './style.scss';
-import { formatDateTimeFromString } from 'wcpay/utils/date-time';
+import { formatPayoutDate } from 'wcpay/utils/date-time';
 
 /**
  * Checks if a deposit is an instant payout (as opposed to a manual deposit).
@@ -126,8 +126,7 @@ const DepositDateItem: React.FC< DepositDateItemProps > = ( { deposit } ) => {
 		<SummaryItem
 			key="depositDate"
 			label={
-				`${ depositDateLabel }: ` +
-				formatDateTimeFromString( deposit.date )
+				`${ depositDateLabel }: ` + formatPayoutDate( deposit.date )
 			}
 			value={ <DepositStatusIndicator deposit={ deposit } /> }
 		/>
