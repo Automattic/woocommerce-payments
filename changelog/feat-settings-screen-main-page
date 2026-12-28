@@ -1,0 +1,4 @@
+Significance: patch
+Type: add
+
+Add WooPayments main settings page to WooCommerce's experimental payment settings screen on WordPress 7.2+

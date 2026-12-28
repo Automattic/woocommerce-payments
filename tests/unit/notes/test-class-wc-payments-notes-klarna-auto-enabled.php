@@ -37,6 +37,35 @@ class WC_Payments_Notes_Klarna_Auto_Enabled_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'http://example.org/wp-admin/admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23payment-method-klarna', $actions[0]->query );
 	}
 
+	public function test_note_keeps_classic_settings_url_when_settings_screen_flag_is_enabled() {
+		if ( ! function_exists( 'wp_register_entity_fields' ) ) {
+			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
+		}
+
+		require_once WCPAY_ABSPATH . 'tests/fixtures/settings-screen/settings-screen-stub.php';
+		$enable_flag = static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] );
+		add_filter( 'woocommerce_admin_features', $enable_flag, PHP_INT_MAX );
+
+		try {
+			set_current_screen( 'front' );
+			$this->assertTrue( \WCPay\Internal\Service\SettingsScreenService::is_screen_available() );
+
+			$note    = WC_Payments_Notes_Klarna_Auto_Enabled::get_note();
+			$actions = $note->get_actions();
+
+			$this->assertSame(
+				'http://example.org/wp-admin/admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23payment-method-klarna',
+				$actions[0]->query
+			);
+			$this->assertStringContainsString(
+				'page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23payment-method-klarna',
+				html_entity_decode( $note->get_content(), ENT_QUOTES )
+			);
+		} finally {
+			remove_filter( 'woocommerce_admin_features', $enable_flag, PHP_INT_MAX );
+		}
+	}
+
 	public function test_note_is_added_once() {
 		WC_Payments_Notes_Klarna_Auto_Enabled::possibly_add_note();
 		WC_Payments_Notes_Klarna_Auto_Enabled::possibly_add_note();

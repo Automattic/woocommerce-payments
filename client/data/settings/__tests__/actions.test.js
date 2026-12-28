@@ -171,11 +171,26 @@ describe( 'Settings actions tests', () => {
 			expect( createErrorNotice ).not.toHaveBeenCalled();
 		} );
 
-		test( 'displays an error notice after the save request is rejected', async () => {
+		test( 'displays an error notice and message after the save request is rejected without inline details', async () => {
 			mockApiFetch.mockRejectedValueOnce( {
 				code: 'wcpay_settings_save_error',
 				message: 'Settings rejected',
 				data: { status: 400 },
+			} );
+
+			await expect( actions.saveSettings() ).resolves.toBe( false );
+
+			expect( createErrorNotice.mock.calls ).toStrictEqual( [
+				[ 'Error saving settings.' ],
+				[ 'Settings rejected' ],
+			] );
+			expect( createSuccessNotice ).not.toHaveBeenCalled();
+		} );
+
+		test( 'displays only the generic error notice when the rejection has no detail message', async () => {
+			mockApiFetch.mockRejectedValueOnce( {
+				code: 'wcpay_settings_save_error',
+				data: { status: 500 },
 			} );
 
 			await expect( actions.saveSettings() ).resolves.toBe( false );
@@ -221,9 +236,10 @@ describe( 'Settings actions tests', () => {
 			] );
 		} );
 
-		test( 'skips the duplicate server_error notice when inline details are present', async () => {
+		test( 'skips the duplicate error notice when inline details are present', async () => {
 			mockApiFetch.mockRejectedValueOnce( {
 				server_error: 'Stripe rejected this',
+				message: 'Invalid parameter(s): account_business_support_phone',
 				data: {
 					details: {
 						account_business_support_phone: {

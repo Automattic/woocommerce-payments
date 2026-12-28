@@ -35,7 +35,7 @@ class WC_Payments_Notes_Klarna_Auto_Enabled {
 	 * @return Note
 	 */
 	public static function get_note() {
-		$settings_url = WC_Payments_Admin_Settings::get_settings_url( [ 'anchor' => rawurlencode( '#payment-method-klarna' ) ] );
+		$settings_url = WC_Payments_Admin_Settings::get_classic_settings_url( [ 'anchor' => rawurlencode( '#payment-method-klarna' ) ] );
 
 		$note = new Note();
 
