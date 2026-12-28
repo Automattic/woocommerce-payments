@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
  */
 class WooPay_Order_Status_Sync {
 	const WCPAY_WEBHOOK_WOOPAY_ORDER_STATUS_CHANGED = 'wcpay_webhook_platform_checkout_order_status_changed';
+	const REGISTRATION_FAILED_TRANSIENT             = 'wcpay_woopay_webhook_registration_failed';
 
 	/**
 	 * WC_Payments_Account instance to get information about the account
@@ -82,6 +83,10 @@ class WooPay_Order_Status_Sync {
 			return;
 		}
 
+		if ( get_transient( self::REGISTRATION_FAILED_TRANSIENT ) ) {
+			return;
+		}
+
 		$this->register_webhook();
 	}
 
@@ -131,6 +136,8 @@ class WooPay_Order_Status_Sync {
 			$this->payments_api_client->update_woopay( [ 'webhook_secret' => $webhook->get_secret() ] );
 		} catch ( API_Exception $e ) {
 			$webhook->delete();
+			// This runs on every admin request, so wait before trying again.
+			set_transient( self::REGISTRATION_FAILED_TRANSIENT, true, 5 * MINUTE_IN_SECONDS );
 		}
 	}
 

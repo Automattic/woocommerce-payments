@@ -6,6 +6,7 @@
  */
 
 use WCPay\Constants\Order_Status;
+use WCPay\Exceptions\API_Exception;
 use WCPay\WooPay\WooPay_Order_Status_Sync;
 use PHPUnit\Framework\MockObject\MockObject;
 
@@ -176,6 +177,33 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 		$this->assertSame( $host . '/wp-json/platform-checkout/v1/merchant-notification', $webhook->get_delivery_url() );
 		$this->assertNotSame( '', $webhook->get_secret() );
 		$this->assertSame( [ [ 'webhook_secret' => $webhook->get_secret() ] ], $updates );
+	}
+
+	/**
+	 * A failed registration leaves no webhook, so without a pause every admin request would try again.
+	 * The pause must end by itself, or the store would never send order updates to WooPay.
+	 */
+	public function test_failed_registration_is_not_retried_for_5_minutes() {
+		wp_set_current_user( self::BOOTSTRAP_ADMIN_ID );
+		$this->account_mock->method( 'is_stripe_account_valid' )->willReturn( true );
+		$this->api_client_mock->expects( $this->once() )
+			->method( 'update_woopay' )
+			->willThrowException( new API_Exception( 'Refused.', 'unauthorized', 401 ) );
+
+		$pause = null;
+		add_filter(
+			'expiration_of_transient_' . WooPay_Order_Status_Sync::REGISTRATION_FAILED_TRANSIENT,
+			static function ( $expiration ) use ( &$pause ) {
+				$pause = $expiration;
+				return $expiration;
+			}
+		);
+
+		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
+		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
+
+		$this->assertSame( [], WooPay_Order_Status_Sync::get_webhook() );
+		$this->assertSame( 300, $pause );
 	}
 
 	/**

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Wait 5 minutes before trying to register the WooPay webhook again after a failure, instead of trying on every admin request.
