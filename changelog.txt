@@ -1,5 +1,8 @@
 *** WooCommerce Payments Changelog ***
 
+= 3.0.1 - 2026-12-31 =
+* Update - Security update.
+
 = 3.0.0 - 2021-09-16 =
 * Add - Download deposits report in CSV.
 * Fix - Use store currency on analytics leaderboard when Multi-Currency is enabled.
