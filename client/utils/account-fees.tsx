@@ -122,7 +122,6 @@ export const getCurrentBaseFee = (
 		: accountFees.base;
 };
 
-// Custom pricing entries carry no currency, so amounts stay in the standard base fee's currency.
 const getEffectiveBaseFee = (
 	accountFees: FeeStructure
 ): { fee: BaseFee; discount?: number } => {
@@ -155,8 +154,7 @@ const hasFees = ( fee: BaseFee ): boolean =>
 	fee.fixed_rate > 0.0 || fee.percentage_rate > 0.0;
 
 const getFeeDocsInfo = (): { docsUrl: string; isCountryDocsUrl: boolean } => {
-	// The fees come from the Stripe account, so use accountStatus.country rather than
-	// connect.country (which holds the onboarding form's store address).
+	// Use Stripe account country, not connect.country (onboarding store address).
 	const country = wcpaySettings?.accountStatus?.country;
 	const countryFeeDocsUrl = country
 		? getCountryFeeDocsUrl( country )
@@ -201,7 +199,6 @@ export const getMethodFeeDetails = (
 			),
 		} );
 	}
-	// Per https://woocommerce.com/terms-conditions/woopayments-promotion-2023/ we exclude FX fees from discounts.
 	if ( hasFees( accountFees.fx ) ) {
 		additionalFees.push( {
 			id: 'currency-conversion',

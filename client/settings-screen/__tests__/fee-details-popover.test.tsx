@@ -45,7 +45,6 @@ const renderPopover = ( fees: FeeStructure ) =>
 const getTrigger = () =>
 	screen.getByRole( 'button', { name: 'Fee details for Bancontact' } );
 
-/** Each fee in the popover as "name: amount", in order. */
 const getFeeRows = ( popover: HTMLElement ) => {
 	const amounts = within( popover ).getAllByRole( 'definition' );
 	return within( popover )
@@ -159,8 +158,6 @@ describe( 'FeeDetailsPopover', () => {
 		expect( getFeeRows( popover ) ).toEqual( [ 'Base fee: 2.9% + $0.30' ] );
 	} );
 
-	// Where focus lands on open is checked in a browser, not here: jsdom never finishes Base UI's
-	// open transition, so focus stays on the button even when the popover moves it.
 	it.each( [ 'Enter', ' ' ] )(
 		'opens with the keyboard (%p), closes with Escape and returns focus to the button',
 		async ( key ) => {
@@ -173,7 +170,6 @@ describe( 'FeeDetailsPopover', () => {
 			const popover = await screen.findByRole( 'dialog', {
 				name: 'Bancontact fees',
 			} );
-			// Move focus into the popover, so the check below proves Escape returns it.
 			const link = within( popover ).getByRole( 'link', {
 				name: /Learn more/,
 			} );

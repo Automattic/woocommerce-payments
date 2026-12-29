@@ -23,8 +23,7 @@ import {
 } from 'wcpay/utils/account-fees';
 import type { PaymentMethodFeesProps } from '../settings/payment-methods-list/payment-method-fees-context';
 
-// `IconButton` colours icons through `currentColor`, which `@wordpress/icons` adds only from 15.0.
-// This screen bundles 10.x, so set it on the icon here.
+// @wordpress/icons 10.x omits fill="currentColor" needed by IconButton.
 const infoIcon = cloneElement( info, { fill: 'currentColor' } );
 
 const FeeRow = ( { label, fee }: { label: string; fee: string } ) => (
@@ -76,7 +75,6 @@ const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 						/>
 					}
 				/>
-				{ /* Focus the base fee so screen readers start at the top instead of the footer link. */ }
 				<Popover.Popup
 					initialFocus={ baseFeeRef }
 					className="wcpay-settings-screen__fee-details"
