@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 8.5.2 - 2026-12-31 =
+* Update - Security update.
+
 = 8.5.1 - 2024-11-25 =
 * Fix - fix: remove "test mode" badge from shortcode checkout.
 
