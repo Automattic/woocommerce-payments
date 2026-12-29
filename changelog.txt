@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 7.8.2 - 2026-12-31 =
+* Update - Security update.
+
 = 7.8.1 - 2024-06-25 =
 * Fix - Fix "Dispute not loaded" error that was affecting responding to disputes.
 
