@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 8.6.2 - 2026-12-31 =
+* Update - Security update.
+
 = 8.6.1 - 2024-12-17 =
 * Fix - Checkout: Fix error when wc_address_i18n_params does not have data for a given country
 * Fix - Skip mysqlcheck SSL Requirement during E2E environment setup
