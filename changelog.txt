@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 8.9.3 - 2026-12-31 =
+* Update - Security update.
+
 = 8.9.2 - 2025-02-21 =
 * Fix - Fixed WooPay opt-in race condition
 
