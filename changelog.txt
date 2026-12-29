@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 7.0.1 - 2026-12-31 =
+* Update - Security update.
+
 = 7.0.0 - 2024-01-03 =
 * Add - Add Account Management tools with reset account functionality for partially onboarded accounts.
 * Add - Adding Compatibility Service to assist with flagging possible compatibility issues in the future.
