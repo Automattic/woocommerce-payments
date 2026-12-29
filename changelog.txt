@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 10.7.3 - 2026-12-31 =
+* Update - Security update.
+
 = 10.7.2 - 2026-11-03 =
 * Update - Security update.
 
