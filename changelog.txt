@@ -1,5 +1,8 @@
 *** WooCommerce Payments Changelog ***
 
+= 2.3.4 - 2026-12-31 =
+* Update - Security update.
+
 = 2.3.3 - 2021-05-06 =
 * Update - Additional logic and styling for instant deposits.
 
