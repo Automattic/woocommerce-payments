@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Record a manual capture as successful when the payment was captured but the answer to the capture request was lost, instead of reporting that it failed.

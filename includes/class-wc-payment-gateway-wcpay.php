@@ -4778,11 +4778,18 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 				$request = Get_Intention::create( $intent_id );
 				$request->set_hook_args( $order );
-				// Fetch the Intent to check if it's already expired and the site missed the "charge.expired" webhook.
+				// Fetch the Intent to check if it's already expired and the site missed the "charge.expired" webhook,
+				// or if the payment was captured although the capture request failed.
 				$intent = $request->send();
 
 				if ( Intent_Status::CANCELED === $intent->get_status() ) {
 					$is_authorization_expired = true;
+				} elseif ( Intent_Status::SUCCEEDED === $intent->get_status() ) {
+					$status        = Intent_Status::SUCCEEDED;
+					$http_code     = 200;
+					$error_message = null;
+					$error_code    = null;
+					$extra_details = [];
 				}
 			} catch ( API_Exception $ge ) {
 				// Ignore any errors during the intent retrieval, and add the failed capture note below with the
