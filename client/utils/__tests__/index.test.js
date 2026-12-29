@@ -13,16 +13,79 @@ import {
 	getDocumentUrl,
 	getFileUrl,
 	getPaymentMethodSettingsUrl,
+	getPaymentSettingsUrl,
 	hasTestAccount,
 	hasSandboxAccount,
 	isVersionGreaterOrEqual,
 } from '..';
 
 describe( 'Utilities', () => {
+	test( 'payment settings link matches expected when classic is active', () => {
+		expect( getPaymentSettingsUrl() ).toEqual(
+			'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments'
+		);
+	} );
+
 	test( 'payment method settings link matches expected', () => {
 		expect( getPaymentMethodSettingsUrl( 'foo' ) ).toEqual(
 			'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&method=foo'
 		);
+	} );
+
+	describe( 'when the new settings screen is enabled', () => {
+		const originalWcpaySettings = global.wcpaySettings;
+		const paymentMethodSettingsUrls = {
+			woopay: 'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/woopay',
+			payment_request:
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/apple-pay-google-pay',
+			amazon_pay:
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/amazon-pay',
+		};
+
+		beforeEach( () => {
+			global.wcpaySettings = {
+				...originalWcpaySettings,
+				isSettingsScreenEnabled: true,
+				paymentMethodSettingsUrls,
+			};
+		} );
+		afterEach( () => {
+			global.wcpaySettings = originalWcpaySettings;
+			delete window.wcpaySettingsScreen;
+		} );
+
+		test( 'points the main settings link to the new screen', () => {
+			expect( getPaymentSettingsUrl() ).toEqual(
+				'admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments'
+			);
+		} );
+
+		test( 'opens express checkout customisation on its server-provided sub-page URL', () => {
+			expect( getPaymentMethodSettingsUrl( 'payment_request' ) ).toEqual(
+				paymentMethodSettingsUrls.payment_request
+			);
+			expect( getPaymentMethodSettingsUrl( 'woopay' ) ).toEqual(
+				paymentMethodSettingsUrls.woopay
+			);
+		} );
+
+		test( 'routes unknown methods to the main settings screen', () => {
+			expect( getPaymentMethodSettingsUrl( 'foo' ) ).toEqual(
+				'admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments'
+			);
+		} );
+
+		test( 'also detects the screen when wcpaySettingsScreen is set on window', () => {
+			global.wcpaySettings = {
+				...originalWcpaySettings,
+				paymentMethodSettingsUrls,
+			};
+			window.wcpaySettingsScreen = { fieldParts: {} };
+
+			expect( getPaymentMethodSettingsUrl( 'amazon_pay' ) ).toEqual(
+				paymentMethodSettingsUrls.amazon_pay
+			);
+		} );
 	} );
 
 	test( 'document url matches the expected URL', () => {

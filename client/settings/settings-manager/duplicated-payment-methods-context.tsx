@@ -1,12 +1,18 @@
 /**
  * External dependencies
  */
-import { createContext } from 'react';
+import { createContext, Dispatch, SetStateAction } from 'react';
 import { PaymentMethodToPluginsMap } from '../../components/duplicate-notice';
 
-const DuplicatedPaymentMethodsContext = createContext( {
-	duplicates: {} as PaymentMethodToPluginsMap,
-	dismissedDuplicateNotices: {} as PaymentMethodToPluginsMap,
+const DuplicatedPaymentMethodsContext = createContext< {
+	duplicates: PaymentMethodToPluginsMap;
+	dismissedDuplicateNotices: PaymentMethodToPluginsMap;
+	setDismissedDuplicateNotices: Dispatch<
+		SetStateAction< PaymentMethodToPluginsMap >
+	>;
+} >( {
+	duplicates: {},
+	dismissedDuplicateNotices: {},
 	setDismissedDuplicateNotices: () => null,
 } );
 

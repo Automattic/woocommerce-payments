@@ -22,6 +22,7 @@ const AmazonPayExpressCheckoutItem = (): React.ReactElement => {
 
 	const {
 		icon: AmazonPayIcon,
+		squareIcon: AmazonPaySquareIcon,
 		label,
 		description,
 	} = methodsConfiguration.amazon_pay;
@@ -47,6 +48,7 @@ const AmazonPayExpressCheckoutItem = (): React.ReactElement => {
 				<div>
 					<PaymentMethodItem.Subgroup
 						Icon={ AmazonPayIcon }
+						SquareIcon={ AmazonPaySquareIcon }
 						label={ label }
 					>
 						{ description + ' ' }

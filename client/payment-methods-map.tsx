@@ -9,7 +9,8 @@ import clsx from 'clsx';
  * Internal dependencies
  */
 
-import { JCBIcon } from 'wcpay/payment-methods-icons';
+import { JCBIcon, JCBSquareIcon } from 'wcpay/payment-methods-icons';
+import { getSquarePaymentMethodIconAsset } from './payment-methods-square-icons';
 
 import type { PaymentMethodMapEntry } from './types/payment-methods';
 
@@ -17,21 +18,36 @@ if ( typeof wooPaymentsPaymentMethodDefinitions === 'undefined' ) {
 	throw new Error( 'wooPaymentsPaymentMethodDefinitions is undefined' );
 }
 
+const createPaymentMethodIcon =
+	( src: string, alt: string ) =>
+	( { className }: { className?: string } ) => (
+		<img
+			src={ src }
+			alt={ alt }
+			className={ clsx( 'payment-method__icon', className ) }
+		/>
+	);
+
 const PaymentMethodInformationObject: Record< string, PaymentMethodMapEntry > =
 	Object.keys( wooPaymentsPaymentMethodDefinitions ).reduce(
 		( acc: Record< string, PaymentMethodMapEntry >, key: string ) => {
+			const definition = wooPaymentsPaymentMethodDefinitions[ key ];
+			const squareAsset = getSquarePaymentMethodIconAsset(
+				key,
+				definition.settings_icon_url
+			);
 			acc[ key ] = {
-				...wooPaymentsPaymentMethodDefinitions[ key ],
-				icon: ( { className }: { className?: string } ) => (
-					<img
-						src={
-							wooPaymentsPaymentMethodDefinitions[ key ]
-								.settings_icon_url
-						}
-						alt={ wooPaymentsPaymentMethodDefinitions[ key ].label }
-						className={ clsx( 'payment-method__icon', className ) }
-					/>
+				...definition,
+				icon: createPaymentMethodIcon(
+					definition.settings_icon_url,
+					definition.label
 				),
+				...( squareAsset && {
+					squareIcon: createPaymentMethodIcon(
+						squareAsset,
+						definition.label
+					),
+				} ),
 			};
 			return acc;
 		},
@@ -44,6 +60,7 @@ const PaymentMethodInformationObject: Record< string, PaymentMethodMapEntry > =
 					'woocommerce-payments'
 				),
 				icon: JCBIcon,
+				squareIcon: JCBSquareIcon,
 				currencies: [ 'JPY' ],
 				stripe_key: 'jcb_payments',
 				allows_manual_capture: false,
