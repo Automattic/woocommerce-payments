@@ -1,5 +1,8 @@
 *** WooCommerce Payments Changelog ***
 
+= 6.0.2 - 2026-12-31 =
+* Update - Security update.
+
 = 6.0.1 - 2023-07-31 =
 * Fix - Enhance query parameters validation in redirected requests.
 
