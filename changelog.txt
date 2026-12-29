@@ -1,5 +1,8 @@
 *** WooCommerce Payments Changelog ***
 
+= 1.5.1 - 2026-12-31 =
+* Update - Security update.
+
 = 1.5.0 - 2020-09-24 =
 * Fix - Save payment method checkbox for Subscriptions customer-initiated payment method updates.
 * Fix - Support checkout on Internet Explorer 11.
