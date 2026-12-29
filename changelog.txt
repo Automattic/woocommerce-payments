@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 6.8.1 - 2026-12-31 =
+* Update - Security update.
+
 = 6.8.0 - 2023-11-16 =
 * Add - Added mechanism to track and log changes to the payment context (reengineering payment process)
 * Add - Add rejected payment method capability status
