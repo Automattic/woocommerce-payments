@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 7.9.3 - 2026-12-31 =
+* Update - Security update.
+
 = 7.9.2 - 2024-07-18 =
 * Fix - Fix store connection loop for onboarding flows started from the Woo > Settings > Payments page.
 
