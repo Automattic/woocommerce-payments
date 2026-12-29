@@ -4,7 +4,7 @@ Tags: woocommerce payments, apple pay, credit card, google pay, payment, payment
 Requires at least: 6.0
 Tested up to: 6.6
 Requires PHP: 7.3
-Stable tag: 8.2.2
+Stable tag: 8.2.3
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -93,6 +93,9 @@ Please note that our support for the checkout block is still experimental and th
 4. Manage Disputes
 
 == Changelog ==
+
+= 8.2.3 - 2026-12-31 =
+* Update - Security update.
 
 = 8.2.2 - 2024-09-24 =
 * Fix - Fix WooPay pre-checking place order bug when buying a subscription.
