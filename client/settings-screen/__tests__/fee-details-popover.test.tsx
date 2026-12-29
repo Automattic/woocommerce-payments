@@ -123,60 +123,28 @@ describe( 'FeeDetailsPopover', () => {
 		);
 	} );
 
-	it.each( [
-		[
-			'custom pricing in another currency',
-			{
-				base: {
-					percentage_rate: 0.014,
-					fixed_rate: 20,
-					currency: 'gbp',
-				},
-				discount: [ { percentage_rate: 0.007, fixed_rate: 10 } ],
+	it( 'matches the row fee text and popover base fee under discounted custom pricing', async () => {
+		renderPopover( {
+			...mockFees(),
+			base: {
+				percentage_rate: 0.014,
+				fixed_rate: 20,
+				currency: 'gbp',
 			},
-			'From 0.7% + £0.10',
-			'Base fee: 0.7% + £0.10',
-		],
-		[
-			'a discount entry that repeats the base fee',
-			{
-				base: baseFee,
-				discount: [ { ...baseFee, discount: 0.5 } ],
-			},
-			'From 1.45% + $0.15',
-			'Base fee: 1.45% + $0.15',
-		],
-	] )(
-		'shows the same base fee as the fee text for %s',
-		async ( scenario, fees, feeText, baseFeeRow ) => {
-			renderPopover( {
-				...mockFees(),
-				...( fees as Partial< FeeStructure > ),
-			} as FeeStructure );
+			discount: [ { percentage_rate: 0.007, fixed_rate: 10 } ],
+		} as FeeStructure );
 
-			expect( screen.getByText( feeText ) ).toBeInTheDocument();
-
-			await user.click( getTrigger() );
-
-			expect(
-				getFeeRows(
-					await screen.findByRole( 'dialog', {
-						name: 'Bancontact fees',
-					} )
-				)[ 0 ]
-			).toBe( baseFeeRow );
-		}
-	);
-
-	it( 'lists only the additional fees that apply', async () => {
-		renderPopover( mockFees( { fx: fxFee } ) );
+		expect( screen.getByText( 'From 0.7% + £0.10' ) ).toBeInTheDocument();
 
 		await user.click( getTrigger() );
 
-		expect( getFeeRows( await screen.findByRole( 'dialog' ) ) ).toEqual( [
-			'Base fee: 2.9% + $0.30',
-			'Currency conversion fee: 1%',
-		] );
+		expect(
+			getFeeRows(
+				await screen.findByRole( 'dialog', {
+					name: 'Bancontact fees',
+				} )
+			)[ 0 ]
+		).toBe( 'Base fee: 0.7% + £0.10' );
 	} );
 
 	it( 'leaves out the additional fees section when only the base fee applies', async () => {

@@ -14,12 +14,7 @@ export interface PaymentMethodFeesProps {
 	methodLabel: string;
 }
 
-/**
- * Renders a payment method's fees in its row instead of the classic pill and hover tooltip.
- *
- * The payment settings screen provides one built with `@wordpress/ui`. The classic settings page
- * shares the row but must not load `@wordpress/ui`, so the row cannot import that component.
- */
+// Injected by the modernised settings screen so classic settings avoids bundling `@wordpress/ui`.
 const PaymentMethodFeesContext = createContext<
 	( ( props: PaymentMethodFeesProps ) => ReactNode ) | null
 >( null );

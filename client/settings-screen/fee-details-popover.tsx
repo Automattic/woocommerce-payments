@@ -48,21 +48,12 @@ const FeeRow = ( { label, fee }: { label: string; fee: string } ) => (
 	</Stack>
 );
 
-/**
- * A payment method's base fee, with an info button that opens the full fee breakdown. The fee text
- * and the popover use the same base fee, so they always agree.
- *
- * The breakdown is in a popover rather than a tooltip so that keyboard and touch users can open
- * it and reach its link.
- */
 const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 	const details = getMethodFeeDetails( fees );
 	const baseFeeRef = useRef< HTMLDListElement >( null );
 
 	return (
 		<Stack direction="row" align="center" gap="xs">
-			{ /* The info button's colour at rest. `IconButton` has no muted tone to match the
-			     design's grey for both (G10 in #12654). */ }
 			<Text variant="body-md">
 				{ formatEffectiveMethodFeesDescription( fees ) }
 			</Text>
@@ -85,9 +76,7 @@ const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 						/>
 					}
 				/>
-				{ /* Focus the base fee, not the first link, so a screen reader starts from the top
-				     instead of skipping the fees above "Learn more". The title is visually hidden and
-				     the popup shows no focus outline, so neither can take focus instead. */ }
+				{ /* Focus the base fee so screen readers start at the top instead of the footer link. */ }
 				<Popover.Popup
 					initialFocus={ baseFeeRef }
 					className="wcpay-settings-screen__fee-details"

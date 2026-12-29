@@ -336,17 +336,12 @@
 	color: var( --wpds-color-foreground-content-neutral-weak, $gray-700 );
 }
 
-// The design asks for 300px; the nearest surface width token is 320px. The popover's positioner
-// sets `--available-width` and `--available-height`: the room the viewport leaves for it.
 .wcpay-settings-screen__fee-details {
 	inline-size: var( --wpds-dimension-surface-width-sm, 320px );
 	max-inline-size: var( --available-width );
 }
 
-// `Popover.Popup`'s surface passes no height limit to its content, so the content caps itself at
-// the room inside the surface's padding and border, and scrolls on short screens. As a scroll
-// container it clips what it holds, so it pads itself and pulls back out by the same amount to
-// keep the link's focus ring visible.
+// Cap height to the positioner's available viewport space; negative margin keeps focus rings unclipped.
 .wcpay-settings-screen__fee-details-content {
 	max-block-size: calc(
 		var( --available-height ) - 2 *
@@ -359,7 +354,6 @@
 	overflow-y: auto;
 }
 
-// `@wordpress/ui` 0.28 has no item list (G1 in #12654), so the fee rows draw their own dividers.
 .wcpay-settings-screen__fee-list {
 	margin: 0;
 }
@@ -375,8 +369,7 @@
 	white-space: nowrap;
 }
 
-// Programmatic focus on the non-interactive base fee list starts screen readers at the top;
-// hide the ring on pointer clicks so only keyboard focus shows an outline.
+// Hide the programmatic focus ring on pointer clicks so only keyboard focus shows an outline.
 .wcpay-settings-screen__fee-list--base:focus:not( :focus-visible ) {
 	outline: none;
 }

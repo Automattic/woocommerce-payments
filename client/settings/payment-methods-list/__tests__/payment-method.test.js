@@ -273,7 +273,7 @@ describe( 'PaymentMethod', () => {
 				/>
 			);
 
-			user.hover( screen.getByText( 'From 2.9% + $0.30' ) );
+			await user.hover( screen.getByText( 'From 2.9% + $0.30' ) );
 
 			expect(
 				await screen.findByText( 'Total per transaction' )
