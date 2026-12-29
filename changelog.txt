@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 7.1.1 - 2026-12-31 =
+* Update - Security update.
+
 = 7.1.0 - 2024-01-25 =
 * Add - Add active plugins array to compatibility data.
 * Add - Add post_types and their counts as an array to compatibility data.
