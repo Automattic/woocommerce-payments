@@ -27,17 +27,15 @@ import type { PaymentMethodFeesProps } from '../settings/payment-methods-list/pa
 // This screen bundles 10.x, so set it on the icon here.
 const infoIcon = cloneElement( info, { fill: 'currentColor' } );
 
-/** A fee's name and amount, as a row of a description list. */
 const FeeRow = ( { label, fee }: { label: string; fee: string } ) => (
 	<Stack
-		render={ <div /> }
 		direction="row"
 		justify="space-between"
 		align="baseline"
 		gap="md"
 		className="wcpay-settings-screen__fee-row"
 	>
-		<Text variant="heading-md" render={ <dt /> }>
+		<Text variant="body-md" render={ <dt /> }>
 			{ label }
 		</Text>
 		<Text
