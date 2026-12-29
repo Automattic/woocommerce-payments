@@ -165,13 +165,14 @@ const getFeeDocsInfo = (): { docsUrl: string; isCountryDocsUrl: boolean } => {
 	};
 };
 
-export interface AdditionalMethodFee {
+interface AdditionalMethodFee {
 	id: 'international' | 'currency-conversion';
 	label: string;
 	fee: string;
 }
 
-export interface MethodFeeDetails {
+interface MethodFeeDetails {
+	summary: string;
 	baseFee: string;
 	additionalFees: AdditionalMethodFee[];
 	docsUrl: string;
@@ -208,6 +209,15 @@ export const getMethodFeeDetails = (
 	}
 
 	return {
+		summary: sprintf(
+			/* translators: %1: Percentage part of the fee. %2: Fixed part of the fee */
+			__( 'From %1$f%% + %2$s', 'woocommerce-payments' ),
+			formatFee( effectiveBaseFee.percentage_rate ),
+			formatCurrency(
+				effectiveBaseFee.fixed_rate,
+				effectiveBaseFee.currency
+			)
+		),
 		baseFee:
 			getFeeDescriptionString( effectiveBaseFee ) ||
 			sprintf( '%1$f%%', formatFee( 0 ) ),
@@ -240,18 +250,6 @@ export const formatFeeDocsLink = (
 				),
 		components: { linkToStripePage: link },
 	} );
-
-export const formatEffectiveMethodFeesDescription = (
-	accountFees: FeeStructure
-): string => {
-	const { fee } = getEffectiveBaseFee( accountFees );
-	return sprintf(
-		/* translators: %1: Percentage part of the fee. %2: Fixed part of the fee */
-		__( 'From %1$f%% + %2$s', 'woocommerce-payments' ),
-		formatFee( fee.percentage_rate ),
-		formatCurrency( fee.fixed_rate, fee.currency )
-	);
-};
 
 export const formatMethodFeesTooltip = (
 	accountFees?: FeeStructure

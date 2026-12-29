@@ -426,6 +426,7 @@ describe( 'Account fees utility functions', () => {
 				mockMethodFees( { additional: internationalFee, fx: fxFee } )
 			);
 
+			expect( details.summary ).toBe( 'From 2.9% + $0.30' );
 			expect( details.baseFee ).toBe( '2.9% + $0.30' );
 			expect( details.additionalFees ).toEqual( [
 				{
@@ -445,36 +446,47 @@ describe( 'Account fees utility functions', () => {
 			[
 				'percentage discount (applies to base and international, not FX)',
 				[ { discount: 0.5 } ],
+				'From 1.45% + $0.15',
 				'1.45% + $0.15',
 				[ '0.75%', '1%' ],
 			],
 			[
 				'discount entry repeating base fee',
 				[ { ...baseFee, discount: 0.5 } ],
+				'From 1.45% + $0.15',
 				'1.45% + $0.15',
 				[ '0.75%', '1%' ],
 			],
 			[
 				'custom pricing',
 				[ { percentage_rate: 0.02, fixed_rate: 20 } ],
+				'From 2% + $0.20',
 				'2% + $0.20',
 				[ '1.5%', '1%' ],
 			],
 			[
 				'100% discount waiving base and international fees',
 				[ { discount: 1 } ],
+				'From 0% + $0.00',
 				'0%',
 				[ '1%' ],
 			],
 			[
 				'zero custom pricing',
 				[ { percentage_rate: 0, fixed_rate: 0 } ],
+				'From 0% + $0.00',
 				'0%',
 				[ '1.5%', '1%' ],
 			],
 		] )(
 			'handles %s',
-			( scenario, discounts, expectedBase, expectedAdditional ) => {
+			(
+				scenario,
+				discounts,
+				expectedSummary,
+				expectedBase,
+				expectedAdditional
+			) => {
 				const details = getMethodFeeDetails(
 					mockMethodFees(
 						{ additional: internationalFee, fx: fxFee },
@@ -482,6 +494,7 @@ describe( 'Account fees utility functions', () => {
 					)
 				);
 
+				expect( details.summary ).toBe( expectedSummary );
 				expect( details.baseFee ).toBe( expectedBase );
 				expect(
 					details.additionalFees.map( ( { fee } ) => fee )

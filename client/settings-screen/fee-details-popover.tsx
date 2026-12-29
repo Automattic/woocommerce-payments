@@ -17,7 +17,6 @@ import {
  * Internal dependencies
  */
 import {
-	formatEffectiveMethodFeesDescription,
 	formatFeeDocsLink,
 	getMethodFeeDetails,
 } from 'wcpay/utils/account-fees';
@@ -53,9 +52,7 @@ const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 
 	return (
 		<Stack direction="row" align="center" gap="xs">
-			<Text variant="body-md">
-				{ formatEffectiveMethodFeesDescription( fees ) }
-			</Text>
+			<Text variant="body-md">{ details.summary }</Text>
 			<Popover.Root>
 				<Popover.Trigger
 					render={
