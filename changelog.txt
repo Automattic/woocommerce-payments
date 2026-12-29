@@ -1,5 +1,8 @@
 *** WooCommerce Payments Changelog ***
 
+= 3.5.1 - 2026-12-31 =
+* Update - Security update.
+
 = 3.5.0 - 2021-12-29 =
 * Fix - Error when renewing subscriptions with saved payment methods disabled.
 * Add - JS error boundaries to admin screens.
