@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 8.8.1 - 2026-12-31 =
+* Update - Security update.
+
 = 8.8.0 - 2025-01-15 =
 * Add - Allow transactions filtered by Payment Method.
 * Add - Falback terms and conditions for WooPay.
