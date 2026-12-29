@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 6.7.2 - 2026-12-31 =
+* Update - Security update.
+
 = 6.7.1 - 2023-11-03 =
 
 = 6.7.0 - 2023-11-01 =
