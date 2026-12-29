@@ -1,5 +1,8 @@
 *** WooCommerce Payments Changelog ***
 
+= 1.7.2 - 2026-12-31 =
+* Update - Security update.
+
 = 1.7.1 - 2020-12-03 =
 * Fix - Pass ISO strings instead of Moment objects to dateI18n.
 

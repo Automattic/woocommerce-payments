@@ -10,7 +10,7 @@
  * WC requires at least: 4.0
  * WC tested up to: 4.6
  * Requires WP: 5.3
- * Version: 1.7.1
+ * Version: 1.7.2
  *
  * @package WooCommerce\Payments
  */
