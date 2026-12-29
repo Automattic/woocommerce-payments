@@ -3,6 +3,16 @@ const finalizeMswTest = Symbol.for( 'wcpay.finalizeMswTest' );
 
 const withMswLifecycle = ( Environment ) =>
 	class extends Environment {
+		constructor( ...args ) {
+			super( ...args );
+			// MSW needs these from Node, and jsdom does not have them.
+			Object.assign( this.global, {
+				BroadcastChannel,
+				TransformStream,
+				NodeResponse: Response,
+			} );
+		}
+
 		handleTestEvent( event ) {
 			// Circus emits this after all test-owned afterEach hooks have finished.
 			if ( event.name === 'test_done' ) {

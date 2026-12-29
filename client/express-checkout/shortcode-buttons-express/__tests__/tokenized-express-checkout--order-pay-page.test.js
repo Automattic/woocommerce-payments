@@ -4,7 +4,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import $ from 'jquery';
 import { recordUserEvent } from 'tracks';
-import { rest } from 'msw';
+import { http, HttpResponse } from 'msw';
 
 /**
  * Internal dependencies
@@ -22,6 +22,12 @@ describe( 'Tokenized Express Checkout Element - Pay-for-order page logic', () =>
 	let stripeElementMock, stripeInstance, stripeJsTag;
 	let listeners, walletCallbacks, restoreGlobals, restoreJQuery;
 	const requestListener = jest.fn();
+	// MSW passes the URL as a string.
+	const onRequestStart = ( { request } ) =>
+		requestListener( {
+			method: request.method,
+			url: new URL( request.url ),
+		} );
 
 	const initialize = async () => {
 		const stopCollecting = listeners.start();
@@ -44,7 +50,7 @@ describe( 'Tokenized Express Checkout Element - Pay-for-order page logic', () =>
 			document.head.appendChild( stripeJsTag );
 		}
 		listeners = classicPageListeners( $ );
-		server.events.on( 'request:start', requestListener );
+		server.events.on( 'request:start', onRequestStart );
 		restoreJQuery = replaceProperties( $, {
 			blockUI: jest.fn(),
 			unblockUI: jest.fn(),
@@ -112,7 +118,7 @@ describe( 'Tokenized Express Checkout Element - Pay-for-order page logic', () =>
 		walletCallbacks.clear();
 		listeners.dispose();
 		stripeJsTag?.remove();
-		server.events.removeListener( 'request:start', requestListener );
+		server.events.removeListener( 'request:start', onRequestStart );
 		restoreJQuery();
 		restoreGlobals();
 	} );
@@ -141,52 +147,48 @@ describe( 'Tokenized Express Checkout Element - Pay-for-order page logic', () =>
 		};
 		let checkoutRequest;
 		server.use(
-			rest.get( '/wc/store/v1/order/:id', ( req, res, ctx ) =>
-				res(
-					ctx.json( {
-						needs_shipping: true,
-						items: [
-							{
-								name: 'Cap',
-								quantity: 2,
-								totals: {
-									line_subtotal: '3200',
-									currency_minor_unit: 2,
-								},
+			http.get( '/wc/store/v1/order/:id', () =>
+				HttpResponse.json( {
+					needs_shipping: true,
+					items: [
+						{
+							name: 'Cap',
+							quantity: 2,
+							totals: {
+								line_subtotal: '3200',
+								currency_minor_unit: 2,
 							},
-							{
-								name: 'T-Shirt',
-								quantity: 1,
-								totals: {
-									line_subtotal: '1800',
-									currency_minor_unit: 2,
-								},
+						},
+						{
+							name: 'T-Shirt',
+							quantity: 1,
+							totals: {
+								line_subtotal: '1800',
+								currency_minor_unit: 2,
 							},
-						],
-						totals: {
-							currency_code: 'EUR',
-							currency_minor_unit: 2,
-							total_price: '6510',
-							total_shipping: '200',
-							total_fees: '1000',
-							total_tax: '310',
 						},
-						shipping_address: savedShipping,
-						billing_address: {
-							...savedShipping,
-							email: 'cheese@toast.com',
-						},
-					} )
-				)
+					],
+					totals: {
+						currency_code: 'EUR',
+						currency_minor_unit: 2,
+						total_price: '6510',
+						total_shipping: '200',
+						total_fees: '1000',
+						total_tax: '310',
+					},
+					shipping_address: savedShipping,
+					billing_address: {
+						...savedShipping,
+						email: 'cheese@toast.com',
+					},
+				} )
 			),
-			rest.post( '/wc/store/v1/checkout/:id', async ( req, res, ctx ) => {
-				checkoutRequest = await req.json();
-				return res(
-					ctx.json( {
-						payment_result: { payment_status: 'failure' },
-						message: 'Your card was declined.',
-					} )
-				);
+			http.post( '/wc/store/v1/checkout/:id', async ( { request } ) => {
+				checkoutRequest = await request.json();
+				return HttpResponse.json( {
+					payment_result: { payment_status: 'failure' },
+					message: 'Your card was declined.',
+				} );
 			} )
 		);
 
