@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 7.2.1 - 2026-12-31 =
+* Update - Security update.
+
 = 7.2.0 - 2024-02-14 =
 * Add - Add compatibility data to onboarding init payload.
 * Add - Add WooPay direct checkout flow behind a feature flag.
