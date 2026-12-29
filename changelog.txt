@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 7.4.1 - 2026-12-31 =
+* Update - Security update.
+
 = 7.4.0 - 2024-03-27 =
 * Add - Add account reset for sandboxes
 * Add - Add a loading spinner to the "Proceed to Checkout" button in shortcode cart.
