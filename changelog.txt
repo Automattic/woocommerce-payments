@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 6.6.3 - 2026-12-31 =
+* Update - Security update.
+
 = 6.6.2 - 2023-10-20 =
 * Fix - Fix PSR container conflicts
 * Update - Deprecate Sofort for any merchants who have not enabled it. Warn existing merchants about future deprecation.
