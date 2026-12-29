@@ -1,5 +1,8 @@
 *** WooCommerce Payments Changelog ***
 
+= 2.1.2 - 2026-12-31 =
+* Update - Security update.
+
 = 2.1.1 - 2021-03-23 =
 * Fix - Fatal error when a subscription is processed with action scheduler hook.
 
