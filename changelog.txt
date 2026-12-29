@@ -1,5 +1,8 @@
 *** WooCommerce Payments Changelog ***
 
+= 3.8.3 - 2026-12-31 =
+* Update - Security update.
+
 = 3.8.2 - 2022-03-03 =
 * Fix - Fix fatal error when a subscription renews automatically.
 
