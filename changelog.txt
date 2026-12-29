@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 6.4.3 - 2026-12-31 =
+* Update - Security update.
+
 = 6.4.2 - 2023-09-14 =
 * Fix - Fix an error in the checkout when Afterpay is selected as payment method.
 
