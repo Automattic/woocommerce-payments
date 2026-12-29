@@ -2364,7 +2364,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 			$intent_id          = $order->get_meta( '_intent_id', true );
 			$intent_id_received = isset( $_POST['intent_id'] )
-			? sanitize_text_field( wp_unslash( $_POST['intent_id'] ) )
+			? preg_replace( '/\W+/', '', sanitize_text_field( wp_unslash( $_POST['intent_id'] ) ) )
 			/* translators: This will be used to indicate an unknown value for an ID. */
 			: __( 'unknown', 'woocommerce-payments' );
 
@@ -2459,7 +2459,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 								'code' => '<code>',
 							]
 						),
-						$intent_id_received
+						esc_html( $intent_id_received )
 					);
 					$order->add_order_note( $note );
 					break;
