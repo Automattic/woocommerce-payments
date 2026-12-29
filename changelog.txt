@@ -1,5 +1,8 @@
 *** WooCommerce Payments Changelog ***
 
+= 1.6.1 - 2026-12-31 =
+* Update - Security update.
+
 = 1.6.0 - 2020-10-15 =
 * Fix - Trimming the whitespace when updating the bank statement descriptor.
 * Add - Initial support for the checkout block.
