@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 6.5.2 - 2026-12-31 =
+* Update - Security update.
+
 = 6.5.1 - 2023-09-26 =
 * Fix - fix incorrect payment method title for non-WooPayments gateways
 
