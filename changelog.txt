@@ -1,5 +1,8 @@
 *** WooCommerce Payments Changelog ***
 
+= 3.2.4 - 2026-12-31 =
+* Update - Security update.
+
 = 3.2.3 - 2021-11-01 =
 * Fix - Card fields on checkout not shown when the 'Enable payments via saved cards' setting is disabled.
 
