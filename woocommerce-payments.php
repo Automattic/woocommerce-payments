@@ -12,7 +12,7 @@
  * WC tested up to: 6.9.0
  * Requires at least: 5.8
  * Requires PHP: 7.0
- * Version: 4.7.4
+ * Version: 4.7.5
  *
  * @package WooCommerce\Payments
  */
