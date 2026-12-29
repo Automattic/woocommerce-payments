@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 6.9.3 - 2026-12-31 =
+* Update - Security update.
+
 = 6.9.2 - 2023-12-14 =
 * Add - Notice is added when merchant has funds that are not yet available for deposit.
 * Add - Show a deposit schedule notice on the deposits list page to indicate that future deposits can be expected.
