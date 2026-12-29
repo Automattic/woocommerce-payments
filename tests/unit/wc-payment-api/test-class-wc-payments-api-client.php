@@ -926,6 +926,7 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			'customer description'      => [ [ 'description' => 'Name: some-secret, Guest' ] ],
 			'order key in metadata'     => [ [ 'metadata' => [ 'order_key' => 'some-secret' ] ] ],
 			'search terms'              => [ [ 'search' => [ 'some-secret' ] ] ],
+			'search term'               => [ [ 'search_term' => 'some-secret' ] ],
 			'user email'                => [ [ 'user_email' => 'some-secret' ] ],
 			'download URL'              => [ [ 'download_url' => 'https://example.com/some-secret' ] ],
 		];

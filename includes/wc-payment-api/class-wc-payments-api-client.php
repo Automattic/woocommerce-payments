@@ -123,6 +123,7 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		// Return URLs include the order key.
 		'return_url',
 		'search',
+		'search_term',
 		'user_email',
 		'download_url',
 	];
