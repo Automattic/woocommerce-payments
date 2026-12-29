@@ -1,5 +1,8 @@
 *** WooCommerce Payments Changelog ***
 
+= 2.0.1 - 2026-12-31 =
+* Update - Security update.
+
 = 2.0.0 - 2021-02-22 =
 * Update - Render customer details in transactions list as text instead of link if order missing.
 * Update - Render transaction summary on details page for multi-currency transactions.
