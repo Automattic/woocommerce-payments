@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 7.3.1 - 2026-12-31 =
+* Update - Security update.
+
 = 7.3.0 - 2024-03-06 =
 * Add - Added confirmation modals for order status changes with pending authorizations
 * Add - Add migration script to cover situations with Link and WooPay both enabled after plugin update.
