@@ -1,5 +1,8 @@
 *** WooPayments Changelog ***
 
+= 7.7.1 - 2026-12-31 =
+* Update - Security update.
+
 = 7.7.0 - 2024-05-29 =
 * Add - Add share key query param when sending data to Stripe KYC.
 * Add - Add the WooPay Direct Checkout flow to the blocks mini cart widget.
