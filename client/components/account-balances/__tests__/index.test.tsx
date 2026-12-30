@@ -462,7 +462,7 @@ describe( 'AccountBalances', () => {
 				{
 					status: 'is-info',
 					// In the store's timezone, which is New York's here.
-					text: 'You can get one instant payout every 24 hours. The next one is possible from Dec 29, 2026, 7:05PM.',
+					text: 'You can get one instant payout every 24 hours. The next one is possible from Dec 29, 2026, 7:05PM EST.',
 				},
 			],
 			[

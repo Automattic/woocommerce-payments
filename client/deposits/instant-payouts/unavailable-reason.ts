@@ -32,7 +32,7 @@ const formatNextTime = ( time: string ) =>
 			.add( 59, 'seconds' )
 			.startOf( 'minute' )
 			.toISOString(),
-		{ includeTime: true, separator: ', ' }
+		{ includeTime: true, includeTimezone: true, separator: ', ' }
 	);
 
 /** Whether a currency has money, pending or available. An instant payout can take both. */

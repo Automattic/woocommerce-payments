@@ -9,6 +9,8 @@ type DateTimeFormat = string | null;
 interface FormatDateTimeOptions {
 	/** Whether to include time in the formatted string (defaults to true) */
 	includeTime?: boolean;
+	/** Whether to name the timezone after the time, for a time that someone has to act by (defaults to false) */
+	includeTimezone?: boolean;
 	/** Separator between date and time (defaults to ' / ') */
 	separator?: string;
 	/** Custom format to use instead of WordPress settings */
@@ -16,6 +18,28 @@ interface FormatDateTimeOptions {
 	/** Timezone string (e.g., 'UTC', 'America/New_York'). If undefined, uses site default */
 	timezone?: string;
 }
+
+/**
+ * Names the timezone of a date: its abbreviation at that moment, such as "EST", or its offset from UTC, such as "UTC-3" or
+ * "UTC+5:30", when it has none in letters.
+ *
+ * @param utcDateTime - ISO date time string, in UTC
+ * @param timezone    - Timezone string. If undefined, uses site default
+ */
+const getTimezoneLabel = ( utcDateTime: string, timezone?: string ): string => {
+	const abbreviation = dateI18n( 'T', utcDateTime, timezone );
+
+	// A site with an offset in place of a timezone gives "UTC" here, so that one needs a look at the offset.
+	if ( /^[a-z]+$/i.test( abbreviation ) && abbreviation !== 'UTC' ) {
+		return abbreviation;
+	}
+
+	const offset = dateI18n( 'P', utcDateTime, timezone );
+
+	return offset === '+00:00'
+		? 'UTC'
+		: `UTC${ offset.replace( /^([+-])0/, '$1' ).replace( ':00', '' ) }`;
+};
 
 /**
  * Formats a date/time string in YYYY-MM-DD HH:MM:SS format according to WordPress settings.
@@ -31,6 +55,7 @@ export function formatDateTimeFromString(
 	const {
 		customFormat = null,
 		includeTime = false,
+		includeTimezone = false,
 		separator = ' / ',
 		timezone = undefined,
 	} = options;
@@ -46,7 +71,11 @@ export function formatDateTimeFromString(
 				: ''
 		}`;
 
-	return dateI18n( format, utcDateTime, timezone );
+	const formatted = dateI18n( format, utcDateTime, timezone );
+
+	return includeTimezone
+		? `${ formatted } ${ getTimezoneLabel( utcDateTime, timezone ) }`
+		: formatted;
 }
 
 /**
@@ -63,6 +92,7 @@ export function formatDateTimeFromTimestamp(
 	const {
 		customFormat = null,
 		includeTime = false,
+		includeTimezone = false,
 		separator = ' / ',
 		timezone = undefined,
 	} = options;
@@ -78,7 +108,11 @@ export function formatDateTimeFromTimestamp(
 				: ''
 		}`;
 
-	return dateI18n( format, utcDateTime, timezone );
+	const formatted = dateI18n( format, utcDateTime, timezone );
+
+	return includeTimezone
+		? `${ formatted } ${ getTimezoneLabel( utcDateTime, timezone ) }`
+		: formatted;
 }
 
 const dayInMs = 86400000;

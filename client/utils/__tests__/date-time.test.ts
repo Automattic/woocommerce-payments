@@ -194,6 +194,64 @@ describe( 'Date/Time Formatting', () => {
 	} );
 } );
 
+describe( 'The name of the timezone', () => {
+	let dateFormatter: typeof import( 'wcpay/utils/date-time' );
+	let setSiteTimezone: ReturnType< typeof createSiteTimezoneSetter >;
+	let restoreSettings: () => void;
+
+	beforeAll( () => {
+		jest.isolateModules( () => {
+			setSiteTimezone = createSiteTimezoneSetter();
+			dateFormatter = jest.requireActual( 'wcpay/utils/date-time' );
+		} );
+	} );
+
+	beforeEach( () => {
+		restoreSettings = overrideProperty( window, 'wcpaySettings', {
+			dateFormat: 'Y-m-d',
+			timeFormat: 'H:i',
+		} );
+	} );
+
+	afterEach( () => restoreSettings() );
+
+	// The abbreviation in the settings is the one of today, which can be another one than that of the date.
+	it.each( [
+		[ 'America/New_York', -4, 'EDT', '2026-12-31 / 08:15 EST' ],
+		[ 'America/Sao_Paulo', -3, '-03', '2026-12-31 / 10:15 UTC-3' ],
+		[ '', 5.5, '', '2026-12-31 / 18:45 UTC+5:30' ],
+		[ '', 0, '', '2026-12-31 / 13:15 UTC' ],
+	] )(
+		'follows the time on a site with the timezone "%s" and the offset %d',
+		( string, offset, abbr, expected ) => {
+			setSiteTimezone( { string, offset, abbr } );
+
+			expect(
+				dateFormatter.formatDateTimeFromString( '2026-12-31 13:15:00', {
+					includeTime: true,
+					includeTimezone: true,
+				} )
+			).toBe( expected );
+		}
+	);
+
+	it( 'is the one of summer for a time in summer', () => {
+		setSiteTimezone( {
+			string: 'America/New_York',
+			offset: -5,
+			abbr: 'EST',
+		} );
+
+		expect(
+			// July 1, 2026, 13:15 UTC.
+			dateFormatter.formatDateTimeFromTimestamp( 1782911700, {
+				includeTime: true,
+				includeTimezone: true,
+			} )
+		).toBe( '2026-07-01 / 09:15 EDT' );
+	} );
+} );
+
 describe( 'formatPayoutDate', () => {
 	let dateFormatter: typeof import( 'wcpay/utils/date-time' );
 	let restoreSettings: () => void;
