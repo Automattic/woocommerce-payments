@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 class WC_Payments_Payment_Request_Session {
 	/**
 	 * Nonce action that lets product-page requests use their own isolated tokenized cart session.
-	 * It lives here because this class loads even when WC_Payments::init() bails early.
+	 * It lives here because this class loads even when WooCommerce is missing or too old.
 	 */
 	const TOKENIZED_CART_SESSION_NONCE_ACTION = 'woopayments_tokenized_cart_session_nonce';
 

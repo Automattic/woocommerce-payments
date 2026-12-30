@@ -178,10 +178,6 @@ export const getIsWCPaySubscriptionsEligible = ( state ) => {
 	return getSettings( state ).is_wcpay_subscriptions_eligible || false;
 };
 
-export const getIsSubscriptionsPluginActive = ( state ) => {
-	return getSettings( state ).is_subscriptions_plugin_active || false;
-};
-
 export const getIsWooPayEnabled = ( state ) => {
 	return getSettings( state ).is_woopay_enabled || false;
 };
