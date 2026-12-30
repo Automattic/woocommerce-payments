@@ -46,13 +46,7 @@ class GetFeesSummary extends AbstractWCPayAbility implements AbilityDefinition {
 			'input_schema'        => [
 				'type'                 => 'object',
 				'default'              => (object) [],
-				'properties'           => [
-					'date_before'         => [ 'type' => 'string' ],
-					'date_after'          => [ 'type' => 'string' ],
-					'date_between'        => [
-						'type'  => 'array',
-						'items' => [ 'type' => 'string' ],
-					],
+				'properties'           => self::get_date_filter_properties() + [
 					'match'               => [ 'type' => 'string' ],
 					'deposit_id'          => [ 'type' => 'string' ],
 					'payment_method_type' => [ 'type' => 'string' ],
@@ -84,7 +78,7 @@ class GetFeesSummary extends AbstractWCPayAbility implements AbilityDefinition {
 	 * @return array|\WP_Error
 	 */
 	public static function execute( $input = null ) {
-		$input = is_array( $input ) ? $input : [];
+		$input = self::read_date_filters( $input );
 
 		return AbilitiesRegistrar::delegate_to_rest_controller(
 			'GET',

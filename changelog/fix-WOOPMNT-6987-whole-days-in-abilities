@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Read a plain day in the date filters of the WooPayments abilities as a whole day in the store's timezone, and a payout's day as a whole day in UTC.

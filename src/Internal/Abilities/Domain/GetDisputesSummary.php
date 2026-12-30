@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @see \WC_REST_Payments_Disputes_Controller::get_disputes_summary()
  */
-class GetDisputesSummary implements AbilityDefinition {
+class GetDisputesSummary extends AbstractWCPayAbility implements AbilityDefinition {
 
 	/**
 	 * Return the ability name.
@@ -44,15 +44,9 @@ class GetDisputesSummary implements AbilityDefinition {
 			'input_schema'        => [
 				'type'                 => 'object',
 				'default'              => (object) [],
-				'properties'           => [
+				'properties'           => self::get_date_filter_properties() + [
 					'match'             => [ 'type' => 'string' ],
 					'store_currency_is' => [ 'type' => 'string' ],
-					'date_before'       => [ 'type' => 'string' ],
-					'date_after'        => [ 'type' => 'string' ],
-					'date_between'      => [
-						'type'  => 'array',
-						'items' => [ 'type' => 'string' ],
-					],
 					'search'            => [
 						'type'  => 'array',
 						'items' => [ 'type' => 'string' ],
@@ -91,6 +85,6 @@ class GetDisputesSummary implements AbilityDefinition {
 	 * @return array|\WP_Error
 	 */
 	public static function execute( $input = null ) {
-		return AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/disputes/summary', is_array( $input ) ? $input : [] );
+		return AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/disputes/summary', self::read_date_filters( $input ) );
 	}
 }

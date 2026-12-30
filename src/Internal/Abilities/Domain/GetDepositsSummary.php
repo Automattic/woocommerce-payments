@@ -21,7 +21,12 @@ defined( 'ABSPATH' ) || exit;
  *
  * @see \WC_REST_Payments_Deposits_Controller::get_deposits_summary()
  */
-class GetDepositsSummary implements AbilityDefinition {
+class GetDepositsSummary extends AbstractWCPayAbility implements AbilityDefinition {
+
+	/**
+	 * A bank payout has a day and no time, stored as midnight UTC.
+	 */
+	protected const HAS_CALENDAR_DAYS = true;
 
 	/**
 	 * Return the ability name.
@@ -45,15 +50,9 @@ class GetDepositsSummary implements AbilityDefinition {
 			'input_schema'        => [
 				'type'                 => 'object',
 				'default'              => (object) [],
-				'properties'           => [
+				'properties'           => self::get_date_filter_properties() + [
 					'match'             => [ 'type' => 'string' ],
 					'store_currency_is' => [ 'type' => 'string' ],
-					'date_before'       => [ 'type' => 'string' ],
-					'date_after'        => [ 'type' => 'string' ],
-					'date_between'      => [
-						'type'  => 'array',
-						'items' => [ 'type' => 'string' ],
-					],
 					'status_is'         => [
 						'type'        => 'string',
 						'description' => 'Payout status (paid|pending|in_transit|canceled|failed).',
@@ -88,6 +87,6 @@ class GetDepositsSummary implements AbilityDefinition {
 	 * @return array|\WP_Error
 	 */
 	public static function execute( $input = null ) {
-		return AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/deposits/summary', is_array( $input ) ? $input : [] );
+		return AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/deposits/summary', self::read_date_filters( $input ) );
 	}
 }

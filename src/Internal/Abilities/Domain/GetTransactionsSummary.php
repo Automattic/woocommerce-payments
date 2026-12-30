@@ -21,7 +21,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @see \WC_REST_Payments_Transactions_Controller::get_transactions_summary()
  */
-class GetTransactionsSummary implements AbilityDefinition {
+class GetTransactionsSummary extends AbstractWCPayAbility implements AbilityDefinition {
 
 	/**
 	 * Return the ability name.
@@ -45,23 +45,10 @@ class GetTransactionsSummary implements AbilityDefinition {
 			'input_schema'        => [
 				'type'                 => 'object',
 				'default'              => (object) [],
-				'properties'           => [
+				'properties'           => self::get_date_filter_properties() + [
 					'match'                => [
 						'type'        => 'string',
 						'description' => 'Filter join mode (any|all).',
-					],
-					'date_before'          => [
-						'type'        => 'string',
-						'description' => 'ISO-8601 date upper bound.',
-					],
-					'date_after'           => [
-						'type'        => 'string',
-						'description' => 'ISO-8601 date lower bound.',
-					],
-					'date_between'         => [
-						'type'        => 'array',
-						'items'       => [ 'type' => 'string' ],
-						'description' => 'Two-element ISO date range [start, end].',
 					],
 					'type_is'              => [
 						'type'        => 'string',
@@ -110,6 +97,6 @@ class GetTransactionsSummary implements AbilityDefinition {
 	 * @return array|\WP_Error
 	 */
 	public static function execute( $input = null ) {
-		return AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/transactions/summary', is_array( $input ) ? $input : [] );
+		return AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/transactions/summary', self::read_date_filters( $input ) );
 	}
 }
