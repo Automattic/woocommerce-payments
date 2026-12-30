@@ -74,7 +74,7 @@ const FileEvidence: React.FC< {
 			link.download = file.filename;
 			link.click();
 		} catch ( exception ) {
-			createNotice(
+			void createNotice(
 				'error',
 				__( 'Error downloading file', 'woocommerce-payments' )
 			);

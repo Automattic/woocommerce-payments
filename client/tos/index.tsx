@@ -35,5 +35,5 @@ function renderTosModal() {
 if ( wcpay_tos_settings.tosAgreementRequired ) {
 	renderTosModal();
 } else {
-	maybeTrackStripeConnected();
+	void maybeTrackStripeConnected();
 }

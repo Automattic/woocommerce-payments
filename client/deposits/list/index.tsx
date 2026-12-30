@@ -265,13 +265,13 @@ export const DepositsList = (): JSX.Element => {
 			totalRows < confirmThreshold ||
 			window.confirm( confirmMessage )
 		) {
-			requestReportExport( {
+			void requestReportExport( {
 				exportRequestURL,
 				exportFileAvailabilityEndpoint: payoutsDownloadEndpoint,
 				userEmail,
 			} );
 
-			createNotice(
+			void createNotice(
 				'success',
 				sprintf(
 					__(

@@ -31,7 +31,7 @@ export const useDisputeReadinessActions = (): DisputeReadinessActions => {
 		invalidateResolutionForStoreSelector,
 	} = useDispatch( store );
 	const refreshDisputeReadiness = useCallback( () => {
-		invalidateResolutionForStoreSelector( 'getDisputeReadiness' );
+		void invalidateResolutionForStoreSelector( 'getDisputeReadiness' );
 	}, [ invalidateResolutionForStoreSelector ] );
 
 	return {
