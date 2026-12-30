@@ -168,17 +168,30 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( $params['is_shopper_tracking_enabled'] );
 	}
 
-	public function test_shopper_tracking_config_is_disabled_when_store_opts_out(): void {
+	/**
+	 * @dataProvider provider_values_without_consent
+	 */
+	public function test_shopper_tracking_config_is_disabled_without_store_consent( ?string $saved_value ): void {
 		$is_woopay_eligible   = true;
 		$is_account_connected = true;
 		$this->setup_woopay_environment( $is_woopay_eligible, $is_account_connected );
-		update_option( 'woocommerce_allow_tracking', 'no' );
+		delete_option( 'woocommerce_allow_tracking' );
+		if ( null !== $saved_value ) {
+			update_option( 'woocommerce_allow_tracking', $saved_value );
+		}
 
 		$config = $this->tracker->add_tracking_config_to_payment_fields( [] );
 		$params = $this->tracker->add_tracking_config_to_express_checkout( [] );
 
 		$this->assertFalse( $config['isShopperTrackingEnabled'] );
 		$this->assertFalse( $params['is_shopper_tracking_enabled'] );
+	}
+
+	public function provider_values_without_consent(): array {
+		return [
+			'opted out'   => [ 'no' ],
+			'never saved' => [ null ],
+		];
 	}
 
 	public function test_ajax_tracks_records_each_batched_event(): void {

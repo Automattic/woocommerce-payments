@@ -308,7 +308,7 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 		 *
 		 * @param bool $enabled Whether shopper tracking is enabled.
 		 */
-		if ( ! apply_filters( 'wcpay_shopper_tracking_enabled', 'no' !== get_option( 'woocommerce_allow_tracking', '' ) ) ) {
+		if ( ! apply_filters( 'wcpay_shopper_tracking_enabled', 'yes' === get_option( 'woocommerce_allow_tracking' ) ) ) {
 			return false;
 		}
 
