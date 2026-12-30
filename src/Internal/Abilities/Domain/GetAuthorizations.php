@@ -103,6 +103,8 @@ class GetAuthorizations extends AbstractWCPayAbility implements AbilityDefinitio
 			$input
 		);
 
+		$response = self::add_total_count( $response, '/wc/v3/payments/authorizations/summary', $input );
+
 		return self::wrap_paginated_response( $response, 'authorizations', $input['page'], $input['per_page'] );
 	}
 }
