@@ -122,6 +122,135 @@ export const getCurrentBaseFee = (
 		: accountFees.base;
 };
 
+const getEffectiveBaseFee = (
+	accountFees: FeeStructure
+): { fee: BaseFee; discount?: number } => {
+	const baseFee = accountFees.base;
+	const discountFee = accountFees.discount[ 0 ];
+	if ( ! discountFee ) {
+		return { fee: baseFee };
+	}
+	const { discount } = discountFee;
+	if ( discount ) {
+		return {
+			fee: {
+				percentage_rate: baseFee.percentage_rate * ( 1 - discount ),
+				fixed_rate: baseFee.fixed_rate * ( 1 - discount ),
+				currency: baseFee.currency,
+			},
+			discount,
+		};
+	}
+	return {
+		fee: {
+			percentage_rate: discountFee.percentage_rate,
+			fixed_rate: discountFee.fixed_rate,
+			currency: baseFee.currency,
+		},
+	};
+};
+
+const hasFees = ( fee: BaseFee ): boolean =>
+	fee.fixed_rate > 0.0 || fee.percentage_rate > 0.0;
+
+const getFeeDocsInfo = (): { docsUrl: string; isCountryDocsUrl: boolean } => {
+	// Use Stripe account country, not connect.country (onboarding store address).
+	const country = wcpaySettings?.accountStatus?.country;
+	const countryFeeDocsUrl = country
+		? getCountryFeeDocsUrl( country )
+		: undefined;
+	return {
+		docsUrl: countryFeeDocsUrl || countryFeeDocsBaseLink,
+		isCountryDocsUrl: !! countryFeeDocsUrl,
+	};
+};
+
+interface AdditionalMethodFee {
+	id: 'international' | 'currency-conversion';
+	label: string;
+	fee: string;
+}
+
+interface MethodFeeDetails {
+	summary: string;
+	baseFee: string;
+	additionalFees: AdditionalMethodFee[];
+	docsUrl: string;
+	isCountryDocsUrl: boolean;
+}
+
+export const getMethodFeeDetails = (
+	accountFees: FeeStructure
+): MethodFeeDetails => {
+	const { fee: effectiveBaseFee, discount } =
+		getEffectiveBaseFee( accountFees );
+	const discountAdjustedFeeRate = discount ? 1 - discount : 1;
+
+	const additionalFees: AdditionalMethodFee[] = [];
+	if ( hasFees( accountFees.additional ) && discountAdjustedFeeRate > 0 ) {
+		additionalFees.push( {
+			id: 'international',
+			label: __(
+				'International payment method fee',
+				'woocommerce-payments'
+			),
+			fee: getFeeDescriptionString(
+				accountFees.additional,
+				discountAdjustedFeeRate
+			),
+		} );
+	}
+	if ( hasFees( accountFees.fx ) ) {
+		additionalFees.push( {
+			id: 'currency-conversion',
+			label: __( 'Currency conversion fee', 'woocommerce-payments' ),
+			fee: getFeeDescriptionString( accountFees.fx ),
+		} );
+	}
+
+	return {
+		summary: sprintf(
+			/* translators: %1: Percentage part of the fee. %2: Fixed part of the fee */
+			__( 'From %1$f%% + %2$s', 'woocommerce-payments' ),
+			formatFee( effectiveBaseFee.percentage_rate ),
+			formatCurrency(
+				effectiveBaseFee.fixed_rate,
+				effectiveBaseFee.currency
+			)
+		),
+		baseFee:
+			getFeeDescriptionString( effectiveBaseFee ) ||
+			sprintf( '%1$f%%', formatFee( 0 ) ),
+		additionalFees,
+		...getFeeDocsInfo(),
+	};
+};
+
+export const formatFeeDocsLink = (
+	{ isCountryDocsUrl }: { isCountryDocsUrl: boolean },
+	link: React.ReactElement
+): React.ReactNode =>
+	interpolateComponents( {
+		mixedString: isCountryDocsUrl
+			? sprintf(
+					/* translators: %s: WooPayments */
+					__(
+						'{{linkToStripePage}}Learn more{{/linkToStripePage}} about %s Fees in your country',
+						'woocommerce-payments'
+					),
+					'WooPayments'
+				)
+			: sprintf(
+					/* translators: %s: WooPayments */
+					__(
+						'{{linkToStripePage}}Learn more{{/linkToStripePage}} about %s Fees',
+						'woocommerce-payments'
+					),
+					'WooPayments'
+				),
+		components: { linkToStripePage: link },
+	} );
+
 export const formatMethodFeesTooltip = (
 	accountFees?: FeeStructure
 ): JSX.Element => {
@@ -145,21 +274,7 @@ export const formatMethodFeesTooltip = (
 		currency: accountFees.base.currency,
 	};
 
-	const hasFees = ( fee: BaseFee ): boolean => {
-		return fee.fixed_rate > 0.0 || fee.percentage_rate > 0.0;
-	};
-
-	// The fees above this link come from the Stripe account, so the link has to
-	// describe the account's country. Not `connect.country` — that namespace is
-	// the onboarding form's data (country, availableCountries, availableStates),
-	// where the store address is the only country signal available because no
-	// account exists yet.
-	const country = wcpaySettings?.accountStatus?.country;
-	const countryFeeDocsUrl = country
-		? getCountryFeeDocsUrl( country )
-		: undefined;
-	// Use the un-anchored fees page when the country has no documented section.
-	const feeDocsUrl = countryFeeDocsUrl || countryFeeDocsBaseLink;
+	const docsInfo = getFeeDocsInfo();
 
 	return (
 		<div className={ 'wcpay-fees-tooltip' }>
@@ -211,36 +326,13 @@ export const formatMethodFeesTooltip = (
 					{ getFeeDescriptionString( total ) }
 				</div>
 			</div>
-			{ /* No country gate: an account whose country is unknown still gets
-			     the un-anchored fees page, the same as a country the page has
-			     no section for. Fees are on screen either way. */ }
 			<div className="wcpay-fees-tooltip__hint-text">
 				<span>
-					{ interpolateComponents( {
-						mixedString: countryFeeDocsUrl
-							? sprintf(
-									/* translators: %s: WooPayments */
-									__(
-										'{{linkToStripePage}}Learn more{{/linkToStripePage}} about %s Fees in your country',
-										'woocommerce-payments'
-									),
-									'WooPayments'
-								)
-							: sprintf(
-									/* translators: %s: WooPayments */
-									__(
-										'{{linkToStripePage}}Learn more{{/linkToStripePage}} about %s Fees',
-										'woocommerce-payments'
-									),
-									'WooPayments'
-								),
-						components: {
-							linkToStripePage: (
-								// @ts-expect-error: children is provided when interpolating the component
-								<ExternalLink href={ feeDocsUrl } />
-							),
-						},
-					} ) }
+					{ formatFeeDocsLink(
+						docsInfo,
+						// @ts-expect-error: children is provided when interpolating the component
+						<ExternalLink href={ docsInfo.docsUrl } />
+					) }
 				</span>
 			</div>
 		</div>
@@ -371,7 +463,7 @@ export const getDiscountBadgeText = ( discountFee: DiscountFee ): string => {
 		return '';
 	}
 
-	const discountPercentage = formatFee( discountFee.discount );
+	const discountPercentage = String( formatFee( discountFee.discount ) );
 
 	if ( discountFee.end_time ) {
 		return sprintf(
@@ -394,7 +486,7 @@ export const getDiscountTooltipText = ( discountFee: DiscountFee ): string => {
 		return '';
 	}
 
-	const discountPercentage = formatFee( discountFee.discount );
+	const discountPercentage = String( formatFee( discountFee.discount ) );
 	const currencyCode = discountFee.volume_currency ?? discountFee.currency;
 
 	if ( discountFee.volume_allowance && discountFee.end_time ) {

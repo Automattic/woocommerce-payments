@@ -27,6 +27,18 @@ jest.mock( 'wcpay/tracks', () => ( {
 	recordEvent: jest.fn(),
 } ) );
 
+let mockSavedRecord: Record< string, unknown > | undefined;
+jest.mock( '@wordpress/core-data', () => ( {
+	useEntityRecord: ( kind: string, name: string, id: string ) => ( {
+		record:
+			kind === 'woo_settings_payments' &&
+			name === 'woopayments' &&
+			id === 'woopayments'
+				? mockSavedRecord
+				: undefined,
+	} ),
+} ) );
+
 describe( 'ConnectionDetails', () => {
 	const originalWcpaySettings = ( global as Record< string, unknown > )
 		.wcpaySettings;
@@ -51,13 +63,15 @@ describe( 'ConnectionDetails', () => {
 
 	afterEach( () => {
 		jest.clearAllMocks();
+		mockSavedRecord = undefined;
 		( global as Record< string, unknown > ).wcpaySettings =
 			originalWcpaySettings;
 		( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
 			originalConfig;
 	} );
 
-	it( 'shows Live status and confirms before switching to test mode', async () => {
+	it( 'shows Live status and confirms before enabling test mode', async () => {
+		mockSavedRecord = { is_test_mode_enabled: false };
 		const onChange = jest.fn();
 		render(
 			<ConnectionDetails
@@ -77,9 +91,10 @@ describe( 'ConnectionDetails', () => {
 			screen.getByRole( 'link', { name: 'View payouts' } )
 		).toHaveAttribute( 'href', 'https://example.com/payouts' );
 
-		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Switch to test mode' } )
-		);
+		const switchButton = screen.getByRole( 'button', {
+			name: 'Switch to test mode',
+		} );
+		await userEvent.click( switchButton );
 		expect( onChange ).not.toHaveBeenCalled();
 		expect(
 			screen.getByText( 'Are you sure you want to enable test mode?' )
@@ -94,9 +109,7 @@ describe( 'ConnectionDetails', () => {
 			{ source: 'wcadmin-settings-screen' }
 		);
 
-		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Switch to test mode' } )
-		);
+		await userEvent.click( switchButton );
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Enable' } )
 		);
@@ -106,9 +119,14 @@ describe( 'ConnectionDetails', () => {
 		expect( onChange ).toHaveBeenCalledWith( {
 			is_test_mode_enabled: true,
 		} );
+		expect( speak ).toHaveBeenCalledWith(
+			'WooPayments is still accepting real payments. Save changes to switch to test mode.',
+			'polite'
+		);
 	} );
 
-	it( 'switches from test mode to live mode directly and records the event', async () => {
+	it( 'switches to live mode directly without confirmation and announces pending save', async () => {
+		mockSavedRecord = { is_test_mode_enabled: true };
 		const onChange = jest.fn();
 		render(
 			<ConnectionDetails
@@ -132,68 +150,121 @@ describe( 'ConnectionDetails', () => {
 		expect( onChange ).toHaveBeenCalledWith( {
 			is_test_mode_enabled: false,
 		} );
+		expect( speak ).toHaveBeenCalledWith(
+			'WooPayments is still in test mode. Save changes to switch to live mode.',
+			'polite'
+		);
+	} );
+
+	it( 'keeps the badge on the saved mode while a switch is pending and allows cancelling it', async () => {
+		mockSavedRecord = { is_test_mode_enabled: false };
+		const draft = { is_test_mode_enabled: true };
+		const onChange = jest.fn();
+
+		const { rerender } = render(
+			<ConnectionDetails data={ draft } onChange={ onChange } />
+		);
+		expect( screen.getByText( 'Live' ) ).toBeInTheDocument();
+		expect(
+			screen.getByText(
+				'WooPayments is still accepting real payments. Save changes to switch to test mode.'
+			)
+		).toBeInTheDocument();
+
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Cancel switch' } )
+		);
+		expect( onChange ).toHaveBeenCalledWith( {
+			is_test_mode_enabled: false,
+		} );
+		expect( speak ).toHaveBeenCalledWith(
+			'Mode switch cancelled.',
+			'polite'
+		);
+
+		rerender( <ConnectionStatusBadge /> );
+		expect( screen.getByText( 'Live' ) ).toBeInTheDocument();
 	} );
 
 	it.each( [
-		[
-			'test accounts',
-			{ is_test_mode_onboarding: true, is_test_mode_enabled: true },
-			false,
-		],
-		[
-			'development mode',
-			{ is_dev_mode_enabled: true, is_test_mode_enabled: true },
-			true,
-		],
-	] )(
-		'locks switching for %s and renders Test badge',
-		async ( unused, item, expectDevModeHint ) => {
-			const { rerender } = render(
-				<ConnectionStatusBadge item={ item } />
-			);
-			expect( screen.getByText( 'Test' ) ).toBeInTheDocument();
+		[ 'before the saved settings load', undefined ],
+		[ 'when the saved settings have no mode', { id: 'woopayments' } ],
+	] )( 'shows no status %s', ( scenario, savedRecord ) => {
+		mockSavedRecord = savedRecord;
+		const { container } = render( <ConnectionStatusBadge /> );
+		expect( container ).toBeEmptyDOMElement();
+	} );
 
-			const onChange = jest.fn();
-			rerender(
-				<ConnectionDetails data={ item } onChange={ onChange } />
-			);
-			const button = screen.getByRole( 'button', {
-				name: 'Switch to live mode',
-			} );
-			expect( button ).toHaveAttribute( 'aria-disabled', 'true' );
-			if ( expectDevModeHint ) {
-				expect( button ).toHaveAttribute(
-					'aria-describedby',
-					'wcpay-settings-screen-dev-mode-hint'
-				);
-				expect(
-					screen.getByText(
-						'Dev mode is active, so test mode cannot be disabled.'
-					)
-				).toBeInTheDocument();
-			} else {
-				expect( button ).not.toHaveAttribute( 'aria-describedby' );
-			}
-			await userEvent.click( button );
-			expect( onChange ).not.toHaveBeenCalled();
-		}
-	);
+	it( 'locks switching for test accounts and renders Test badge', async () => {
+		const item = {
+			is_test_mode_onboarding: true,
+			is_test_mode_enabled: true,
+		};
+		mockSavedRecord = item;
 
-	it( 'shows Live copy when dev mode is active but wcpay_test_mode forces live payments', () => {
+		const { rerender } = render( <ConnectionStatusBadge /> );
+		expect( screen.getByText( 'Test' ) ).toBeInTheDocument();
+
+		const onChange = jest.fn();
+		rerender( <ConnectionDetails data={ item } onChange={ onChange } /> );
+		const switchButton = screen.getByRole( 'button', {
+			name: 'Switch to live mode',
+		} );
+		expect( switchButton ).toHaveAttribute( 'aria-disabled', 'true' );
+		await userEvent.click( switchButton );
+		expect( onChange ).not.toHaveBeenCalled();
+	} );
+
+	it( 'explains why test mode is locked in development mode', () => {
+		const item = {
+			is_dev_mode_enabled: true,
+			is_test_mode_onboarding: true,
+			is_test_mode_enabled: true,
+		};
+		mockSavedRecord = item;
+		render( <ConnectionDetails data={ item } onChange={ jest.fn() } /> );
+
+		const switchButton = screen.getByRole( 'button', {
+			name: 'Switch to live mode',
+		} );
+		expect( switchButton ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( switchButton ).toHaveAccessibleDescription(
+			'Dev mode is active, so test mode cannot be disabled.'
+		);
+	} );
+
+	it( 'shows no payment or payout status when they could not be loaded', () => {
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: { error: true },
+		};
+
 		render(
 			<ConnectionDetails
-				data={ {
-					is_dev_mode_enabled: true,
-					is_test_mode_enabled: false,
-					deposit_status: 'enabled',
-				} }
+				data={ { is_test_mode_enabled: false, deposit_status: '' } }
 				onChange={ jest.fn() }
 			/>
 		);
 
-		expect( screen.getByText( 'Live' ) ).toBeInTheDocument();
+		expect( screen.queryByText( 'Restricted' ) ).not.toBeInTheDocument();
+		expect( screen.queryByText( 'Active' ) ).not.toBeInTheDocument();
 		expect(
-			screen.getByText( 'WooPayments is accepting real payments.' )
+			screen.getAllByText(
+				'This status couldn’t be loaded. Refresh the page to try again.'
+			)
+		).toHaveLength( 2 );
+	} );
+
+	it( 'falls back to the account’s payout status when the setting is empty', () => {
+		render(
+			<ConnectionDetails
+				data={ { is_test_mode_enabled: false, deposit_status: '' } }
+				onChange={ jest.fn() }
+			/>
+		);
+
+		expect( screen.getAllByText( 'Active' ) ).toHaveLength( 2 );
+		expect(
+			screen.getByText( 'Payouts are sent to your bank account.' )
 		).toBeInTheDocument();
 	} );
 
@@ -221,78 +292,6 @@ describe( 'ConnectionDetails', () => {
 		).toHaveLength( 2 );
 	} );
 
-	it.each( [
-		[
-			'Live to Test',
-			false,
-			true,
-			'Live',
-			'Test',
-			'WooPayments is still accepting real payments. Save changes to switch to test mode.',
-		],
-		[
-			'Test to Live',
-			true,
-			false,
-			'Test',
-			'Live',
-			'WooPayments is still in test mode. Save changes to switch to live mode.',
-		],
-	] )(
-		'keeps the saved status while a %s switch is unsaved and allows cancelling',
-		async (
-			unused,
-			savedIsTest,
-			draftIsTest,
-			savedBadge,
-			hiddenBadge,
-			expectedCopy
-		) => {
-			const registry = createRegistry();
-			const saved = {
-				id: 'woopayments',
-				is_test_mode_enabled: savedIsTest,
-				deposit_status: 'enabled',
-			};
-			registry.registerStore( 'core', {
-				reducer: () => ( {} ),
-				selectors: {
-					getEntityRecord: () => saved,
-					isSavingEntityRecord: () => false,
-					getLastEntitySaveError: () => null,
-				},
-			} );
-
-			const onChange = jest.fn();
-			render(
-				<RegistryProvider value={ registry }>
-					<ConnectionDetails
-						data={ {
-							is_test_mode_enabled: draftIsTest,
-							deposit_status: 'enabled',
-						} }
-						onChange={ onChange }
-					/>
-				</RegistryProvider>
-			);
-
-			expect( screen.getByText( savedBadge ) ).toBeInTheDocument();
-			expect( screen.queryByText( hiddenBadge ) ).not.toBeInTheDocument();
-			expect( screen.getByText( expectedCopy ) ).toBeInTheDocument();
-
-			await userEvent.click(
-				screen.getByRole( 'button', { name: 'Cancel switch' } )
-			);
-			expect( onChange ).toHaveBeenCalledWith( {
-				is_test_mode_enabled: savedIsTest,
-			} );
-			expect( speak ).toHaveBeenCalledWith(
-				'Mode switch cancelled.',
-				'polite'
-			);
-		}
-	);
-
 	it( 're-fetches directly via apiFetch on save error without invalidating resolution, and ignores offline failures', async () => {
 		const registry = createRegistry();
 		const receiveEntityRecords = jest.fn( () => ( {
@@ -306,6 +305,7 @@ describe( 'ConnectionDetails', () => {
 			is_test_mode_enabled: false,
 			deposit_status: 'enabled',
 		};
+		mockSavedRecord = saved;
 		const freshRecord = { ...saved, is_test_mode_enabled: true };
 		( apiFetch as unknown as jest.Mock ).mockResolvedValueOnce(
 			freshRecord
@@ -328,7 +328,6 @@ describe( 'ConnectionDetails', () => {
 						}
 					: state,
 			selectors: {
-				getEntityRecord: () => saved,
 				isSavingEntityRecord: ( state: MockSaveState ) =>
 					state.isSaving,
 				getLastEntitySaveError: ( state: MockSaveState ) =>
@@ -375,7 +374,6 @@ describe( 'ConnectionDetails', () => {
 		);
 		expect( invalidateResolution ).not.toHaveBeenCalled();
 
-		// Offline re-fetch failure should not throw or invalidate the form.
 		( apiFetch as unknown as jest.Mock ).mockRejectedValueOnce(
 			new Error( 'Offline' )
 		);
@@ -403,7 +401,7 @@ describe( 'ConnectionDetails', () => {
 		expect( invalidateResolution ).not.toHaveBeenCalled();
 	} );
 
-	it( 'shows Disabled when the gateway is disabled and Unknown when account status lookup fails', () => {
+	it( 'shows Disabled when the gateway is disabled and hides payout status when account status lookup fails', () => {
 		( global as Record< string, unknown > ).wcpaySettings = {
 			accountStatus: { error: 'lookup_failed' },
 		};
@@ -422,7 +420,11 @@ describe( 'ConnectionDetails', () => {
 		expect(
 			screen.getByText( 'WooPayments is disabled at checkout.' )
 		).toBeInTheDocument();
-		expect( screen.getByText( 'Unknown' ) ).toBeInTheDocument();
+		expect(
+			screen.getByText(
+				'This status couldn’t be loaded. Refresh the page to try again.'
+			)
+		).toBeInTheDocument();
 		expect( screen.queryByText( 'Active' ) ).not.toBeInTheDocument();
 		expect( screen.queryByText( 'Restricted' ) ).not.toBeInTheDocument();
 	} );

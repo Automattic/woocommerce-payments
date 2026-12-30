@@ -49,8 +49,8 @@ describe( 'useReportsBalanceSummary', () => {
 			accountDefaultCurrency: 'USD',
 		} );
 		mockUseSelect.mockImplementation( ( mapSelect ) =>
-			mapSelect( ( storeName: string ) =>
-				storeName === STORE_NAME
+			mapSelect( ( store: { name: string } ) =>
+				store.name === STORE_NAME
 					? {
 							getReportsBalanceSummary,
 							getReportsBalanceSummaryError,

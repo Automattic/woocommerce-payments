@@ -1,11 +1,12 @@
 /**
  * External dependencies
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { ReactNode, useEffect, useRef, useState } from 'react';
 import { speak } from '@wordpress/a11y';
 import apiFetch from '@wordpress/api-fetch';
-import { Badge, Button, Link, Stack, Text } from '@wordpress/ui';
+import { useEntityRecord } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
+import { Badge, Button, Link, Stack, Text } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
 
 /**
@@ -21,35 +22,30 @@ import {
 	isTestModeLocked,
 } from './shared';
 
-type BadgeIntent =
-	'high' | 'medium' | 'low' | 'stable' | 'informational' | 'draft' | 'none';
-
-const useSavedSettingsState = () =>
+const useSaveState = () =>
 	useSelect( ( select ) => {
 		const core = select( 'core' ) as
 			| {
-					getEntityRecord?: (
-						...args: string[]
-					) => Settings | undefined;
 					isSavingEntityRecord?: ( ...args: string[] ) => boolean;
 					getLastEntitySaveError?: ( ...args: string[] ) => unknown;
 			  }
 			| undefined;
 		const entity = getEntityTuple();
 		return {
-			savedRecord: core?.getEntityRecord?.( ...entity ),
 			isSaving: Boolean( core?.isSavingEntityRecord?.( ...entity ) ),
 			savingError: core?.getLastEntitySaveError?.( ...entity ),
 		};
 	}, [] );
 
-/** Badge rendered in the collapsed `WooPayments connection` card header via DataForm `summary`. */
-export const ConnectionStatusBadge = ( { item }: { item: Settings } ) => {
-	const { savedRecord } = useSavedSettingsState();
-	const effectiveItem = savedRecord ?? item;
-	const isTest = isTestModeActive( effectiveItem );
+export const ConnectionStatusBadge = () => {
+	const { kind, recordId } = wcpaySettingsScreenConfig;
+	const { record } = useEntityRecord< Settings >( kind, recordId, recordId );
+	if ( typeof record?.is_test_mode_enabled !== 'boolean' ) {
+		return null;
+	}
+	const isTest = isTestModeActive( record );
 	return (
-		<Badge intent={ isTest ? 'medium' : 'stable' }>
+		<Badge intent={ isTest ? 'informational' : 'stable' }>
 			{ isTest
 				? __( 'Test', 'woocommerce-payments' )
 				: __( 'Live', 'woocommerce-payments' ) }
@@ -57,13 +53,32 @@ export const ConnectionStatusBadge = ( { item }: { item: Settings } ) => {
 	);
 };
 
-const StatusBadge = ( {
-	label,
-	intent,
-}: {
-	label: string;
-	intent: BadgeIntent;
-} ) => <Badge intent={ intent }>{ label }</Badge>;
+type Status = 'active' | 'restricted' | 'disabled' | 'unknown';
+
+const getStatus = ( isActive: boolean | undefined ): Status => {
+	if ( typeof isActive !== 'boolean' ) {
+		return 'unknown';
+	}
+	return isActive ? 'active' : 'restricted';
+};
+
+const statusBadges: Record<
+	Exclude< Status, 'unknown' >,
+	{ intent: 'stable' | 'high' | 'none'; label: () => string }
+> = {
+	active: {
+		intent: 'stable',
+		label: () => __( 'Active', 'woocommerce-payments' ),
+	},
+	restricted: {
+		intent: 'high',
+		label: () => __( 'Restricted', 'woocommerce-payments' ),
+	},
+	disabled: {
+		intent: 'none',
+		label: () => __( 'Disabled', 'woocommerce-payments' ),
+	},
+};
 
 const StatusRow = ( {
 	label,
@@ -72,9 +87,9 @@ const StatusRow = ( {
 	action,
 }: {
 	label: string;
-	badge: React.ReactNode;
-	description: React.ReactNode;
-	action?: React.ReactNode;
+	badge?: ReactNode;
+	description: ReactNode;
+	action?: ReactNode;
 } ) => {
 	const content = (
 		<Stack
@@ -83,9 +98,7 @@ const StatusRow = ( {
 			className="wcpay-settings-screen__item-group-text"
 		>
 			<Stack direction="row" align="center" gap="sm">
-				<Text className="wcpay-settings-screen__item-label">
-					{ label }
-				</Text>
+				<Text variant="heading-md">{ label }</Text>
 				{ badge }
 			</Stack>
 			<Text
@@ -117,6 +130,35 @@ const StatusRow = ( {
 	);
 };
 
+const AccountStatusRow = ( {
+	label,
+	status,
+	children,
+}: {
+	label: string;
+	status: Status;
+	children: ReactNode;
+} ) => (
+	<StatusRow
+		label={ label }
+		badge={
+			status !== 'unknown' ? (
+				<Badge intent={ statusBadges[ status ].intent }>
+					{ statusBadges[ status ].label() }
+				</Badge>
+			) : undefined
+		}
+		description={
+			status === 'unknown'
+				? __(
+						'This status couldn’t be loaded. Refresh the page to try again.',
+						'woocommerce-payments'
+					)
+				: children
+		}
+	/>
+);
+
 /**
  * Expanded body of the `WooPayments connection` card: connection mode, accepting payments, and
  * receiving payouts. Uses a semantic list with `@wordpress/ui` primitives until `ItemGroup` ships
@@ -124,7 +166,14 @@ const StatusRow = ( {
  */
 export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 	const [ isTestModeModalOpen, setTestModeModalOpen ] = useState( false );
-	const { savedRecord, isSaving, savingError } = useSavedSettingsState();
+	const { kind, recordId, payoutsUrl, overviewUrl } =
+		wcpaySettingsScreenConfig;
+	const { record: savedRecord } = useEntityRecord< Settings >(
+		kind,
+		recordId,
+		recordId
+	);
+	const { isSaving, savingError } = useSaveState();
 	const coreDispatch = useDispatch( 'core' ) as
 		| {
 				receiveEntityRecords?: (
@@ -142,15 +191,19 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 	useEffect( () => {
 		let cancelled = false;
 		if ( wasSavingRef.current && ! isSaving && savingError ) {
-			const [ kind, name, recordId ] = getEntityTuple();
+			const [ entityKind, entityName, entityRecordId ] = getEntityTuple();
 			const baseURL = wcpaySettingsScreenConfig?.baseURL;
 			if ( baseURL && coreDispatch?.receiveEntityRecords ) {
-				apiFetch< Settings >( { path: `${ baseURL }/${ recordId }` } )
+				apiFetch< Settings >( {
+					path: `${ baseURL }/${ entityRecordId }`,
+				} )
 					.then( ( latest ) => {
 						if ( ! cancelled && latest ) {
-							coreDispatch.receiveEntityRecords?.( kind, name, [
-								latest,
-							] );
+							coreDispatch.receiveEntityRecords?.(
+								entityKind,
+								entityName,
+								[ latest ]
+							);
 						}
 					} )
 					.catch( () => {
@@ -176,24 +229,19 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 		| ( typeof wcpaySettings.accountStatus & { error?: unknown } )
 		| undefined;
 	const isGatewayDisabled = data.is_wcpay_enabled === false;
-	const hasAccountStatusError = Boolean( accountStatus?.error );
-	const hasPaymentsStatus =
-		! hasAccountStatusError &&
-		typeof accountStatus?.paymentsEnabled === 'boolean';
-	const paymentsEnabled =
-		hasPaymentsStatus && accountStatus?.paymentsEnabled === true;
-
-	const depositsStatus =
-		typeof data.deposit_status === 'string' && data.deposit_status !== ''
-			? data.deposit_status
-			: accountStatus?.deposits?.status;
-	const hasDepositsStatus =
-		! hasAccountStatusError &&
-		typeof depositsStatus === 'string' &&
-		depositsStatus !== '';
-	const payoutsEnabled = hasDepositsStatus && depositsStatus === 'enabled';
-
-	const { payoutsUrl, overviewUrl } = wcpaySettingsScreenConfig;
+	const paymentsStatus: Status = isGatewayDisabled
+		? 'disabled'
+		: getStatus(
+				accountStatus?.error
+					? undefined
+					: accountStatus?.paymentsEnabled
+			);
+	const depositStatus =
+		( typeof data.deposit_status === 'string' && data.deposit_status ) ||
+		( accountStatus?.error ? undefined : accountStatus?.deposits?.status );
+	const payoutsStatus = getStatus(
+		depositStatus ? depositStatus === 'enabled' : undefined
+	);
 	const overviewLink = overviewUrl && (
 		<Link href={ overviewUrl }>
 			{ __( 'View payments overview', 'woocommerce-payments' ) }
@@ -239,138 +287,6 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 		);
 	};
 
-	const getPaymentsRow = () => {
-		if ( isGatewayDisabled ) {
-			return {
-				badge: (
-					<StatusBadge
-						label={ __( 'Disabled', 'woocommerce-payments' ) }
-						intent="none"
-					/>
-				),
-				description: __(
-					'WooPayments is disabled at checkout.',
-					'woocommerce-payments'
-				),
-			};
-		}
-		if ( ! hasPaymentsStatus ) {
-			return {
-				badge: (
-					<StatusBadge
-						label={ __( 'Unknown', 'woocommerce-payments' ) }
-						intent="medium"
-					/>
-				),
-				description: (
-					<>
-						{ __(
-							'Unable to retrieve payment status.',
-							'woocommerce-payments'
-						) }{ ' ' }
-						{ overviewLink }
-					</>
-				),
-			};
-		}
-		if ( paymentsEnabled ) {
-			return {
-				badge: (
-					<StatusBadge
-						label={ __( 'Active', 'woocommerce-payments' ) }
-						intent="stable"
-					/>
-				),
-				description: __(
-					'Customers can pay at checkout.',
-					'woocommerce-payments'
-				),
-			};
-		}
-		return {
-			badge: (
-				<StatusBadge
-					label={ __( 'Restricted', 'woocommerce-payments' ) }
-					intent="high"
-				/>
-			),
-			description: (
-				<>
-					{ __(
-						'Payments are currently restricted.',
-						'woocommerce-payments'
-					) }{ ' ' }
-					{ overviewLink }
-				</>
-			),
-		};
-	};
-
-	const getPayoutsRow = () => {
-		if ( ! hasDepositsStatus ) {
-			return {
-				badge: (
-					<StatusBadge
-						label={ __( 'Unknown', 'woocommerce-payments' ) }
-						intent="medium"
-					/>
-				),
-				description: (
-					<>
-						{ __(
-							'Unable to retrieve payout status.',
-							'woocommerce-payments'
-						) }{ ' ' }
-						{ overviewLink }
-					</>
-				),
-			};
-		}
-		if ( payoutsEnabled ) {
-			return {
-				badge: (
-					<StatusBadge
-						label={ __( 'Active', 'woocommerce-payments' ) }
-						intent="stable"
-					/>
-				),
-				description: (
-					<>
-						{ __(
-							'Payouts are sent to your bank account.',
-							'woocommerce-payments'
-						) }{ ' ' }
-						{ payoutsUrl && (
-							<Link href={ payoutsUrl }>
-								{ __( 'View payouts', 'woocommerce-payments' ) }
-							</Link>
-						) }
-					</>
-				),
-			};
-		}
-		return {
-			badge: (
-				<StatusBadge
-					label={ __( 'Restricted', 'woocommerce-payments' ) }
-					intent="high"
-				/>
-			),
-			description: (
-				<>
-					{ __(
-						'Payouts are currently unavailable.',
-						'woocommerce-payments'
-					) }{ ' ' }
-					{ overviewLink }
-				</>
-			),
-		};
-	};
-
-	const paymentsRow = getPaymentsRow();
-	const payoutsRow = getPayoutsRow();
-
 	const getActionLabel = () => {
 		if ( isModeChangePending ) {
 			return __( 'Cancel switch', 'woocommerce-payments' );
@@ -382,11 +298,12 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 
 	return (
 		<>
-			{ /* eslint-disable-next-line jsx-a11y/no-redundant-roles -- Safari VoiceOver drops list semantics with list-style: none. */ }
+			{ /* `role="list"` keeps the list semantics that Safari drops from unstyled lists. */ }
+			{ /* eslint-disable-next-line jsx-a11y/no-redundant-roles */ }
 			<ul role="list" className="wcpay-settings-screen__item-group">
 				<StatusRow
 					label={ __( 'Connection status', 'woocommerce-payments' ) }
-					badge={ <ConnectionStatusBadge item={ data } /> }
+					badge={ <ConnectionStatusBadge /> }
 					description={ getConnectionDescription() }
 					action={
 						<Button
@@ -433,16 +350,61 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 						</Button>
 					}
 				/>
-				<StatusRow
+
+				<AccountStatusRow
 					label={ __( 'Accepting payments', 'woocommerce-payments' ) }
-					badge={ paymentsRow.badge }
-					description={ paymentsRow.description }
-				/>
-				<StatusRow
+					status={ paymentsStatus }
+				>
+					{ paymentsStatus === 'disabled' &&
+						__(
+							'WooPayments is disabled at checkout.',
+							'woocommerce-payments'
+						) }
+					{ paymentsStatus === 'active' &&
+						__(
+							'Customers can pay at checkout.',
+							'woocommerce-payments'
+						) }
+					{ paymentsStatus === 'restricted' && (
+						<>
+							{ __(
+								'Payments are currently restricted.',
+								'woocommerce-payments'
+							) }{ ' ' }
+							{ overviewLink }
+						</>
+					) }
+				</AccountStatusRow>
+				<AccountStatusRow
 					label={ __( 'Receiving payouts', 'woocommerce-payments' ) }
-					badge={ payoutsRow.badge }
-					description={ payoutsRow.description }
-				/>
+					status={ payoutsStatus }
+				>
+					{ payoutsStatus === 'active' && (
+						<>
+							{ __(
+								'Payouts are sent to your bank account.',
+								'woocommerce-payments'
+							) }{ ' ' }
+							{ payoutsUrl && (
+								<Link href={ payoutsUrl }>
+									{ __(
+										'View payouts',
+										'woocommerce-payments'
+									) }
+								</Link>
+							) }
+						</>
+					) }
+					{ payoutsStatus === 'restricted' && (
+						<>
+							{ __(
+								'Payouts are currently unavailable.',
+								'woocommerce-payments'
+							) }{ ' ' }
+							{ overviewLink }
+						</>
+					) }
+				</AccountStatusRow>
 			</ul>
 			{ isTestModeModalOpen && (
 				<TestModeConfirmationModal
