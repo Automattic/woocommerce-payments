@@ -237,6 +237,14 @@ const getPaymentIntentDerivedStatus = (
 ): string | undefined =>
 	paymentIntent?.status === 'requires_capture' ? 'authorized' : undefined;
 
+// Of a payment without a charge. The other statuses don't tell whether the payment failed.
+const unchargedStatuses: Record< string, string > = {
+	canceled: 'canceled',
+	processing: 'pending',
+	requires_action: 'pending',
+	requires_confirmation: 'pending',
+};
+
 export const getChargeStatus = (
 	charge: Charge = < Charge >{},
 	paymentIntent?: PaymentIntent
@@ -274,7 +282,7 @@ export const getChargeStatus = (
 	if ( isChargeSuccessful( charge ) ) {
 		return isChargeCaptured( charge ) ? 'paid' : 'authorized';
 	}
-	return charge.status;
+	return charge.status ?? unchargedStatuses[ paymentIntent?.status ?? '' ];
 };
 
 /**

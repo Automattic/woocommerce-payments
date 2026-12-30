@@ -45,6 +45,24 @@ const transfer = {
 	status: 'succeeded',
 };
 
+// What the API gives for a voucher that was never paid.
+const uncharged = {
+	id: 'pi_uncharged',
+	amount: 1500,
+	charge: null,
+	created: 1798480877,
+	currency: 'EUR',
+	customer: 'cus_1',
+	metadata: {
+		customer_email: 'ada@example.com',
+		customer_name: 'Ada Lovelace',
+	},
+	order: { id: 143, number: '143', url: 'https://example.com/143' },
+	payment_method: 'pm_1',
+	payment_method_types: [ 'multibanco' ],
+	status: 'canceled',
+};
+
 const getPaths = () =>
 	mockApiFetch.mock.calls.map( ( [ options ] ) => options.path );
 
@@ -85,6 +103,76 @@ test( 'a transfer from the platform shows its details, and nothing of a shopper'
 	).not.toBeInTheDocument();
 	// The timeline is the payment intent's.
 	expect( getPaths() ).toEqual( [ '/wc/v3/payments/charges/py_transfer' ] );
+} );
+
+const renderUncharged = async ( changes: Partial< typeof uncharged > ) => {
+	const payment = { ...uncharged, ...changes };
+	mockApiFetch.mockImplementation( async ( { path } ) =>
+		path === `/wc/v3/payments/payment_intents/${ payment.id }`
+			? payment
+			: { data: [] }
+	);
+	render( <PaymentDetailsPage query={ { id: payment.id } } /> );
+	await screen.findByText( payment.id );
+};
+
+test( 'a payment without a charge shows what its payment intent has', async () => {
+	await renderUncharged( {} );
+
+	expect( screen.getByText( '€15.00' ) ).toBeInTheDocument();
+	expect(
+		screen
+			.getAllByRole( 'listitem' )
+			.slice( 0, 7 )
+			.map( ( item ) => item.textContent )
+	).toEqual( [
+		expect.stringMatching( /^DateDec 28, 2026/ ),
+		'Sales channelOnline store',
+		'CustomerAda Lovelace',
+		'Order143',
+		'Subscription–',
+		'Payment method–',
+		'Risk evaluation–',
+	] );
+	// No money moved.
+	expect( screen.queryByText( /Fees|Net/ ) ).not.toBeInTheDocument();
+} );
+
+test.each( [
+	[ 'canceled', 'Canceled' ],
+	[ 'requires_action', 'Pending' ],
+	// Either not tried yet, or its authentication failed.
+	[ 'requires_payment_method', undefined ],
+] )(
+	'the status label of a payment without a charge: %s',
+	async ( status, expected ) => {
+		await renderUncharged( { id: `pi_${ status }`, status } );
+
+		expect( document.querySelector( '.chip' )?.textContent ).toBe(
+			expected
+		);
+	}
+);
+
+test( 'a payment without a charge and without a name shows a dash', async () => {
+	await renderUncharged( {
+		id: 'pi_no_name',
+		// An order without a first and a last name.
+		metadata: { customer_email: 'ada@example.com', customer_name: ' ' },
+	} );
+
+	expect( screen.getByText( 'Customer' ).closest( 'li' ) ).toHaveTextContent(
+		/^Customer–$/
+	);
+} );
+
+test( 'an in-person payment without a charge is not from the online store', async () => {
+	await renderUncharged( {
+		id: 'pi_terminal',
+		payment_method_types: [ 'card_present' ],
+	} );
+
+	expect( screen.getByText( 'In-Person' ) ).toBeInTheDocument();
 } );
 
 test.each( [
