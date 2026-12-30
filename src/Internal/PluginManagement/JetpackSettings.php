@@ -40,7 +40,7 @@ class JetpackSettings {
 			[
 				'slug'          => 'woocommerce-payments',
 				'customContent' => version_compare( Package_Version::PACKAGE_VERSION, '6.1.0', '>' ) ? $safe_mode_text : $safe_mode_text(),
-				'logo'          => plugins_url( 'assets/images/logo.svg', WCPAY_PLUGIN_FILE ),
+				'logo'          => AssetLocator::get_url( 'assets/images/logo.svg' ),
 				'admin_page'    => '/wp-admin/admin.php?page=wc-admin',
 				'priority'      => 5,
 			]

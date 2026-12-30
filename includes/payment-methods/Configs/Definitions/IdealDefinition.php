@@ -7,6 +7,7 @@
 
 namespace WCPay\PaymentMethods\Configs\Definitions;
 
+use WCPay\Internal\PluginManagement\AssetLocator;
 use WCPay\PaymentMethods\Configs\Interfaces\PaymentMethodDefinitionInterface;
 use WCPay\PaymentMethods\Configs\Constants\PaymentMethodCapability;
 use WCPay\Constants\Country_Code;
@@ -136,7 +137,7 @@ class IdealDefinition implements PaymentMethodDefinitionInterface {
 	 * @return string
 	 */
 	public static function get_icon_url( ?string $_unused_account_country = null ): string {
-		return plugins_url( 'assets/images/payment-methods/ideal.svg', WCPAY_PLUGIN_FILE );
+		return AssetLocator::get_url( 'assets/images/payment-methods/ideal.svg' );
 	}
 
 	/**
@@ -147,7 +148,7 @@ class IdealDefinition implements PaymentMethodDefinitionInterface {
 	 * @return string Returns regular icon URL if no dark mode icon exists
 	 */
 	public static function get_dark_icon_url( ?string $_unused_account_country = null ): string {
-		return plugins_url( 'assets/images/payment-methods/ideal-dark.svg', WCPAY_PLUGIN_FILE );
+		return AssetLocator::get_url( 'assets/images/payment-methods/ideal-dark.svg' );
 	}
 
 	/**
@@ -158,7 +159,7 @@ class IdealDefinition implements PaymentMethodDefinitionInterface {
 	 * @return string
 	 */
 	public static function get_settings_icon_url( ?string $_unused_account_country = null ): string {
-		return plugins_url( 'assets/images/payment-methods/ideal.svg', WCPAY_PLUGIN_FILE );
+		return AssetLocator::get_url( 'assets/images/payment-methods/ideal.svg' );
 	}
 
 	/**

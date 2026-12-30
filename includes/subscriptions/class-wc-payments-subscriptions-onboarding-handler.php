@@ -7,6 +7,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
+use WCPay\Internal\PluginManagement\AssetLocator;
 use WCPay\Tracker;
 
 /**
@@ -202,7 +203,7 @@ class WC_Payments_Subscriptions_Onboarding_Handler {
 
 		WC_Payments_Utils::register_style(
 			'wcpay-subscription-product-onboarding-modal',
-			plugins_url( 'dist/subscription-product-onboarding-modal.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'dist/subscription-product-onboarding-modal.css' ),
 			[],
 			WC_Payments::get_file_version( 'dist/subscription-product-onboarding-modal.css' ),
 			'all'

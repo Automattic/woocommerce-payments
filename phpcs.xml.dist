@@ -160,6 +160,21 @@
 
 	<rule ref="PEAR.WhiteSpace.ObjectOperatorIndent" />
 
+	<!-- AssetLocator is the one place that decides where our scripts, styles and images are served from. -->
+	<rule ref="Generic.PHP.ForbiddenFunctions">
+		<properties>
+			<property name="forbiddenFunctions" type="array">
+				<!-- The first two are the sniff's defaults, which this list replaces. -->
+				<element key="sizeof" value="count"/>
+				<element key="delete" value="unset"/>
+				<element key="plugins_url" value="AssetLocator::get_url"/>
+				<element key="plugin_dir_url" value="AssetLocator::get_url"/>
+			</property>
+		</properties>
+		<exclude-pattern>src/Internal/PluginManagement/AssetLocator.php</exclude-pattern>
+		<exclude-pattern>tests/</exclude-pattern>
+	</rule>
+
 	<!-- Custom WCPay rules -->
 	<rule ref="./dev/phpcs/WCPay/ruleset.xml"/>
 

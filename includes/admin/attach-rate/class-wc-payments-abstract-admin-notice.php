@@ -5,6 +5,8 @@
  * @package WooCommerce\Payments\Admin
  */
 
+use WCPay\Internal\PluginManagement\AssetLocator;
+
 defined( 'ABSPATH' ) || exit;
 
 require_once __DIR__ . '/class-wc-payments-notice-naming.php';
@@ -134,7 +136,7 @@ abstract class WC_Payments_Abstract_Admin_Notice {
 		wp_set_script_translations( $handle, 'woocommerce-payments' );
 		WC_Payments_Utils::register_style(
 			$handle,
-			plugins_url( 'dist/' . $dist_name . '.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'dist/' . $dist_name . '.css' ),
 			[],
 			WC_Payments::get_file_version( 'dist/' . $dist_name . '.css' ),
 			'all'

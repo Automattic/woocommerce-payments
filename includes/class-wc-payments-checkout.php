@@ -21,6 +21,7 @@ use WC_Payments_Features;
 use WCPay\Constants\Payment_Method;
 use WCPay\Fraud_Prevention\Fraud_Prevention_Service;
 use WC_Payment_Gateway_WCPay;
+use WCPay\Internal\PluginManagement\AssetLocator;
 use WCPay\WooPay\WooPay_Utilities;
 use WCPay\Payment_Methods\UPE_Payment_Method;
 use WCPay\WooPay\WooPay_Session;
@@ -585,7 +586,7 @@ class WC_Payments_Checkout {
 
 				WC_Payments_Utils::enqueue_style(
 					'wcpay-upe-checkout',
-					plugins_url( 'dist/checkout.css', WCPAY_PLUGIN_FILE ),
+					AssetLocator::get_url( 'dist/checkout.css' ),
 					[],
 					WC_Payments::get_file_version( 'dist/checkout.css' ),
 					'all'

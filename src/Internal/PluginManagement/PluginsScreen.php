@@ -52,7 +52,7 @@ class PluginsScreen {
 		WC_Payments::register_script_with_dependencies( 'WCPAY_PLUGINS_PAGE', 'dist/plugins-page', [ 'wp-api-request', 'wp-components' ] );
 		WC_Payments_Utils::enqueue_style(
 			'WCPAY_PLUGINS_PAGE',
-			plugins_url( 'dist/plugins-page.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'dist/plugins-page.css' ),
 			[ 'wp-components', 'wc-components' ],
 			WC_Payments::get_file_version( 'dist/plugins-page.css' ),
 			'all'
