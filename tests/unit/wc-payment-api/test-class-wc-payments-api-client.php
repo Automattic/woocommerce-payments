@@ -1214,9 +1214,12 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			);
 
 		$request = $this->create_intention_request();
+		$start   = microtime( true );
 		$result  = $this->payments_api_client->send_request( $request );
+		$waited  = microtime( true ) - $start;
 
 		$this->assertSame( [ 'result' => 'error' ], $result );
+		$this->assertGreaterThanOrEqual( 1.75, $waited, 'The retries wait 250, 500 and 1,000 ms.' );
 		$this->assert_retries_used_one_idempotency_key( $keys );
 	}
 
