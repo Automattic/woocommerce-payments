@@ -9,19 +9,17 @@ import { __, sprintf } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { Button } from '@wordpress/components';
-import DeleteButton from './delete-button';
 import MultiCurrencySettingsContext from 'multi-currency/context';
 import { useContext } from 'react';
 import { useDefaultCurrency } from 'multi-currency/data';
+import DeleteButton from './delete-button';
 
 const EnabledCurrenciesListItem = ( {
 	currency: { code, flag, id, is_default: isDefault, name, symbol, rate },
 	onDeleteClick,
 } ) => {
-	const {
-		code: defaultCode,
-		is_zero_decimal: isDefaultZeroDecimal,
-	} = useDefaultCurrency();
+	const { code: defaultCode, is_zero_decimal: isDefaultZeroDecimal } =
+		useDefaultCurrency();
 
 	const { setCurrencyCodeToShowSettingsFor } = useContext(
 		MultiCurrencySettingsContext

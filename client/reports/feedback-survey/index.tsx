@@ -160,7 +160,7 @@ const ReportFeedbackSurveyContent = ( {
 		}
 
 		persistDismissal();
-		createSuccessNotice( submitSuccessMessage, {
+		void createSuccessNotice( submitSuccessMessage, {
 			id: 'wcpay-reports-feedback-submitted',
 			type: 'snackbar',
 		} );

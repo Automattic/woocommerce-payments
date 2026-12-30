@@ -3,8 +3,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import apiFetch from '@wordpress/api-fetch';
-import { Button, ExternalLink } from '@wordpress/components';
-import { Link } from '@wordpress/ui';
+import { Link, Notice, Stack, Text } from '@wordpress/ui';
 import { __, sprintf } from '@wordpress/i18n';
 import interpolateComponents from '@automattic/interpolate-components';
 
@@ -13,6 +12,7 @@ import interpolateComponents from '@automattic/interpolate-components';
  */
 import { DepositFailureNotice } from 'wcpay/components/deposits-overview/deposit-notices';
 import { getDepositMonthlyAnchorLabel } from 'wcpay/deposits/utils';
+import { hasTestAccount } from 'wcpay/utils';
 import { AccountDetails } from './account-details';
 import { ConnectionDetails, ConnectionStatusBadge } from './connection-details';
 import {
@@ -34,16 +34,9 @@ import {
 	ProtectionLevelField,
 	StripeBillingField,
 } from './main-page-controls';
-import {
-	CardDescription,
-	EditProps,
-	Settings,
-	isTestAccount,
-	isTestModeActive,
-	isTestModeLocked,
-} from './shared';
+import { EditProps, Settings, isTestAccount, isTestModeLocked } from './shared';
 import TestAccountNotice from './test-account-notice';
-import InlineNotice from 'wcpay/components/inline-notice';
+import { CardDescription } from './card-description';
 import { FraudRules, getRulesError, ShopperIPSource } from './fraud-rules';
 import { FraudRulesLink } from './unsaved-changes-navigation';
 
@@ -187,10 +180,7 @@ const withLearnMoreLink = ( mixedString: string, href: string ) =>
 	interpolateComponents( {
 		mixedString,
 		components: {
-			learnMoreLink: (
-				// @ts-expect-error: children is provided when interpolating the component
-				<ExternalLink href={ href } />
-			),
+			learnMoreLink: <Link href={ href } openInNewTab />,
 		},
 	} );
 
@@ -270,20 +260,20 @@ const AccountStatusNotice = () => {
 	}
 	const overviewUrl = wcpaySettingsScreenConfig.overviewUrl;
 	return (
-		<InlineNotice
-			status={ notice.status }
-			isDismissible={ false }
-			icon
-			className="wcpay-settings-screen__test-account-notice"
-		>
-			<strong>{ notice.title }</strong>
-			<p>{ notice.message }</p>
+		<Notice.Root intent={ notice.status }>
+			<Notice.Title>{ notice.title }</Notice.Title>
+			<Notice.Description>{ notice.message }</Notice.Description>
 			{ overviewUrl && (
-				<Button variant="secondary" size="compact" href={ overviewUrl }>
-					{ __( 'View payments overview', 'woocommerce-payments' ) }
-				</Button>
+				<Notice.Actions>
+					<Notice.ActionLink href={ overviewUrl }>
+						{ __(
+							'View payments overview',
+							'woocommerce-payments'
+						) }
+					</Notice.ActionLink>
+				</Notice.Actions>
 			) }
-		</InlineNotice>
+		</Notice.Root>
 	);
 };
 
@@ -323,24 +313,31 @@ const getPayoutScheduleDescription = (
 };
 
 const PayoutScheduleNotice = ( { item }: { item: Settings } ) => (
-	<InlineNotice status="warning" isDismissible={ false } icon>
-		{ item.deposit_status !== 'enabled' ||
-		item.deposit_restrictions === 'schedule_restricted'
-			? __(
-					'Payout scheduling is currently unavailable for your store.',
+	<Notice.Root intent="warning">
+		<Notice.Description>
+			{ item.deposit_status !== 'enabled' ||
+			item.deposit_restrictions === 'schedule_restricted'
+				? __(
+						'Payout scheduling is currently unavailable for your store.',
+						'woocommerce-payments'
+					)
+				: __(
+						'Payout scheduling becomes available after the standard 7-day waiting period for new accounts is complete.',
+						'woocommerce-payments'
+					) }
+		</Notice.Description>
+		<Notice.Actions>
+			<Notice.ActionLink
+				href="https://woocommerce.com/document/woopayments/payouts/payout-schedule/"
+				openInNewTab
+			>
+				{ __(
+					'Learn more about payout schedules',
 					'woocommerce-payments'
-				)
-			: __(
-					'Payout scheduling becomes available after the standard 7-day waiting period for new accounts is complete.',
-					'woocommerce-payments'
-				) }{ ' ' }
-		<ExternalLink href="https://woocommerce.com/document/woopayments/payouts/payout-schedule/">
-			{ __(
-				'Learn more about payout schedules',
-				'woocommerce-payments'
-			) }
-		</ExternalLink>
-	</InlineNotice>
+				) }
+			</Notice.ActionLink>
+		</Notice.Actions>
+	</Notice.Root>
 );
 
 const PayoutBankAccount = () => {
@@ -376,10 +373,10 @@ const PayoutBankAccount = () => {
 	}, [ accountLink ] );
 
 	return (
-		<div className="wcpay-settings-screen__bank-account">
-			<p className="wcpay-settings-screen__bank-account-title">
+		<Stack direction="column" gap="xs">
+			<Text variant="heading-md" render={ <p /> }>
 				{ __( 'Manage your bank account', 'woocommerce-payments' ) }
-			</p>
+			</Text>
 			{ hasErroredExternalAccount ? (
 				<DepositFailureNotice updateAccountLink={ accountLink } />
 			) : (
@@ -401,7 +398,7 @@ const PayoutBankAccount = () => {
 					}
 				/>
 			) }
-		</div>
+		</Stack>
 	);
 };
 
@@ -639,8 +636,10 @@ const getExpressCheckoutParts = (): Record< string, FieldParts > => {
 						<span />
 					),
 					learnMoreLink: (
-						// @ts-expect-error: children is provided when interpolating the component
-						<ExternalLink href="https://woocommerce.com/document/woopay-merchant-documentation/#checkout-appearance" />
+						<Link
+							href="https://woocommerce.com/document/woopay-merchant-documentation/#checkout-appearance"
+							openInNewTab
+						/>
 					),
 				},
 			} ),
@@ -656,7 +655,6 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 	...getExpressCheckoutParts(),
 	...getExpressCheckoutLocations(),
 	is_test_mode_enabled: {
-		getValue: ( { item } ) => isTestModeActive( item ),
 		isDisabled: ( { item } ) => isTestModeLocked( item ),
 		render: ConnectionStatusBadge,
 		Edit: ConnectionDetails,
@@ -670,8 +668,9 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 	},
 	test_account_notice: {
 		render: TestAccountNotice,
+		// Dev mode also sets test_mode_onboarding on live and sandbox accounts.
 		isVisible: ( item ) =>
-			isTestAccount( item ) && item.is_dev_mode_enabled !== true,
+			hasTestAccount() && item.is_dev_mode_enabled !== true,
 	},
 	account_status_notice: {
 		render: AccountStatusNotice,
@@ -686,12 +685,14 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 	},
 	fraud_protection_error: {
 		render: () => (
-			<InlineNotice status="error" isDismissible={ false } icon>
-				{ __(
-					'There was an error retrieving your fraud protection settings. Please refresh the page to try again.',
-					'woocommerce-payments'
-				) }
-			</InlineNotice>
+			<Notice.Root intent="error">
+				<Notice.Description>
+					{ __(
+						'There was an error retrieving your fraud protection settings. Please refresh the page to try again.',
+						'woocommerce-payments'
+					) }
+				</Notice.Description>
+			</Notice.Root>
 		),
 		isVisible: ( item ) =>
 			item.advanced_fraud_protection_settings === 'error',

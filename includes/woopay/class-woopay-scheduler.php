@@ -48,13 +48,12 @@ class WooPay_Scheduler {
 		add_action( 'activated_plugin', [ $this, 'show_warning_when_incompatible_extension_is_enabled' ] );
 		add_action( 'deactivated_plugin', [ $this, 'hide_warning_when_incompatible_extension_is_disabled' ] );
 		add_action( 'woocommerce_woocommerce_payments_updated', [ $this, 'remove_legacy_schedule_action_name_on_update' ] );
-		register_deactivation_hook( WCPAY_PLUGIN_FILE, [ $this, 'remove_scheduler' ] );
 	}
 
 	/**
 	 * Disables the scheduler when the plugin is disabled.
 	 */
-	public function remove_scheduler() {
+	public static function remove_scheduler() {
 		wp_clear_scheduled_hook( 'validate_woopay_compatibility' );
 	}
 

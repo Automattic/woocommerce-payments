@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add a `wcpay_runtime` property to the Tracks events of WooPayments, which tells the copy of WooPayments that sent them.

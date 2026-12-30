@@ -18,6 +18,7 @@ import {
 } from '../express-checkout-controls';
 import { ButtonPreview, ButtonStyleNotices } from '../existing-controls';
 import { SETTINGS_STORE_NAME } from '../../data/store-names';
+import { overrideProperty } from 'jest-utils/browser-state';
 
 const mockFileUpload = jest.fn();
 const mockWooPayPreview = jest.fn();
@@ -46,7 +47,7 @@ jest.mock(
 	'../../settings/express-checkout-settings/woopay-preview',
 	() => ( props: Record< string, unknown > ) => {
 		mockWooPayPreview( props );
-		return <div data-testid="woopay-preview" />;
+		return <div data-testid="woopay-preview">WooPay checkout</div>;
 	}
 );
 
@@ -125,6 +126,21 @@ describe( 'BorderRadiusControl', () => {
 
 describe( 'WooPayGlobalThemeSupportControl', () => {
 	const originalEligible = wcpaySettings.isWooPayGlobalThemeSupportEligible;
+	let restorePointerEvent: () => void;
+
+	beforeAll( () => {
+		if ( ! ( 'PointerEvent' in window ) ) {
+			restorePointerEvent = overrideProperty(
+				window,
+				'PointerEvent',
+				MouseEvent as typeof PointerEvent
+			);
+		}
+	} );
+
+	afterAll( () => {
+		restorePointerEvent?.();
+	} );
 
 	afterEach( () => {
 		wcpaySettings.isWooPayGlobalThemeSupportEligible = originalEligible;
@@ -141,24 +157,7 @@ describe( 'WooPayGlobalThemeSupportControl', () => {
 		expect( isWooPayGlobalThemeSupportEligible() ).toBe( expected );
 	} );
 
-	it( 'disables the checkbox when WooPay is off', () => {
-		render(
-			<WooPayGlobalThemeSupportControl
-				data={ {
-					is_woopay_enabled: false,
-					is_woopay_global_theme_support_enabled: false,
-				} }
-				onChange={ jest.fn() }
-			/>
-		);
-		expect(
-			screen.getByRole( 'checkbox', {
-				name: 'Enable global theme support',
-			} )
-		).toBeDisabled();
-	} );
-
-	it( 'toggles global theme support when WooPay is enabled and links the Beta badge', async () => {
+	it( 'turns global theme support on', async () => {
 		const onChange = jest.fn();
 		render(
 			<WooPayGlobalThemeSupportControl
@@ -170,19 +169,66 @@ describe( 'WooPayGlobalThemeSupportControl', () => {
 			/>
 		);
 
-		const checkbox = screen.getByRole( 'checkbox', {
-			name: 'Enable global theme support',
-		} );
-		expect( checkbox ).toBeEnabled();
-		expect( checkbox ).toHaveAccessibleDescription(
-			expect.stringContaining( 'Beta' )
+		await userEvent.click(
+			screen.getByRole( 'checkbox', {
+				name: 'Enable global theme support',
+			} )
 		);
-
-		await userEvent.click( checkbox );
 
 		expect( onChange ).toHaveBeenCalledWith( {
 			is_woopay_global_theme_support_enabled: true,
 		} );
+	} );
+
+	it( 'cannot be changed while WooPay is off', async () => {
+		const onChange = jest.fn();
+		render(
+			<WooPayGlobalThemeSupportControl
+				data={ {
+					is_woopay_enabled: false,
+					is_woopay_global_theme_support_enabled: false,
+				} }
+				onChange={ onChange }
+			/>
+		);
+		const checkbox = screen.getByRole( 'checkbox', {
+			name: 'Enable global theme support',
+		} );
+
+		await userEvent.click( checkbox );
+
+		expect( checkbox ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( checkbox ).toHaveAccessibleDescription(
+			expect.stringContaining(
+				'Enable WooPay in WooPayments settings to change this setting.'
+			)
+		);
+		expect( onChange ).not.toHaveBeenCalled();
+	} );
+
+	it( 'describes the setting, marks it as beta and links to the docs', () => {
+		render(
+			<WooPayGlobalThemeSupportControl
+				data={ { is_woopay_global_theme_support_enabled: true } }
+				onChange={ jest.fn() }
+			/>
+		);
+
+		expect(
+			screen.getByRole( 'checkbox', {
+				name: 'Enable global theme support',
+				description: /themed with your store’s brand colors and fonts/,
+			} )
+		).toBeChecked();
+		expect( screen.getByText( 'Beta' ) ).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'link', {
+				name: 'Learn more (opens in a new tab)',
+			} )
+		).toHaveAttribute(
+			'href',
+			'https://woocommerce.com/document/woopay-merchant-documentation/#checkout-appearance'
+		);
 	} );
 } );
 

@@ -259,7 +259,7 @@ const FraudProtectionAdvancedSettingsPage: React.FC = () => {
 		if ( rulesetChanged ) {
 			if ( ! checkAnyRuleFilterEnabled( protectionSettingsUI ) ) {
 				if ( ProtectionLevel.BASIC === currentProtectionLevel ) {
-					dispatch( 'core/notices' ).createErrorNotice(
+					void dispatch( 'core/notices' ).createErrorNotice(
 						__(
 							'At least one risk filter needs to be enabled for advanced protection.',
 							'woocommerce-payments'

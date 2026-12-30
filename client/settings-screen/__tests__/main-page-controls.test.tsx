@@ -5,7 +5,7 @@ import React, { useMemo, useState } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRegistry, RegistryProvider } from '@wordpress/data';
-import { useFormValidity } from '@wordpress/dataviews';
+import { useFormValidity } from '@wordpress/dataviews/wp';
 
 /**
  * Internal dependencies
@@ -380,7 +380,7 @@ describe( 'ProtectionLevelField', () => {
 			current_protection_level: 'basic',
 		} );
 		act( () => {
-			registry.dispatch( 'core' ).setSaving( true );
+			void registry.dispatch( 'core' ).setSaving( true );
 		} );
 
 		render(
@@ -515,7 +515,7 @@ describe( 'StripeBillingField', () => {
 		).toBeInTheDocument();
 
 		act( () => {
-			registry.dispatch( 'core' ).setSaving( true );
+			void registry.dispatch( 'core' ).setSaving( true );
 		} );
 		rerender(
 			<RegistryProvider value={ registry }>
@@ -560,7 +560,7 @@ describe( 'StripeBillingField', () => {
 
 			// Initial resolution to Basic must not clear declineOnAVSFailure.
 			act( () => {
-				registry.dispatch( 'core' ).setSaved( {
+				void registry.dispatch( 'core' ).setSaved( {
 					current_protection_level: 'basic',
 				} );
 			} );
@@ -570,12 +570,12 @@ describe( 'StripeBillingField', () => {
 
 			// Transitioning from Advanced to Basic after a save clears the flag.
 			act( () => {
-				registry.dispatch( 'core' ).setSaved( {
+				void registry.dispatch( 'core' ).setSaved( {
 					current_protection_level: 'advanced',
 				} );
 			} );
 			act( () => {
-				registry.dispatch( 'core' ).setSaved( {
+				void registry.dispatch( 'core' ).setSaved( {
 					current_protection_level: 'basic',
 				} );
 			} );

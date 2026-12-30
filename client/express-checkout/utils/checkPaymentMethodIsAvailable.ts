@@ -305,7 +305,7 @@ function recheckWhenStripeArrives( stripePromise: Promise< Stripe > ) {
  * when its frames load slowly. It is left mounted so it still can.
  */
 function recheckWhenProbeSettles( probe: AvailabilityProbe ) {
-	probe.then( ( availablePaymentMethods ) => {
+	void probe.then( ( availablePaymentMethods ) => {
 		if ( timedOutProbe?.probe === probe ) {
 			timedOutProbe = null;
 		}

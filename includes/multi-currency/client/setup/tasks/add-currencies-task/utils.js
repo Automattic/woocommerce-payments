@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { sprintf, __, _n } from '@wordpress/i18n';
+import { sprintf, _n } from '@wordpress/i18n';
 
 /**
  * Builds the string representation of a currency object, e.g. "US Dollars ($ USD)"

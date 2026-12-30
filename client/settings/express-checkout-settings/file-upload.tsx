@@ -18,6 +18,7 @@ import clsx from 'clsx';
 import { BaseControl, Button } from '@wordpress/components';
 import { FileUploadControl } from 'wcpay/components/file-upload';
 import FileUploadError from 'wcpay/components/file-upload/upload-error';
+import './file-upload.scss';
 
 interface WooPayFileUploadProps {
 	fieldKey: string;
@@ -56,7 +57,7 @@ const WooPayFileUpload: React.FunctionComponent< WooPayFileUploadProps > = ( {
 			);
 			setUploadError( message );
 			speak( message, 'assertive' );
-			createErrorNotice( message, { speak: false } );
+			void createErrorNotice( message, { speak: false } );
 
 			return true;
 		}
@@ -115,7 +116,7 @@ const WooPayFileUpload: React.FunctionComponent< WooPayFileUploadProps > = ( {
 				speak( err.message, 'assertive' );
 			}
 			// Show error notice without double-speaking alongside speak() above.
-			createErrorNotice( err.message, { speak: false } );
+			void createErrorNotice( err.message, { speak: false } );
 		}
 	};
 

@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Load the real `@wordpress/data` only when needed in client tests that replace parts of it.

@@ -53,25 +53,14 @@ jest.mock( 'wcpay/tracks', () => ( {
 	recordEvent: jest.fn(),
 } ) );
 
-jest.mock( '@wordpress/data', () => ( {
-	// Slice stores self-register on import; stub the registration APIs.
-	createReduxStore: jest.fn(),
-	register: jest.fn(),
-	combineReducers: jest.fn(),
-	createRegistryControl: jest.fn(),
-	dispatch: jest.fn( () => ( {
-		setIsMatching: jest.fn(),
-		onLoad: jest.fn(),
-	} ) ),
-	registerStore: jest.fn(),
-	select: jest.fn(),
-	useDispatch: jest.fn( () => ( {
-		createErrorNotice: jest.fn(),
-	} ) ),
-	useSelect: jest.fn( () => ( { getNotices: jest.fn() } ) ),
-	withDispatch: jest.fn( () => jest.fn() ),
-	withSelect: jest.fn( () => jest.fn() ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: jest.fn( () => ( {
+			createErrorNotice: jest.fn(),
+		} ) ),
+		useSelect: jest.fn( () => ( { getNotices: jest.fn() } ) ),
+	} )
+);
 
 const mockUseAuthorization = useAuthorization;
 

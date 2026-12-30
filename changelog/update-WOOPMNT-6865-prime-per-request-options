@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Reduce Multi-Currency database queries on stores with many enabled currencies and no persistent object cache, by loading the currencies' settings together (WordPress 6.4 or newer).

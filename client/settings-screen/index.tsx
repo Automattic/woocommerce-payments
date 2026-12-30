@@ -58,7 +58,7 @@ window.wcpaySettingsScreen = {
 // (`subpages/`). Every page edits the same settings record; their fields come from PHP via the
 // Entity Fields API (`wp_entity_fields_api_init`), merged with `fieldParts` through the fields
 // script module.
-dispatch( coreStore.name ).addEntities(
+void dispatch( coreStore.name ).addEntities(
 	entities.map( ( { name, label } ) => ( {
 		kind,
 		name,

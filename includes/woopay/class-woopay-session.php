@@ -28,7 +28,7 @@ use WP_REST_Request;
 /**
  * Class responsible for handling woopay sessions.
  * This class should be loaded as soon as possible so the correct session is loaded.
- * So don't load it in the WC_Payments::init() function.
+ * So the main plugin file loads it.
  */
 class WooPay_Session {
 
@@ -144,8 +144,6 @@ class WooPay_Session {
 		add_action( 'woocommerce_guest_session_to_user_id', [ __CLASS__, 'keep_woopay_user_data_on_login' ], 10, 2 );
 		add_filter( 'rest_post_dispatch', [ __CLASS__, 'keep_verified_nonce_on_response' ], 20 );
 		add_filter( 'woocommerce_store_api_disable_nonce_check', [ __CLASS__, 'skip_store_api_nonce_check_for_verified_nonce' ] );
-
-		register_deactivation_hook( WCPAY_PLUGIN_FILE, [ __CLASS__, 'run_and_remove_woopay_restore_order_customer_id_schedules' ] );
 
 		add_filter( 'automatewoo/referrals/referred_order_advocate', [ __CLASS__, 'automatewoo_refer_a_friend_referral_from_parameter' ] );
 	}
@@ -488,7 +486,8 @@ class WooPay_Session {
 
 		$args = [
 			'meta_key' => 'woopay_merchant_customer_id', //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-		'return'       => 'ids',
+			'return'   => 'ids',
+			'limit'    => -1,
 		];
 
 		$order_ids = wc_get_orders( $args );
@@ -499,7 +498,7 @@ class WooPay_Session {
 			}
 		}
 
-		wp_clear_scheduled_hook( 'woopay_restore_order_customer_id' );
+		wp_unschedule_hook( 'woopay_restore_order_customer_id' );
 	}
 
 	/**
@@ -848,7 +847,7 @@ class WooPay_Session {
 		}
 
 		$request = [
-			'wcpay_version'        => WCPAY_VERSION_NUMBER,
+			'wcpay_version'        => WC_Payments::get_code_version(),
 			'user_id'              => $user->ID,
 			'customer_id'          => $customer_id,
 			'session_nonce'        => self::create_woopay_nonce( $user->ID ),
@@ -1339,7 +1338,7 @@ class WooPay_Session {
 		}
 
 		$data = [
-			'wcpay_version'     => WCPAY_VERSION_NUMBER,
+			'wcpay_version'     => WC_Payments::get_code_version(),
 			'blog_id'           => $blog_id,
 			'blog_rest_url'     => get_rest_url(),
 			'blog_checkout_url' => wc_get_checkout_url(),

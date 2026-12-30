@@ -401,13 +401,13 @@ export const DisputesList = (): JSX.Element => {
 			totalRows < confirmThreshold ||
 			window.confirm( confirmMessage )
 		) {
-			requestReportExport( {
+			void requestReportExport( {
 				exportRequestURL,
 				exportFileAvailabilityEndpoint: disputesDownloadEndpoint,
 				userEmail,
 			} );
 
-			createNotice(
+			void createNotice(
 				'success',
 				sprintf(
 					__(

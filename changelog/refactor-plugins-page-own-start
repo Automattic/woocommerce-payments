@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Move the "Settings" link and the deactivation survey on the Plugins screen into their own class.

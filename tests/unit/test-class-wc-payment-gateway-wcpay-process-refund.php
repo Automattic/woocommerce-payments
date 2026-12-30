@@ -400,9 +400,8 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 		$order->update_meta_data( '_charge_id', $charge_id );
 		$order->update_meta_data( '_payment_method_id', $payment_method_id );
 		$order->update_meta_data( WC_Payments_Utils::ORDER_INTENT_CURRENCY_META_KEY, $currency );
+		$order->set_currency( $currency );
 		$order->save();
-
-		update_post_meta( $order->get_id(), '_order_currency', $currency );
 
 		wc_create_refund(
 			[
@@ -698,9 +697,8 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 		$order->update_meta_data( '_intent_id', $intent_id );
 		$order->update_meta_data( '_charge_id', $charge_id );
 		$order->update_meta_data( '_payment_method_id', $payment_method_id );
+		$order->set_currency( strtoupper( $currency ) );
 		$order->save();
-
-		update_post_meta( $order->get_id(), '_order_currency', strtoupper( $currency ) );
 
 		wc_create_refund(
 			[
