@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Show the details of a payment without a payment intent, and say so when a payment can't be loaded, instead of a page that keeps loading or shows zeros.
+Show the details of a payment without a payment intent, and say so when a payment, its timeline or its card readers can't be loaded, instead of a page that keeps loading or shows zeros.
