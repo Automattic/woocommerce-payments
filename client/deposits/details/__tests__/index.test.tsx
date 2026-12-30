@@ -29,7 +29,7 @@ const mockUseDeposit = useDeposit as jest.MockedFunction< typeof useDeposit >;
 
 const mockDeposit = {
 	id: 'po_mock',
-	date: '2020-01-02 17:46:02',
+	date: '2020-01-02 00:00:00',
 	type: 'deposit',
 	amount: 2000,
 	status: 'paid',
@@ -42,7 +42,7 @@ const mockDeposit = {
 
 const mockWithdrawal = {
 	id: 'po_mock',
-	date: '2020-01-02 17:46:02',
+	date: '2020-01-02 00:00:00',
 	type: 'withdrawal',
 	amount: -2000,
 	status: 'paid',
@@ -62,6 +62,7 @@ const mockManualDeposit = {
 
 const mockInstantDeposit = {
 	...mockDeposit,
+	date: '2020-01-03 02:46:02',
 	automatic: false,
 } as CachedDeposit;
 

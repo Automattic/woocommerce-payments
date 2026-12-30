@@ -10,7 +10,7 @@ import type { Query } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import { STORE_NAME } from './store';
+import { store } from './store';
 import type { DepositStatus } from 'wcpay/types/deposits';
 import PAYMENT_METHOD_IDS, {
 	PAYMENT_METHOD_BRANDS,
@@ -171,7 +171,7 @@ export const useTransactions = (
 	useSelect(
 		( select ) => {
 			const { getTransactions, getTransactionsError, isResolving } =
-				select( STORE_NAME );
+				select( store );
 
 			const query = {
 				paged: Number.isNaN( parseInt( paged ?? '', 10 ) )
@@ -277,8 +277,7 @@ export const useTransactionsSummary = (
 ): TransactionsSummary =>
 	useSelect(
 		( select ) => {
-			const { getTransactionsSummary, isResolving } =
-				select( STORE_NAME );
+			const { getTransactionsSummary, isResolving } = select( store );
 
 			const query = {
 				match,
@@ -349,7 +348,7 @@ export const useFraudOutcomeTransactions = (
 				getFraudOutcomeTransactions,
 				getFraudOutcomeTransactionsError,
 				isResolving,
-			} = select( STORE_NAME );
+			} = select( store );
 
 			const query = {
 				paged: Number.isNaN( parseInt( paged ?? '', 10 ) )
@@ -390,7 +389,7 @@ export const useFraudOutcomeTransactionsSummary = (
 				getFraudOutcomeTransactionsSummary,
 				getFraudOutcomeTransactionsSummaryError,
 				isResolving,
-			} = select( STORE_NAME );
+			} = select( store );
 
 			const query = { search, additionalStatus };
 

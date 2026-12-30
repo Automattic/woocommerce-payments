@@ -548,4 +548,15 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 			$previous_position = $position;
 		}
 	}
+
+	public function test_init_starts_the_sessions_even_when_it_stops_early() {
+		remove_all_filters( 'woocommerce_session_handler' );
+
+		// It already ran in the test setup, so everything else stays as it is.
+		WC_Payments::init();
+
+		$callbacks = array_column( $GLOBALS['wp_filter']['woocommerce_session_handler']->callbacks[20], 'function' );
+		$this->assertSame( [ WooPay_Session::class, 'add_woopay_store_api_session_handler' ], $callbacks[0] );
+		$this->assertInstanceOf( WC_Payments_Payment_Request_Session::class, $callbacks[1][0] );
+	}
 }

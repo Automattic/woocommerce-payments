@@ -311,11 +311,11 @@ const getSiteDayStart = ( midnight ) => {
 /**
  * Converts a date filter value to the UTC bound the API expects.
  *
- * Day bounds follow the site timezone (Settings > General), the basis every
- * list renders its dates in, so the result doesn't depend on the browser's
+ * Day bounds follow the site timezone (Settings > General), the basis the
+ * lists render their dates in, so the result doesn't depend on the browser's
  * timezone. Each bound uses the offset in effect on its own day, so a range
  * on the far side of a DST change still starts and ends at the site's
- * midnight.
+ * midnight. Not for payouts: a bank payout's date is a calendar day in UTC.
  *
  * @param {string} date       Date to bound, as YYYY-MM-DD; only the date part of a date-time counts.
  * @param {bool}   upperBound Whether to return the day's last second instead of its first.
