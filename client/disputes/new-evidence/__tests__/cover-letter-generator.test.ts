@@ -1685,7 +1685,7 @@ describe( 'Cover Letter Generator', () => {
 			expect( result ).toContain( 'was refunded on' );
 			expect( result ).toContain( '10.00 USD' );
 			expect( result ).toContain(
-				"The refund was processed through our payment provider and should be visible on the customer's statement within 7 - 10 business days."
+				"The refund was processed through our payment provider and should be visible on the customer's statement within 7–10 business days."
 			);
 		} );
 
@@ -1835,7 +1835,7 @@ describe( 'Cover Letter Generator', () => {
 			);
 			expect( result ).toContain( '10.00 USD' );
 			expect( result ).toContain(
-				"This refund should be visible on the customer's statement within 7 - 10 business days."
+				"This refund should be visible on the customer's statement within 7–10 business days."
 			);
 		} );
 
