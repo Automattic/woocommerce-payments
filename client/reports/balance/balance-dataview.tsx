@@ -22,7 +22,7 @@ import React, {
 } from 'react';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { DataViews } from '@wordpress/dataviews/wp';
-import type { View, Field } from '@wordpress/dataviews/wp';
+import type { View, Field, Filter } from '@wordpress/dataviews/wp';
 
 /**
  * Internal dependencies
@@ -32,7 +32,10 @@ import { formatBalanceAmount } from './format';
 import { getRowLabel } from './utils';
 import type { ReportsBalanceSummary } from 'wcpay/data/reports/hooks';
 import type { ReportsPeriodRange } from 'wcpay/reports/period-selector';
-import type { DateFilterValue } from 'wcpay/reports/date-filter';
+import {
+	isIncompleteRange,
+	type DateFilterValue,
+} from 'wcpay/reports/date-filter';
 import { DataViewsDateRangePresetPortal } from 'wcpay/reports/date-filter/dataviews-date-range-preset-portal';
 
 // Date-filter operators for the Balance report. `between` leads so a newly
@@ -122,16 +125,13 @@ export const BalanceDataView = ( {
 	preview = false,
 	children,
 }: BalanceDataViewProps ): JSX.Element => {
-	// A filter entry the user is still editing (added via the funnel menu, or
-	// an operator switch that reset the value). The chip must stay rendered —
-	// with its date input — even though there's no applied value yet, and the
-	// controlled `view` below is otherwise derived solely from `dateValue`.
-	// Unlike Fees (which stages this in useFeesView next to its URL sync),
-	// Balance has no view-state URL sync, so component state is the right
-	// home for it.
-	const [ pendingDateOperator, setPendingDateOperator ] = useState<
-		string | null
-	>( null );
+	// A filter entry the user is still editing: added via the funnel menu, reset
+	// by an operator switch, or a range with one end picked. The chip must show
+	// it, with its date input, while the applied `dateValue` keeps driving the
+	// data. The controlled `view` below is otherwise derived solely from
+	// `dateValue`.
+	const [ pendingDateFilter, setPendingDateFilter ] =
+		useState< Filter | null >( null );
 	const rootRef = useRef< HTMLDivElement >( null );
 	// DataViews offers no way to name the <table> itself, so the card is a
 	// labelled group: assistive tech announces "Balance summary" on entry,
@@ -143,7 +143,7 @@ export const BalanceDataView = ( {
 	const filtersRowOpenedRef = useRef( false );
 	const onDatePresetChange = useCallback(
 		( nextValue: DateFilterValue, referenceDate?: Date ) => {
-			setPendingDateOperator( null );
+			setPendingDateFilter( null );
 			onDateChange( nextValue, referenceDate );
 		},
 		[ onDateChange ]
@@ -242,19 +242,12 @@ export const BalanceDataView = ( {
 	);
 
 	const view = useMemo< View >( () => {
-		// A pending (valueless) entry wins so the chip reflects the edit in
+		// A pending entry wins so the chip reflects the edit in
 		// progress; the previously applied value keeps driving the data below
 		// until a new date is actually picked.
 		let filters: View[ 'filters' ] = [];
-		if ( pendingDateOperator ) {
-			filters = [
-				{
-					field: 'date',
-					operator:
-						pendingDateOperator as DateFilterValue[ 'operator' ],
-					value: undefined,
-				},
-			];
+		if ( pendingDateFilter ) {
+			filters = [ pendingDateFilter ];
 		} else if ( dateValue ) {
 			filters = [
 				{
@@ -277,7 +270,7 @@ export const BalanceDataView = ( {
 			// column headers as plain, non-focusable text.
 			layout: { enableMoving: false },
 		};
-	}, [ dateValue, pendingDateOperator ] );
+	}, [ dateValue, pendingDateFilter ] );
 
 	// `items`, `fields` and `view` are memoized above; memoizing the handler
 	// too keeps the DataViews prop set referentially stable between renders.
@@ -286,23 +279,20 @@ export const BalanceDataView = ( {
 			const dateFilter = next.filters?.find(
 				( f ) => f.field === 'date'
 			);
-			if ( dateFilter && dateFilter.value !== undefined ) {
-				setPendingDateOperator( null );
+			const isPending =
+				dateFilter &&
+				( dateFilter.value === undefined ||
+					isIncompleteRange( dateFilter ) );
+			setPendingDateFilter( isPending ? dateFilter : null );
+			if ( isPending ) {
+				return;
+			}
+			if ( dateFilter ) {
 				onDateChange( {
 					operator: dateFilter.operator,
 					value: dateFilter.value,
 				} as DateFilterValue );
-				return;
-			}
-			if ( dateFilter ) {
-				// Filter added from the funnel menu, or an operator switch
-				// reset the value — keep the chip mounted while the user
-				// picks a date.
-				setPendingDateOperator( dateFilter.operator );
-				return;
-			}
-			setPendingDateOperator( null );
-			if ( dateValue ) {
+			} else if ( dateValue ) {
 				onDateChange( undefined );
 			}
 		},
@@ -318,7 +308,7 @@ export const BalanceDataView = ( {
 			{ ! preview && (
 				<DataViewsDateRangePresetPortal
 					rootRef={ rootRef }
-					dateValue={ dateValue }
+					dateValue={ pendingDateFilter ? undefined : dateValue }
 					dateFilterNow={ stableDateFilterNow }
 					onDateChange={ onDatePresetChange }
 				/>

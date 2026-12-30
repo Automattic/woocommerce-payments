@@ -29,17 +29,6 @@ overrides:
   '@woocommerce/components>@woocommerce/csv-export': '1.11.0'
   '@woocommerce/components>@woocommerce/currency': '6.0.0'
   '@woocommerce/dependency-extraction-webpack-plugin>@wordpress/dependency-extraction-webpack-plugin': '6.45.0'
-  '@wordpress/dataviews>@wordpress/data': '10.46.0'
-  '@wordpress/dataviews>@wordpress/element': '6.46.0'
-  '@wordpress/dataviews>@wordpress/compose': '7.46.0'
-  '@wordpress/dataviews>@wordpress/primitives': '4.46.0'
-  '@wordpress/dataviews>@wordpress/keycodes': '4.46.0'
-  '@wordpress/dataviews>@wordpress/deprecated': '4.46.0'
-  '@wordpress/dataviews>@wordpress/warning': '3.46.0'
-  '@wordpress/dataviews>@wordpress/date': '5.46.0'
-  '@wordpress/dataviews>@wordpress/private-apis': '1.46.0'
-  '@wordpress/dataviews>@wordpress/icons': '13.1.0'
-  '@wordpress/dataviews>@wordpress/rich-text': '7.46.0'
   '@woocommerce/eslint-plugin>@wordpress/eslint-plugin': '15.1.0'
   'nwsapi': '2.2.12'
   'handlebars': '4.7.10'
@@ -99,10 +88,3 @@ overrides:
   'react-is': '19.2.9'
   '@types/react': '19.2.18'
   '@types/react-dom': '19.2.7'
-
-packageExtensions:
-  # dataviews' `wp` build imports these packages without declaring them.
-  '@wordpress/dataviews@14':
-    dependencies:
-      react-day-picker: '^9.7.0'
-      is-plain-object: '5.0.0'
