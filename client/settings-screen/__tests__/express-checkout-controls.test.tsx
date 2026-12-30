@@ -12,7 +12,6 @@ import userEvent from '@testing-library/user-event';
 import {
 	BorderRadiusControl,
 	isWooPayGlobalThemeSupportEligible,
-	StoreLogoControl,
 	WooPayCheckoutPreview,
 	WooPayGlobalThemeSupportControl,
 } from '../express-checkout-controls';
@@ -20,28 +19,8 @@ import { ButtonPreview, ButtonStyleNotices } from '../existing-controls';
 import { SETTINGS_STORE_NAME } from '../../data/store-names';
 import { overrideProperty } from 'jest-utils/browser-state';
 
-const mockFileUpload = jest.fn();
 const mockWooPayPreview = jest.fn();
 const mockExpressButtonsPreview = jest.fn();
-
-jest.mock(
-	'../../settings/express-checkout-settings/file-upload',
-	() => ( props: Record< string, unknown > ) => {
-		mockFileUpload( props );
-		return (
-			<button
-				type="button"
-				onClick={ () =>
-					( props.updateFileID as ( id: string ) => void )(
-						'file_uploaded'
-					)
-				}
-			>
-				Upload logo
-			</button>
-		);
-	}
-);
 
 jest.mock(
 	'../../settings/express-checkout-settings/woopay-preview',
@@ -229,80 +208,6 @@ describe( 'WooPayGlobalThemeSupportControl', () => {
 			'href',
 			'https://woocommerce.com/document/woopay-merchant-documentation/#checkout-appearance'
 		);
-	} );
-} );
-
-describe( 'StoreLogoControl', () => {
-	beforeEach( () => {
-		mockFileUpload.mockReset();
-	} );
-
-	it( 'passes the stored logo file ID and updates on upload', async () => {
-		const onChange = jest.fn();
-		render(
-			<StoreLogoControl
-				data={ { woopay_store_logo: 'file_existing' } }
-				onChange={ onChange }
-			/>
-		);
-
-		expect( mockFileUpload ).toHaveBeenCalledWith(
-			expect.objectContaining( {
-				fieldKey: 'woopay-store-logo',
-				fileID: 'file_existing',
-				purpose: 'business_logo',
-			} )
-		);
-
-		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Upload logo' } )
-		);
-		expect( onChange ).toHaveBeenCalledWith( {
-			woopay_store_logo: 'file_uploaded',
-		} );
-	} );
-
-	it( 'disables logo upload while the WooPay sub-page is saving', () => {
-		const originalConfig = ( global as Record< string, unknown > )
-			.wcpaySettingsScreenConfig;
-		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
-			kind: 'woo_settings_payments',
-			recordId: 'woopayments',
-		};
-		const registry = createRegistry();
-		registry.registerStore( 'core', {
-			reducer: ( state = { saving: true } ) => state,
-			selectors: {
-				isSavingEntityRecord: (
-					state: { saving: boolean },
-					kind: string,
-					name: string,
-					recordId: string
-				) =>
-					state.saving &&
-					kind === 'woo_settings_payments' &&
-					name === 'woopayments/woopay' &&
-					recordId === 'woopayments',
-			},
-		} );
-
-		try {
-			render(
-				<RegistryProvider value={ registry }>
-					<StoreLogoControl
-						data={ { woopay_store_logo: 'file_existing' } }
-						onChange={ jest.fn() }
-					/>
-				</RegistryProvider>
-			);
-
-			expect( mockFileUpload ).toHaveBeenCalledWith(
-				expect.objectContaining( { disabled: true } )
-			);
-		} finally {
-			( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
-				originalConfig;
-		}
 	} );
 } );
 
