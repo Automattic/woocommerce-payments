@@ -4,7 +4,6 @@
  */
 import { cleanup, render, screen } from '@testing-library/react';
 import React from 'react';
-import type { DateSettings } from '@wordpress/date/build-types';
 
 /**
  * Internal dependencies
@@ -13,30 +12,21 @@ import DisputeNotice from '../dispute-notice';
 import type { Dispute } from 'wcpay/types/disputes';
 import type { Charge } from 'wcpay/types/charges';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
+import { createSiteTimezoneSetter } from 'jest-utils/site-timezone';
 
-// The repository's declaration for @wordpress/date exposes only dateI18n.
-const { __experimentalGetSettings: getDateSettings, setSettings } =
-	jest.requireActual< typeof import( '@wordpress/date/build-types' ) >(
-		'@wordpress/date'
-	);
+const setSiteTimezone = createSiteTimezoneSetter();
 
-let incomingDateSettings: DateSettings;
 let restoreAnnouncements: () => void;
 
 beforeEach( () => {
 	restoreAnnouncements = preserveWordPressAnnouncements();
-	incomingDateSettings = getDateSettings() as DateSettings;
-	setSettings( {
-		...incomingDateSettings,
-		timezone: { string: 'UTC', offset: '0', abbr: 'UTC' },
-	} );
+	setSiteTimezone( { offset: 0, string: 'UTC' } );
 } );
 
 afterEach( () => {
 	try {
 		cleanup();
 	} finally {
-		setSettings( incomingDateSettings );
 		restoreAnnouncements();
 	}
 } );

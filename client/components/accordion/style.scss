@@ -133,7 +133,7 @@
 //     inset box-shadow at the button's bottom edge), and the focus
 //     state visibly crossed the subtitle text on click. Wider gap is
 //     the right trade.
-//
+
 // Longhand on purpose: the four-value `margin: 0 -$a 0 -$a` shorthand
 // reads as arithmetic to SCSS (`-$a -$b` → subtraction) and collapses
 // into a wrong two-value shorthand.

@@ -330,6 +330,19 @@ class WC_Payments {
 	 * Entry point to the initialization logic.
 	 */
 	public static function init() {
+		self::init_services();
+
+		// These two start even when the rest stops early, for example because WooCommerce is too old.
+		// WooPay_Session needs to start as soon as possible. Check https://github.com/Automattic/woocommerce-payments/issues/4759.
+		WooPay_Session::init();
+		// The other only acts on product-page express checkout requests: Store API calls with its session nonce header, and its marked receipt URL.
+		( new WC_Payments_Payment_Request_Session() )->init();
+	}
+
+	/**
+	 * Starts everything that needs WooCommerce, if its version and the environment allow it.
+	 */
+	private static function init_services() {
 		// in TeamCity tests, there might be multiple instances of WC_Payments initialized.
 		// This prevents the hooks from being registered multiple times, which can cause issues.
 		if ( defined( 'WCPAY_VERSION_NUMBER' ) ) {
@@ -580,6 +593,7 @@ class WC_Payments {
 		// Initialise hooks.
 		self::$session_service->init_hooks();
 		self::$woopay_tracker->init_hooks();
+		wcpay_get_container()->get( \WCPay\Internal\Service\TracksRuntimeService::class )->init_hooks();
 		self::$order_service->init_hooks();
 		self::$order_success_page->init_hooks();
 		self::$action_scheduler_service->init_hooks();
@@ -1595,9 +1609,6 @@ class WC_Payments {
 			WC_Payments_Notes_Set_Up_StripeLink::set_gateway( self::get_gateway() );
 			WC_Payments_Notes_Set_Up_StripeLink::possibly_add_note();
 
-			require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-stripe-billing-deprecation.php';
-			WC_Payments_Notes_Stripe_Billing_Deprecation::possibly_add_note();
-
 			require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-canceled-auth-remediation.php';
 			WC_Payments_Notes_Canceled_Auth_Remediation::possibly_add_note();
 		}
@@ -2264,45 +2275,6 @@ class WC_Payments {
 		}
 
 		return $http_class;
-	}
-
-	/**
-	 * Determines whether we should load Stripe Billing integration classes.
-	 *
-	 * Return true when:
-	 *  - the WCPay Subscriptions feature is enabled & the Woo Subscriptions plugin isn't active, or
-	 *  - Woo Subscriptions plugin is active and Stripe Billing is enabled or there are Stripe Billing Subscriptions.
-	 *
-	 * @see WC_Payments_Features::should_use_stripe_billing()
-	 *
-	 * @return bool
-	 */
-	private static function should_load_stripe_billing_integration() {
-		if ( WC_Payments_Features::should_use_stripe_billing() ) {
-			return true;
-		}
-
-		if ( ! function_exists( 'wcs_get_orders_with_meta_query' ) ) {
-			return false;
-		}
-
-		// If there are any Stripe Billing Subscriptions, we should load the Stripe Billing integration classes. eg while a migration is in progress, or to support legacy subscriptions.
-		$result = wcs_get_orders_with_meta_query(
-			[
-				'status'     => 'any',
-				'return'     => 'ids',
-				'type'       => 'shop_subscription',
-				'limit'      => 1, // We only need to know if there are any - at least 1.
-				'meta_query' => [ // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-					[
-						'key'     => '_wcpay_subscription_id',
-						'compare' => 'EXISTS',
-					],
-				],
-			]
-		);
-
-		return (bool) ( is_countable( $result ) ? count( $result ) : 0 );
 	}
 
 	/**

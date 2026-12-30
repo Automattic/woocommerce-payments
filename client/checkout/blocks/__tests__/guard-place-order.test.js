@@ -594,6 +594,7 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		).toBe(
 			'The payment details are still loading. Please try again in a moment.'
 		);
+		expect( console ).toHaveWarned();
 	} );
 } );
 
