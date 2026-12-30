@@ -126,3 +126,35 @@ test( 'a payment stays on the page when loading it again fails', async () => {
 
 	expect( await screen.findByText( 'py_again' ) ).toBeInTheDocument();
 } );
+
+test( 'says that the timeline is not loaded when only its request fails', async () => {
+	mockApiFetch.mockImplementation( async ( { path } ) => {
+		if ( path === '/wc/v3/payments/charges/order/77' ) {
+			return { ...transfer, id: '77' };
+		}
+		throw { code: 'wcpay_get_timeline' };
+	} );
+	render( <PaymentDetailsPage query={ { id: '77' } } /> );
+
+	expect(
+		await screen.findByText( 'Error while loading timeline' )
+	).toBeInTheDocument();
+	expect( screen.getByText( 'Net: $1.23' ) ).toBeInTheDocument();
+} );
+
+test( 'says that the readers of a fee are not loaded when their request fails', async () => {
+	mockApiFetch.mockRejectedValue( { code: 'wcpay_get_summary' } );
+	render(
+		<PaymentDetailsPage
+			query={ {
+				id: 'ch_reader',
+				transaction_id: 'txn_reader',
+				transaction_type: 'card_reader_fee',
+			} }
+		/>
+	);
+
+	expect(
+		await screen.findByText( 'Readers details not loaded' )
+	).toBeInTheDocument();
+} );

@@ -3,7 +3,6 @@
  */
 import React, { useCallback, useRef } from 'react';
 import { __ } from '@wordpress/i18n';
-import { isEmpty } from 'lodash';
 
 /**
  * Internal dependencies
@@ -25,6 +24,7 @@ import {
 	getPartialCaptureReversalTransactionIds,
 } from 'wcpay/utils/charge';
 import { getKlarnaLossReasons } from 'wcpay/disputes/utils';
+import { hasFailedToLoad } from '../utils/has-failed-to-load';
 
 interface PaymentDetailsProps {
 	id: string;
@@ -53,12 +53,7 @@ const PaymentDetails: React.FC< PaymentDetailsProps > = ( {
 		refundModalOpener.current = open;
 	}, [] );
 
-	// Without an error the stores give an empty object, and they keep an old error beside newer data. Lodash takes an
-	// instance of Error for empty.
-	const hasFailed =
-		isEmpty( charge ) && ( error instanceof Error || ! isEmpty( error ) );
-
-	if ( ! isLoading && hasFailed ) {
+	if ( ! isLoading && hasFailedToLoad( charge, error ) ) {
 		return (
 			<Page maxWidth={ 1032 } className="wcpay-payment-details">
 				<TestModeNotice currentPage="payments" isDetailsView={ true } />

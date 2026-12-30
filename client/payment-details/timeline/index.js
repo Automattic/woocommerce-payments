@@ -11,6 +11,7 @@ import { Timeline } from '@woocommerce/components';
 import { Card, CardBody, CardHeader } from 'wcpay/components/card';
 import { useTimeline } from 'wcpay/data/timeline';
 import mapTimelineEvents from './map-events';
+import { hasFailedToLoad } from '../utils/has-failed-to-load';
 import Loadable, { LoadableBlock } from 'components/loadable';
 
 import './style.scss';
@@ -45,7 +46,7 @@ const PaymentDetailsTimeline = ( {
 			</CardHeader>
 			<CardBody>
 				<LoadableBlock isLoading={ isLoading } numLines={ 3 }>
-					{ timelineError instanceof Error ? (
+					{ hasFailedToLoad( timeline, timelineError ) ? (
 						__(
 							'Error while loading timeline',
 							'woocommerce-payments'
