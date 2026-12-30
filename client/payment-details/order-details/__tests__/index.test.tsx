@@ -16,18 +16,10 @@ import { useAuthorization } from 'wcpay/data/authorizations';
 import { useChargeFromOrder } from 'wcpay/data/charges';
 import { useTimeline } from 'wcpay/data/timeline';
 import { ApiError } from 'wcpay/types/errors';
-import { redirectTo } from 'wcpay/utils';
 import {
 	installScopedBrowserClock,
 	overrideProperty,
 } from 'jest-utils/browser-state';
-
-// jsdom marks `window.location` unforgeable, so navigation is asserted through
-// the `redirectTo` helper the component calls instead of the location itself.
-jest.mock( 'wcpay/utils', () => ( {
-	...jest.requireActual( 'wcpay/utils' ),
-	redirectTo: jest.fn(),
-} ) );
 
 const mockTimeline = [
 	{
@@ -136,9 +128,6 @@ const mockUseTimeline = useTimeline as jest.MockedFunction<
 describe( 'Order details page', () => {
 	const orderId = '42';
 
-	const redirectUrl =
-		'admin.php?page=wc-admin&path=%2Fpayments%2Ftransactions%2Fdetails&id=pi_mock';
-
 	let selectors: Record< string, () => any >;
 
 	let restoreCountries: () => void;
@@ -201,10 +190,6 @@ describe( 'Order details page', () => {
 		}
 	} );
 
-	beforeEach( () => {
-		( redirectTo as jest.Mock ).mockClear();
-	} );
-
 	it( 'should match the snapshot - Charge without payment intent', () => {
 		mockUseChargeFromOrder.mockReturnValue( {
 			data: chargeFromOrderMock,
@@ -220,12 +205,11 @@ describe( 'Order details page', () => {
 
 		const { container } = render( <PaymentOrderDetails id={ orderId } /> );
 
-		expect( redirectTo ).not.toHaveBeenCalled();
-
 		expect( container ).toMatchSnapshot();
 	} );
 
-	it( 'should match the snapshot - Charge with payment intent', () => {
+	it( 'moves on to the page of the payment intent, and leaves no step to go back to', () => {
+		const steps = window.history.length;
 		mockUseChargeFromOrder.mockReturnValue( {
 			data: chargeMock,
 			error: {} as ApiError,
@@ -240,6 +224,9 @@ describe( 'Order details page', () => {
 
 		render( <PaymentOrderDetails id={ orderId } /> );
 
-		expect( redirectTo ).toHaveBeenCalledWith( redirectUrl );
+		expect( window.location.search ).toBe(
+			'?page=wc-admin&path=%2Fpayments%2Ftransactions%2Fdetails&id=pi_mock'
+		);
+		expect( window.history ).toHaveLength( steps );
 	} );
 } );
