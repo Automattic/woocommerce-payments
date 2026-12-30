@@ -18,7 +18,7 @@ import type {
 } from 'wcpay/types/disputes';
 import type { ChargeDispute } from 'wcpay/types/charges';
 import type { ApiError } from 'wcpay/types/errors';
-import { STORE_NAME } from './store';
+import { store } from './store';
 
 const emptyCachedDisputes: CachedDisputes = {
 	disputes: [],
@@ -43,7 +43,7 @@ export const useDispute = (
 				getDisputeError,
 				isResolving,
 				hasFinishedResolution,
-			} = select( STORE_NAME );
+			} = select( store );
 
 			return {
 				dispute: < Dispute | undefined >getDispute( id ),
@@ -75,7 +75,7 @@ export const useDisputeAccept = (
 } => {
 	const { isLoading } = useSelect(
 		( select ) => {
-			const { isResolving } = select( STORE_NAME );
+			const { isResolving } = select( store );
 
 			return {
 				isLoading: isResolving( 'getDispute', [ dispute.id ] ),
@@ -83,7 +83,7 @@ export const useDisputeAccept = (
 		},
 		[ dispute.id ]
 	);
-	const { acceptDispute } = useDispatch( STORE_NAME );
+	const { acceptDispute } = useDispatch( store );
 	const doAccept = () => acceptDispute( dispute );
 	return { doAccept, isLoading };
 };
@@ -91,7 +91,7 @@ export const useDisputeAccept = (
 export const useDisputeEvidence = (): {
 	updateDispute: ( data: Dispute ) => void;
 } => {
-	const { updateDispute } = useDispatch( STORE_NAME );
+	const { updateDispute } = useDispatch( store );
 	return { updateDispute };
 };
 
@@ -119,7 +119,7 @@ export const useDisputes = (
 			}
 
 			const { getDisputes, isResolving, hasFinishedResolution } =
-				select( STORE_NAME );
+				select( store );
 
 			const query = {
 				paged: Number.isNaN( parseInt( paged ?? '', 10 ) )
@@ -183,7 +183,7 @@ export const useDisputesSummary = ( {
 }: Query ): DisputesSummary =>
 	useSelect(
 		( select ) => {
-			const { getDisputesSummary, isResolving } = select( STORE_NAME );
+			const { getDisputesSummary, isResolving } = select( store );
 
 			const query = {
 				paged: Number.isNaN( parseInt( paged ?? '', 10 ) )
