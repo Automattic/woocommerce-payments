@@ -3,7 +3,7 @@
 // Shared row used by "Steps you can take" and the dispute recommendations
 // card. Owns the row geometry and the 44x44 icon container; callers attach
 // urgency tints, semantic wrappers, and per-item actions via props.
-//
+
 // The body values mirror what `.dispute-steps__item` shipped originally so
 // existing visuals stay pixel-stable through the refactor.
 

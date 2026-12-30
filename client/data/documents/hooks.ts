@@ -10,7 +10,7 @@ import type { Query } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import { STORE_NAME } from './store';
+import { store } from './store';
 
 export interface Document {
 	document_id: string;
@@ -47,7 +47,7 @@ export const useDocuments = ( {
 	useSelect(
 		( select ) => {
 			const { getDocuments, getDocumentsError, isResolving } =
-				select( STORE_NAME );
+				select( store );
 
 			const query = {
 				paged: Number.isNaN( parseInt( paged ?? '', 10 ) )
@@ -100,7 +100,7 @@ export const useDocumentsSummary = ( {
 }: Query ): DocumentsSummary =>
 	useSelect(
 		( select ) => {
-			const { getDocumentsSummary, isResolving } = select( STORE_NAME );
+			const { getDocumentsSummary, isResolving } = select( store );
 
 			const query = {
 				match,

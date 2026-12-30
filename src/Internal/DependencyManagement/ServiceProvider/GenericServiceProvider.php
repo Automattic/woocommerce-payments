@@ -26,6 +26,7 @@ use WCPay\Internal\Service\SessionService;
 use WCPay\Internal\Service\SettingsScreenService;
 use WCPay\Internal\Service\StripeBillingOrderPaymentGuardService;
 use WCPay\Internal\Service\SubscriptionProductGuardService;
+use WCPay\Internal\Service\TracksRuntimeService;
 use WCPay\Internal\PluginManagement\TranslationsLoader;
 
 /**
@@ -51,6 +52,7 @@ class GenericServiceProvider extends AbstractServiceProvider {
 		SettingsScreenService::class,
 		StripeBillingOrderPaymentGuardService::class,
 		SubscriptionProductGuardService::class,
+		TracksRuntimeService::class,
 	];
 
 	/**
@@ -68,6 +70,9 @@ class GenericServiceProvider extends AbstractServiceProvider {
 		$container->addShared( LoggerContext::class );
 
 		$container->addShared( SettingsScreenService::class );
+
+		$container->addShared( TracksRuntimeService::class )
+			->addArgument( HooksProxy::class );
 
 		$container->addShared( OrderService::class )
 			->addArgument( LegacyProxy::class )
