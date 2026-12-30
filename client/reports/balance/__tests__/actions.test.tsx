@@ -12,11 +12,13 @@ const mockUseBalanceDateFilter = jest.fn();
 let restoreConsoleError: ( () => void ) | undefined;
 let restorePrint: ( () => void ) | undefined;
 
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: () => ( {
-		createNotice: mockCreateNotice,
-	} ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: () => ( {
+			createNotice: mockCreateNotice,
+		} ),
+	} )
+);
 
 jest.mock( '@woocommerce/csv-export', () => {
 	const actual = jest.requireActual( '@woocommerce/csv-export' );

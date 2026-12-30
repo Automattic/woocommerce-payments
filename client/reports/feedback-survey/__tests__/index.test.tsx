@@ -23,9 +23,11 @@ import ReportFeedbackSurvey from '..';
 import { overrideWindowMethod } from 'jest-utils/browser-state';
 
 jest.mock( '@wordpress/api-fetch' );
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: jest.fn(),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: jest.fn(),
+	} )
+);
 jest.mock( '@woocommerce/data', () => ( {
 	useUserPreferences: jest.fn(),
 } ) );

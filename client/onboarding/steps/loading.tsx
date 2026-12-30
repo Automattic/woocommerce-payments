@@ -39,7 +39,7 @@ const LoadingStep: React.FC = () => {
 	};
 
 	useEffect( () => {
-		handleComplete();
+		void handleComplete();
 		// We only want to run this once, so we disable the exhaustive deps rule.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [] );

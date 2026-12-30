@@ -123,7 +123,7 @@ export const useReportExport = () => {
 
 			if ( nextRetryCount < maxRetries ) {
 				// If the file is not available, check again after 1 second.
-				pollForFile( {
+				void pollForFile( {
 					checkFileURL,
 					userEmail,
 					retryCount: nextRetryCount,
@@ -183,7 +183,7 @@ export const useReportExport = () => {
 			// If the export request was successful, start polling to see if the exported file is ready.
 			if ( response.export_id ) {
 				const checkFileURL = `${ exportFileAvailabilityEndpoint }/${ response.export_id }`;
-				pollForFile( {
+				void pollForFile( {
 					checkFileURL,
 					userEmail,
 					onSuccess,
@@ -199,7 +199,7 @@ export const useReportExport = () => {
 		} catch ( error ) {
 			setIsExportInProgress( false );
 			onError?.( { reason: 'request' } );
-			createNotice(
+			void createNotice(
 				'error',
 				__(
 					'There was a problem generating your export.',

@@ -345,11 +345,6 @@
 		var( --wpds-color-stroke-surface-neutral-weak, #f0f0f0 );
 }
 
-.wcpay-settings-screen__beta-checkbox .components-checkbox-control__label {
-	display: inline-flex;
-	align-items: center;
-}
-
 .wcpay-settings-screen__button-style-notices {
 	&:has( .wcpay-inline-notice ) {
 		margin-block-start: 12px;

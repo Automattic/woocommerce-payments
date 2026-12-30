@@ -335,7 +335,7 @@ class WC_Payments_Checkout {
 			 * @param string $account_id The account ID for intent confirmation.
 			 */
 			'accountIdForIntentConfirmation'    => apply_filters( 'wc_payments_account_id_for_intent_confirmation', '' ),
-			'wcpayVersionNumber'                => WCPAY_VERSION_NUMBER,
+			'wcpayVersionNumber'                => WC_Payments::get_code_version(),
 			'woopaySignatureNonce'              => wp_create_nonce( 'woopay_signature_nonce' ),
 			'woopaySessionNonce'                => wp_create_nonce( 'woopay_session_nonce' ),
 			'woopaySaveUserNonce'               => wp_create_nonce( WooPay_Session::SAVE_USER_NONCE_ACTION ),

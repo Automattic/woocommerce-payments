@@ -7,7 +7,6 @@ import { render, screen, fireEvent } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import AddCurrenciesTask from '..';
 import { WizardTaskContext } from 'multi-currency/interface/functions';
 import {
 	useCurrencies,
@@ -15,6 +14,7 @@ import {
 	useDefaultCurrency,
 	useEnabledCurrencies,
 } from 'multi-currency/data';
+import AddCurrenciesTask from '..';
 
 jest.mock( 'multi-currency/data', () => ( {
 	useCurrencies: jest.fn(),

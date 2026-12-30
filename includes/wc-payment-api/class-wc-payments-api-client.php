@@ -641,7 +641,7 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 	 * @throws API_Exception - Exception thrown on request failure.
 	 */
 	public function get_disputes_summary( array $filters = [] ): array {
-		return $this->request( [ $filters ], self::DISPUTES_API . '/summary', self::GET );
+		return $this->request( $filters, self::DISPUTES_API . '/summary', self::GET );
 	}
 
 	/**

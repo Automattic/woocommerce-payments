@@ -31,7 +31,8 @@
     "skipLibCheck": true // To be removed when the lint errors related to types and multiple resolutions are gone
   },
   "include": [
-    "./client/"
+    "./client/",
+    "./includes/multi-currency/client/"
   ],
   "exclude": [ "node_modules" ]
 }

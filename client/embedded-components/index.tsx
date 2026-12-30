@@ -117,7 +117,7 @@ const useInitializeStripe = (
 			}
 		};
 
-		initializeStripe();
+		void initializeStripe();
 	}, [ isOnboarding, onboardingData ] );
 
 	return { stripeConnectInstance, initializationError, loading };

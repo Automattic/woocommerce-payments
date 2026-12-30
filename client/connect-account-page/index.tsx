@@ -173,7 +173,7 @@ const ConnectAccountPage: React.FC = () => {
 
 	const checkAccountStatus = ( extraQueryArgs = {} ) => {
 		// Fetch account status from the cache.
-		apiFetch( {
+		void apiFetch( {
 			path: `/wc/v3/payments/accounts`,
 			method: 'GET',
 		} )
@@ -322,7 +322,7 @@ const ConnectAccountPage: React.FC = () => {
 			wcpaySettings.isJetpackConnected &&
 			wcpaySettings.autoStartTestDriveOnboarding
 		) {
-			handleSetupTestDriveMode();
+			void handleSetupTestDriveMode();
 		}
 	};
 

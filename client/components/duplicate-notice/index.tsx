@@ -43,7 +43,7 @@ function DuplicateNotice( {
 		}
 
 		setDismissedDuplicateNotices( updatedNotices );
-		saveOption(
+		void saveOption(
 			'wcpay_duplicate_payment_method_notices_dismissed',
 			updatedNotices
 		);

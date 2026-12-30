@@ -3,13 +3,13 @@
  */
 import React, { useState } from 'react';
 import { useSelect } from '@wordpress/data';
+import { Notice } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
  */
 import FormBusyState from 'wcpay/components/form-busy-state';
-import InlineNotice from 'wcpay/components/inline-notice';
 import { recordEvent } from 'wcpay/tracks';
 import { getCurrentEntityName, getEntityTuple } from './settings-registry';
 import RuleCardInfoNoticesContext from '../settings/fraud-protection/advanced-settings/rule-card-notice-context';
@@ -342,13 +342,15 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 
 	if ( ruleset === 'error' ) {
 		return (
-			<InlineNotice status="error" isDismissible={ false }>
-				{ __(
-					'There was an error retrieving your fraud protection settings.' +
-						' Please refresh the page to try again.',
-					'woocommerce-payments'
-				) }
-			</InlineNotice>
+			<Notice.Root intent="error">
+				<Notice.Description>
+					{ __(
+						'There was an error retrieving your fraud protection settings.' +
+							' Please refresh the page to try again.',
+						'woocommerce-payments'
+					) }
+				</Notice.Description>
+			</Notice.Root>
 		);
 	}
 
@@ -420,16 +422,17 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 				<FormBusyState isBusy={ isSaving }>
 					<div className="wcpay-settings-screen__fraud-rules">
 						{ isAccountLevelAvsOnly && (
-							<InlineNotice
-								status="info"
-								isDismissible={ false }
+							<Notice.Root
+								intent="info"
 								className="wcpay-settings-screen__account-avs-notice"
 							>
-								{ __(
-									'AVS Mismatch protection is currently enabled at the account level. Save an Advanced protection rule change to manage it here.',
-									'woocommerce-payments'
-								) }
-							</InlineNotice>
+								<Notice.Description>
+									{ __(
+										'AVS Mismatch protection is currently enabled at the account level. Save an Advanced protection rule change to manage it here.',
+										'woocommerce-payments'
+									) }
+								</Notice.Description>
+							</Notice.Root>
 						) }
 						<AVSMismatchRuleCard />
 						<InternationalIPAddressRuleCard />
