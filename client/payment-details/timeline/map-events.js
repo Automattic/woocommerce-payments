@@ -34,7 +34,7 @@ import {
 	fraudOutcomeRulesetMapping,
 	paymentFailureMapping,
 } from './mappings';
-import { formatDateTimeFromTimestamp } from 'wcpay/utils/date-time';
+import { formatPayoutDate } from 'wcpay/utils/date-time';
 import { hasSameSymbol } from 'multi-currency/utils/currency';
 import { getLocalizedTaxDescription } from '../utils/tax-descriptions';
 // FEE_BREAKDOWN_FORK_PATCH: remove when envelope is the only path.
@@ -104,7 +104,7 @@ const getDepositTimelineItem = (
 						'woocommerce-payments'
 					),
 			formattedAmount,
-			formatDateTimeFromTimestamp( event.deposit.arrival_date )
+			formatPayoutDate( event.deposit.arrival_date * 1000 )
 		);
 		const depositUrl = getAdminUrl( {
 			page: 'wc-admin',
@@ -160,7 +160,7 @@ const getFinancingPaydownTimelineItem = ( event, formattedAmount, body ) => {
 				'woocommerce-payments'
 			),
 			formattedAmount,
-			formatDateTimeFromTimestamp( event.deposit.arrival_date )
+			formatPayoutDate( event.deposit.arrival_date * 1000 )
 		);
 
 		const depositUrl = getAdminUrl( {

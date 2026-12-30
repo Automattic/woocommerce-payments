@@ -210,10 +210,8 @@ class OrderServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * The Stripe Billing integration classes are only loaded when the feature is in use
-	 * (see WC_Payments::should_load_stripe_billing_integration()). On a store running
-	 * WooCommerce Subscriptions without Stripe Billing the service is absent, so it must
-	 * not be called — and a subscription it never touched is not Stripe-billed.
+	 * When the Stripe Billing subscription service class is absent it must not be called,
+	 * and a subscription it never touched is not Stripe-billed.
 	 */
 	public function test_get_payment_metadata_marks_subscription_as_regular_when_stripe_billing_not_loaded() {
 		$mock_order = $this->mock_get_order();

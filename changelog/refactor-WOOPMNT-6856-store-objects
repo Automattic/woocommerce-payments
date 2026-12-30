@@ -1,0 +1,5 @@
+Significance: patch
+Type: dev
+Comment: Pass store objects instead of store names in the TypeScript hooks of client/data. No change for stores.
+
+

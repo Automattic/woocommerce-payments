@@ -17,7 +17,7 @@ jest.mock( '@wordpress/data', () => ( {
 	useSelect: jest.fn(),
 	// The reports store self-registers on import; stub the registration APIs so
 	// loading it under this partial mock doesn't blow up.
-	createReduxStore: jest.fn(),
+	createReduxStore: jest.fn( ( name ) => ( { name } ) ),
 	register: jest.fn(),
 	combineReducers: jest.fn(),
 } ) );
@@ -52,8 +52,8 @@ describe( 'useReportsBalanceSummary', () => {
 			accountDefaultCurrency: 'USD',
 		} );
 		mockUseSelect.mockImplementation( ( mapSelect ) =>
-			mapSelect( ( storeName: string ) =>
-				storeName === STORE_NAME
+			mapSelect( ( store: { name: string } ) =>
+				store.name === STORE_NAME
 					? {
 							getReportsBalanceSummary,
 							getReportsBalanceSummaryError,

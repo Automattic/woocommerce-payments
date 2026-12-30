@@ -8,13 +8,13 @@ import { useSelect } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import { STORE_NAME } from './store';
+import { store } from './store';
 import { SummaryResponse, LoansResponse } from './types';
 
 export const useActiveLoanSummary = (): SummaryResponse =>
 	useSelect( ( select ) => {
 		const { getActiveLoanSummary, getActiveLoanSummaryError, isResolving } =
-			select( STORE_NAME );
+			select( store );
 
 		return {
 			summary: getActiveLoanSummary(),
@@ -25,7 +25,7 @@ export const useActiveLoanSummary = (): SummaryResponse =>
 
 export const useLoans = (): LoansResponse =>
 	useSelect( ( select ) => {
-		const { getLoans, getLoansError, isResolving } = select( STORE_NAME );
+		const { getLoans, getLoansError, isResolving } = select( store );
 
 		return {
 			loans: getLoans(),

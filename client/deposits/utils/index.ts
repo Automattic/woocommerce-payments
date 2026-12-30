@@ -3,14 +3,14 @@
  */
 import { __ } from '@wordpress/i18n';
 import moment from 'moment';
-import { formatDateTimeFromString } from 'wcpay/utils/date-time';
+import { formatPayoutDate } from 'wcpay/utils/date-time';
 
 interface DepositObject {
 	date: number | string;
 }
 
 export const getDepositDate = ( deposit?: DepositObject | null ): string =>
-	deposit ? formatDateTimeFromString( deposit?.date as string ) : '—';
+	deposit ? formatPayoutDate( deposit.date ) : '—';
 
 interface GetDepositMonthlyAnchorLabelProps {
 	monthlyAnchor: number;

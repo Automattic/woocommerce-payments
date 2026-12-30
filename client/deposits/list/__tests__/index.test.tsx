@@ -42,7 +42,7 @@ jest.mock( '@woocommerce/data', () => {
 const mockDeposits = [
 	{
 		id: 'po_mock1',
-		date: '2020-01-02 17:46:02',
+		date: '2020-01-02 00:00:00',
 		type: 'deposit',
 		amount: 2000,
 		status: 'paid',

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Prevent a fatal error when the file of the subscriptions migrator is loaded on a store without subscriptions code.
