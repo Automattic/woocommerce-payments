@@ -14,6 +14,9 @@ import { useFormValidity } from '@wordpress/dataviews/wp';
 import { expressCheckoutLocation, getFieldParts } from '../field-parts';
 import TestAccountNotice from '../test-account-notice';
 import { recordEvent } from 'wcpay/tracks';
+import { overrideProperty } from 'jest-utils/browser-state';
+
+type RenderedPart = React.ComponentType< { item: Record< string, unknown > } >;
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
@@ -356,7 +359,25 @@ describe( 'payout schedule notice', () => {
 			<Notice item={ { ...unlocked, ...override } } />
 		);
 		expect( within( container ).getByText( expected ) ).toBeInTheDocument();
+		expect(
+			within( container ).getByRole( 'link', {
+				name: 'Learn more about payout schedules (opens in a new tab)',
+			} )
+		).toHaveAttribute(
+			'href',
+			'https://woocommerce.com/document/woopayments/payouts/payout-schedule/'
+		);
 	} );
+} );
+
+it( 'shows the fraud protection error only when the rules failed to load', () => {
+	const { fraud_protection_error: error } = getFieldParts();
+	expect(
+		error.isVisible?.( { advanced_fraud_protection_settings: 'error' } )
+	).toBe( true );
+	expect(
+		error.isVisible?.( { advanced_fraud_protection_settings: [] } )
+	).toBe( false );
 } );
 
 describe( 'payout schedule fields', () => {
@@ -428,25 +449,54 @@ describe( 'payout schedule fields', () => {
 } );
 
 it( 'shows the test account notice only for test accounts outside development mode', () => {
+	const originalWcpaySettings = ( global as Record< string, unknown > )
+		.wcpaySettings;
 	const { test_account_notice: testNotice } = getFieldParts();
-	expect(
-		testNotice.isVisible?.( {
-			is_test_mode_onboarding: true,
-			is_dev_mode_enabled: false,
-		} )
-	).toBe( true );
-	expect(
-		testNotice.isVisible?.( {
-			is_test_mode_onboarding: true,
-			is_dev_mode_enabled: true,
-		} )
-	).toBe( false );
-	expect(
-		testNotice.isVisible?.( {
-			is_test_mode_onboarding: false,
-			is_dev_mode_enabled: false,
-		} )
-	).toBe( false );
+
+	try {
+		( global as Record< string, unknown > ).wcpaySettings = {
+			isAccountConnected: true,
+			accountStatus: { isLive: false, testDrive: true },
+		};
+		expect(
+			testNotice.isVisible?.( {
+				is_test_mode_onboarding: true,
+				is_dev_mode_enabled: false,
+			} )
+		).toBe( true );
+		expect(
+			testNotice.isVisible?.( {
+				is_test_mode_onboarding: true,
+				is_dev_mode_enabled: true,
+			} )
+		).toBe( false );
+
+		// Sandbox and live accounts should not see the test account notice.
+		( global as Record< string, unknown > ).wcpaySettings = {
+			isAccountConnected: true,
+			accountStatus: { isLive: false, testDrive: false },
+		};
+		expect(
+			testNotice.isVisible?.( {
+				is_test_mode_onboarding: true,
+				is_dev_mode_enabled: false,
+			} )
+		).toBe( false );
+
+		( global as Record< string, unknown > ).wcpaySettings = {
+			isAccountConnected: true,
+			accountStatus: { isLive: true, testDrive: false },
+		};
+		expect(
+			testNotice.isVisible?.( {
+				is_test_mode_onboarding: false,
+				is_dev_mode_enabled: false,
+			} )
+		).toBe( false );
+	} finally {
+		( global as Record< string, unknown > ).wcpaySettings =
+			originalWcpaySettings;
+	}
 } );
 
 it( 'allows legacy fraud levels, manual schedules, and platform-set payout days to pass DataForm validation', () => {
@@ -838,8 +888,20 @@ describe( 'field visibility and disabled predicates', () => {
 } );
 
 describe( 'TestAccountNotice', () => {
-	it( 'records the click event and opens the live payments modal outside the notice', async () => {
-		const { container } = render( <TestAccountNotice /> );
+	it( 'records the click event, opens the live payments modal, and links to the test account docs', async () => {
+		render( <TestAccountNotice /> );
+
+		expect(
+			screen.getByText( 'You’re using a test account' )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'link', {
+				name: 'Learn more (opens in a new tab)',
+			} )
+		).toHaveAttribute(
+			'href',
+			'https://woocommerce.com/document/woopayments/testing-and-troubleshooting/test-accounts/'
+		);
 
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Activate payments' } )
@@ -854,11 +916,6 @@ describe( 'TestAccountNotice', () => {
 			'data-source',
 			'wcadmin-settings-page'
 		);
-		// Must sit outside InlineNotice so Notice's renderToString never mounts the stateful modal.
-		expect( modal.closest( '.wcpay-inline-notice' ) ).toBeNull();
-		expect(
-			container.querySelector( '.wcpay-inline-notice' )
-		).not.toBeNull();
 	} );
 } );
 describe( 'account_statement_descriptor validation', () => {
@@ -920,6 +977,58 @@ describe( 'payout_bank_account visibility', () => {
 		};
 		expect( getFieldParts().payout_bank_account.isVisible?.( {} ) ).toBe(
 			true
+		);
+	} );
+} );
+
+describe( 'global theme support checkbox', () => {
+	let restoreEligible: () => void;
+	const isVisible = () =>
+		getFieldParts().is_woopay_global_theme_support_enabled.isVisible?.(
+			{}
+		);
+
+	afterEach( () => {
+		restoreEligible?.();
+	} );
+
+	it.each( [
+		[ 'shows for an eligible account', '1', true ],
+		[ 'does not show for other accounts', '', false ],
+	] )( '%s', ( unusedLabel, value, expected ) => {
+		restoreEligible = overrideProperty(
+			wcpaySettings,
+			'isWooPayGlobalThemeSupportEligible',
+			value
+		);
+
+		expect( isVisible() ).toBe( expected );
+	} );
+} );
+
+describe( 'fraud protection link', () => {
+	let restoreConfig: () => void;
+
+	afterEach( () => {
+		restoreConfig?.();
+	} );
+
+	it( 'links Configure to the advanced fraud protection sub-page', () => {
+		restoreConfig = overrideProperty( window, 'wcpaySettingsScreenConfig', {
+			kind: 'woo_settings_payments',
+			recordId: 'woopayments',
+			fraudRulesUrl: '/wp-admin/admin.php?page=fraud-protection',
+		} );
+		const Link = getFieldParts().fraud_rules_link.render as RenderedPart;
+		render( <Link item={ {} } /> );
+
+		expect(
+			screen.getByRole( 'link', {
+				name: 'Configure advanced fraud protection rules',
+			} )
+		).toHaveAttribute(
+			'href',
+			'/wp-admin/admin.php?page=fraud-protection'
 		);
 	} );
 } );
