@@ -3,6 +3,12 @@
  */
 
 declare module '@wordpress/date' {
+	/** Not translated, so that it can go into a request. */
+	export function date(
+		dateFormat: string,
+		dateValue: import( 'moment' ).Moment | Date | string | undefined,
+		timezone?: string | boolean
+	): string;
 	export function dateI18n(
 		dateFormat: string,
 		dateValue: import( 'moment' ).Moment | Date | string | undefined,
