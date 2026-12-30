@@ -308,7 +308,7 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 		add_filter( 'rest_pre_dispatch', $filter, 10, 3 );
 
 		try {
-			AbilitiesRegistrar::delegate_to_rest_controller(
+			$result = AbilitiesRegistrar::delegate_to_rest_controller(
 				'GET',
 				'/wc/v3/payments/transactions',
 				[
@@ -321,6 +321,7 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 		}
 
 		$this->assertSame( 99, $captured, 'When both `per_page` and `pagesize` are supplied, the canonical `pagesize` must win.' );
+		$this->assertSame( [], $result, 'An empty list is an answer, not an error.' );
 	}
 
 	/**
@@ -375,6 +376,27 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 
 		$this->assertInstanceOf( \WP_Error::class, $result );
 		$this->assertSame( 'fake_error', $result->get_error_code() );
+	}
+
+	/**
+	 * An empty list means "nothing found", so it can't stand for an answer that nobody could read.
+	 */
+	public function test_delegate_returns_wp_error_for_an_unreadable_answer(): void {
+		$filter = static function ( $result, $server, $request ) {
+			return '/wc/v3/payments/transactions' === $request->get_route() ? new \WP_REST_Response( 'Bad gateway for Jane Doe', 200 ) : $result;
+		};
+		add_filter( 'rest_pre_dispatch', $filter, 10, 3 );
+
+		try {
+			$result = AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/transactions' );
+		} finally {
+			remove_filter( 'rest_pre_dispatch', $filter, 10 );
+		}
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'wcpay_unexpected_response', $result->get_error_code() );
+		// The message is logged, so it can't quote the answer, which can hold the details of a payer.
+		$this->assertSame( 'The answer from WooPayments could not be read (type: string).', $result->get_error_message() );
 	}
 
 	// -------------------------------------------------------------------------

@@ -17,7 +17,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * Zero-arg read that returns WooPayments account state. Returns
  * `WP_Error( 'wcpay_not_initialized' )` when WooPayments has not finished
- * initializing (delegate returns the unwrapped `false` as `[]`).
+ * initializing or its account can't be read.
  *
  * @see \WC_REST_Payments_Accounts_Controller::get_account_data()
  */
@@ -79,14 +79,8 @@ class GetAccount implements AbilityDefinition {
 	public static function execute( $_unused_input = null ) {
 		$result = AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/accounts' );
 
-		// `false` from the controller (unwrapped to `[]` here) means WooPayments
-		// is not initialized or not connected. A connected account always
-		// returns a non-empty array.
-		if ( is_array( $result ) && [] === $result ) {
-			wc_get_logger()->error(
-				'execute_get_account: WooPayments account not initialized — delegate returned an empty array.',
-				[ 'source' => 'woopayments-abilities' ]
-			);
+		// The controller answers with `false` while the account can't be read.
+		if ( is_wp_error( $result ) && 'wcpay_unexpected_response' === $result->get_error_code() ) {
 			return new \WP_Error(
 				'wcpay_not_initialized',
 				__( 'WooPayments is not initialized.', 'woocommerce-payments' )

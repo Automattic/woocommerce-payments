@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Give AI agents the payment they look up with get-payment-intent, instead of an empty list.

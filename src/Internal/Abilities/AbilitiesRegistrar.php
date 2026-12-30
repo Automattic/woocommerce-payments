@@ -155,8 +155,23 @@ class AbilitiesRegistrar {
 
 		$response = rest_do_request( $request );
 
-		if ( $response instanceof \WP_REST_Response && $response->is_error() ) {
-			$response = $response->as_error();
+		if ( $response instanceof \WP_REST_Response ) {
+			$response = $response->is_error() ? $response->as_error() : $response->get_data();
+		}
+
+		// A route can answer with an object, and with more objects inside. Agents get what the REST API sends for it.
+		// Without the flag, one badly encoded text would silently empty the whole answer.
+		if ( $response instanceof \JsonSerializable ) {
+			$response = json_decode( wp_json_encode( $response, JSON_INVALID_UTF8_SUBSTITUTE ), true );
+		}
+
+		// Only the type is named, because the answer can hold a payer's details.
+		if ( ! is_array( $response ) && ! is_wp_error( $response ) ) {
+			$response = new \WP_Error(
+				'wcpay_unexpected_response',
+				/* translators: %s: The type of the answer, for example "string". */
+				sprintf( __( 'The answer from WooPayments could not be read (type: %s).', 'woocommerce-payments' ), gettype( $response ) )
+			);
 		}
 
 		if ( is_wp_error( $response ) ) {
@@ -170,14 +185,9 @@ class AbilitiesRegistrar {
 				),
 				[ 'source' => 'woopayments-abilities' ]
 			);
-			return $response;
 		}
 
-		if ( $response instanceof \WP_REST_Response ) {
-			$response = $response->get_data();
-		}
-
-		return is_array( $response ) ? $response : [];
+		return $response;
 	}
 
 	/**
