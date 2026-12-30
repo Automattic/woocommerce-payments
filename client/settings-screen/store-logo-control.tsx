@@ -317,15 +317,12 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 				/>
 			) }
 			<Fieldset.Description id={ descriptionId }>
-				{ `${ __(
+				{ __(
 					'Upload a custom logo. Upload a horizontal image with a white' +
 						' or transparent background for best results. Use a PNG or JPG' +
 						' image format. Recommended width: 512 pixels minimum.',
 					'woocommerce-payments'
-				) } ${ __(
-					'Drop an image here, or choose a file.',
-					'woocommerce-payments'
-				) }` }
+				) }
 			</Fieldset.Description>
 			<div aria-live="polite" className="wcpay-store-logo__error">
 				{ error && (
