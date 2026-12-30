@@ -848,7 +848,7 @@ class WooPay_Session {
 		}
 
 		$request = [
-			'wcpay_version'        => WCPAY_VERSION_NUMBER,
+			'wcpay_version'        => WC_Payments::get_code_version(),
 			'user_id'              => $user->ID,
 			'customer_id'          => $customer_id,
 			'session_nonce'        => self::create_woopay_nonce( $user->ID ),
@@ -1339,7 +1339,7 @@ class WooPay_Session {
 		}
 
 		$data = [
-			'wcpay_version'     => WCPAY_VERSION_NUMBER,
+			'wcpay_version'     => WC_Payments::get_code_version(),
 			'blog_id'           => $blog_id,
 			'blog_rest_url'     => get_rest_url(),
 			'blog_checkout_url' => wc_get_checkout_url(),
