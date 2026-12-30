@@ -29,7 +29,7 @@ export const CopyButton: React.FC< CopyButtonProps > = ( {
 	const [ copied, setCopied ] = useState( false );
 
 	const copyToClipboard = () => {
-		navigator.clipboard.writeText( textToCopy );
+		void navigator.clipboard.writeText( textToCopy );
 		setCopied( true );
 	};
 

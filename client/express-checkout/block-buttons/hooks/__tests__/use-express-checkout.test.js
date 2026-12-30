@@ -18,11 +18,13 @@ jest.mock( 'tracks', () => ( {
 } ) );
 
 let mockCartData = {};
-jest.mock( '@wordpress/data', () => ( {
-	select: () => ( {
-		getCartData: () => mockCartData,
-	} ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		select: () => ( {
+			getCartData: () => mockCartData,
+		} ),
+	} )
+);
 
 const jQueryMock = ( selector ) => {
 	if ( typeof selector === 'function' ) {

@@ -19,19 +19,11 @@ import {
 	useDepositScheduleMonthlyAnchor,
 } from 'wcpay/data/settings';
 
-jest.mock( '@wordpress/data', () => ( {
-	createRegistryControl: jest.fn(),
-	dispatch: jest.fn( () => ( {
-		setIsMatching: jest.fn(),
-		onLoad: jest.fn(), // Add this line
-		onHistoryChange: jest.fn(),
-	} ) ),
-	registerStore: jest.fn(),
-	select: jest.fn(),
-	useDispatch: jest.fn( () => ( { createNotice: jest.fn() } ) ),
-	withDispatch: jest.fn( () => jest.fn() ),
-	withSelect: jest.fn( () => jest.fn() ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		select: jest.fn(),
+	} )
+);
 
 jest.mock( 'wcpay/data/deposits', () => ( {
 	useAllDepositsOverviews: jest.fn(),

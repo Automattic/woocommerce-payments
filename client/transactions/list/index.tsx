@@ -695,13 +695,13 @@ export const TransactionsList = (
 			totalRows < confirmThreshold ||
 			window.confirm( confirmMessage )
 		) {
-			requestReportExport( {
+			void requestReportExport( {
 				exportRequestURL,
 				exportFileAvailabilityEndpoint: transactionsDownloadEndpoint,
 				userEmail,
 			} );
 
-			createNotice(
+			void createNotice(
 				'success',
 				sprintf(
 					__(

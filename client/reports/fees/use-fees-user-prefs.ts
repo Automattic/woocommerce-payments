@@ -86,7 +86,7 @@ export const useFeesUserPrefs = (): UseFeesUserPrefsResult => {
 			// of the final shape.
 			clearPendingPersistUpdate();
 			persistDebounceTimerRef.current = setTimeout( () => {
-				updateUserPreferences( {
+				void updateUserPreferences( {
 					[ feesViewUserMetaKey ]: nextPersisted,
 				} );
 				persistDebounceTimerRef.current = null;

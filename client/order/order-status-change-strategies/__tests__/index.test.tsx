@@ -11,9 +11,11 @@ import getStatusChangeStrategy from '..';
 import { overrideProperty } from 'jest-utils/browser-state';
 
 let mockCreateErrorNotice: jest.Mock;
-jest.mock( '@wordpress/data', () => ( {
-	dispatch: () => ( { createErrorNotice: mockCreateErrorNotice } ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		dispatch: () => ( { createErrorNotice: mockCreateErrorNotice } ),
+	} )
+);
 
 const reactDom =
 	jest.requireActual< typeof import( 'react-dom/client' ) >(

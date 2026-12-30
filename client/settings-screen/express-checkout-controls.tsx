@@ -1,17 +1,15 @@
 /**
  * External dependencies
  */
-import React from 'react';
+import React, { useId } from 'react';
 import {
 	BaseControl,
-	CheckboxControl,
-	ExternalLink,
 	RangeControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalNumberControl as NumberControl,
 } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
-import { Badge, Stack } from '@wordpress/ui';
+import { Badge, CheckboxControl, Field, Link, Stack } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
 
 /**
@@ -24,58 +22,53 @@ import type { EditProps, Settings } from './shared';
 export const isWooPayGlobalThemeSupportEligible = () =>
 	Boolean( wcpaySettings.isWooPayGlobalThemeSupportEligible );
 
-const globalThemeCheckboxId =
-	'wcpay-settings-screen-woopay-global-theme-support';
-const globalThemeBetaBadgeId = `${ globalThemeCheckboxId }-beta`;
-
 /**
- * Checkbox with an inline `Beta` badge. DataForm field labels are plain strings, so a custom Edit
- * control is needed to place a `@wordpress/ui` `Badge` next to the checkbox label.
+ * Checkbox with a `Beta` badge beside it. DataForm field labels are plain strings, so a custom Edit
+ * control is needed to show the badge.
  */
 export const WooPayGlobalThemeSupportControl = ( {
 	data,
 	onChange,
 }: EditProps ) => {
 	const isWooPayEnabled = data.is_woopay_enabled === true;
+	const description = isWooPayEnabled
+		? __(
+				'When enabled, WooPay checkout will be themed with your store’s brand colors and fonts.',
+				'woocommerce-payments'
+			)
+		: `${ __(
+				'When enabled, WooPay checkout will be themed with your store’s brand colors and fonts.',
+				'woocommerce-payments'
+			) } ${ __(
+				'Enable WooPay in WooPayments settings to change this setting.',
+				'woocommerce-payments'
+			) }`;
+
 	return (
-		<Stack direction="row" align="start" gap="xs">
+		<Stack direction="row" align="start" gap="sm">
 			<CheckboxControl
-				id={ globalThemeCheckboxId }
-				className="wcpay-settings-screen__beta-checkbox"
-				checked={ data.is_woopay_global_theme_support_enabled === true }
 				disabled={ ! isWooPayEnabled }
-				aria-describedby={ `${ globalThemeCheckboxId }__help ${ globalThemeBetaBadgeId }` }
-				onChange={ ( value: boolean ) =>
+				checked={ data.is_woopay_global_theme_support_enabled === true }
+				onCheckedChange={ ( checked ) =>
 					onChange( {
-						is_woopay_global_theme_support_enabled: value,
+						is_woopay_global_theme_support_enabled: checked,
 					} )
 				}
 				label={ __(
 					'Enable global theme support',
 					'woocommerce-payments'
 				) }
-				help={
-					<>
-						{ __(
-							'When enabled, WooPay checkout will be themed with your store’s brand colors and fonts.',
-							'woocommerce-payments'
-						) }{ ' ' }
-						{ ! isWooPayEnabled && (
-							<>
-								{ __(
-									'Enable WooPay in WooPayments settings to change this setting.',
-									'woocommerce-payments'
-								) }{ ' ' }
-							</>
-						) }
-						<ExternalLink href="https://woocommerce.com/document/woopay-merchant-documentation/#checkout-appearance">
-							{ __( 'Learn more', 'woocommerce-payments' ) }
-						</ExternalLink>
-					</>
+				description={ description }
+				details={
+					<Link
+						href="https://woocommerce.com/document/woopay-merchant-documentation/#checkout-appearance"
+						openInNewTab
+					>
+						{ __( 'Learn more', 'woocommerce-payments' ) }
+					</Link>
 				}
-				__nextHasNoMarginBottom
 			/>
-			<Badge id={ globalThemeBetaBadgeId } intent="informational">
+			<Badge intent="informational">
 				{ __( 'Beta', 'woocommerce-payments' ) }
 			</Badge>
 		</Stack>
@@ -198,21 +191,30 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 
 /** A preview of WooPay checkout with the logo, policies and theme being edited. */
 export const WooPayCheckoutPreview = ( { item }: { item: Settings } ) => {
+	const labelId = useId();
 	const isThemed = item.is_woopay_global_theme_support_enabled === true;
 	return (
-		// eslint-disable-next-line @wordpress/no-base-control-with-label-without-id -- The preview isn't a form control.
-		<BaseControl
-			className="woopay-settings__preview"
-			label={ __( 'Preview of checkout', 'woocommerce-payments' ) }
-			__nextHasNoMarginBottom
-		>
-			<WooPayPreview
-				storeName={ wcSettings.siteTitle }
-				storeLogo={ item.woopay_store_logo }
-				customMessage={ item.woopay_custom_message }
-				appearance={ isThemed ? wcpaySettings.woopayAppearance : null }
-				fontRules={ isThemed ? wcpaySettings.woopayFontRules : null }
-			/>
-		</BaseControl>
+		<Stack direction="column" gap="sm">
+			<Field.VisualLabel id={ labelId }>
+				{ __( 'Preview of checkout', 'woocommerce-payments' ) }
+			</Field.VisualLabel>
+			<div
+				role="group"
+				aria-labelledby={ labelId }
+				className="woopay-settings__preview"
+			>
+				<WooPayPreview
+					storeName={ wcSettings.siteTitle }
+					storeLogo={ item.woopay_store_logo }
+					customMessage={ item.woopay_custom_message }
+					appearance={
+						isThemed ? wcpaySettings.woopayAppearance : null
+					}
+					fontRules={
+						isThemed ? wcpaySettings.woopayFontRules : null
+					}
+				/>
+			</div>
+		</Stack>
 	);
 };

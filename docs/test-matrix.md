@@ -138,7 +138,7 @@ All test suites, CI workflows, and release processes are owned and maintained by
 - **Preset:** `@wordpress/jest-preset-default`
 - **Test patterns:** `**/__tests__/**/*.(js|ts|tsx)`, `**/?(*.)(spec|test).(js|ts|tsx)`, `**/test/*.(js|ts|tsx)`
 - **Module roots:** `client/`, `includes/multi-currency/client/`
-- **Key dependencies:** @testing-library/react 14.3.1, msw 1.3.2, ts-jest 29.2.2
+- **Key dependencies:** @testing-library/react 14.3.1, msw 2.10.4, ts-jest 29.2.2
 
 **Coverage areas:**
 

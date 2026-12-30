@@ -31,7 +31,7 @@ describe( 'settleWithin', () => {
 
 		const result = settleWithin( neverSettles, waitMs );
 		let isSettled = false;
-		result.then( () => {
+		void result.then( () => {
 			isSettled = true;
 		} );
 

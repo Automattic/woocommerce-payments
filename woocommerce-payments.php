@@ -144,6 +144,11 @@ function wcpay_init() {
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-payment-request-session.php';
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-vat-redirect-service.php';
 	WC_Payments::init();
+
+	// The settings class is missing when WooPayments could not start, for example without WooCommerce.
+	if ( is_admin() && current_user_can( 'manage_woocommerce' ) && class_exists( WC_Payments_Admin_Settings::class ) ) {
+		wcpay_get_container()->get( WCPay\Internal\PluginManagement\PluginsScreen::class )->init_hooks();
+	}
 }
 
 // Make sure this is run *after* WooCommerce has a chance to initialize its packages (wc-admin, etc). That is run with priority 10.

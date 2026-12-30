@@ -7,7 +7,14 @@
  * External dependencies
  */
 import React from 'react';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import {
+	act,
+	cleanup,
+	render,
+	screen,
+	waitFor,
+	within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { recordEvent } from 'tracks';
 
@@ -221,31 +228,6 @@ const openFeesDateRangePopover = async () => {
 	);
 	return screen.findByRole( 'dialog' );
 };
-
-// Ignore DataViews 14's one-time inert warning while keeping Jest's console spy.
-/* eslint-disable no-console */
-const originalConsoleError = console.error;
-
-beforeAll( () => {
-	console.error = new Proxy( originalConsoleError, {
-		apply( target, thisArg, args ) {
-			if (
-				args[ 0 ] ===
-					'Received the string `%s` for the boolean attribute `%s`. %s Did you mean %s={%s}?' &&
-				args[ 1 ] === 'true' &&
-				args[ 2 ] === 'inert'
-			) {
-				return;
-			}
-			return Reflect.apply( target, thisArg, args );
-		},
-	} );
-} );
-
-afterAll( () => {
-	console.error = originalConsoleError;
-} );
-/* eslint-enable no-console */
 
 let restoreSettings: Array< () => void >;
 let announcementClock:
@@ -543,9 +525,7 @@ describe( 'FeesReport (DataViews)', () => {
 			const filterPopover = await openFeesDateRangePopover();
 			const presetButton = await within( filterPopover ).findByRole(
 				'button',
-				{
-					name: label,
-				}
+				{ name: label, pressed: false }
 			);
 
 			expectPresetButtonBefore(
@@ -606,9 +586,7 @@ describe( 'FeesReport (DataViews)', () => {
 			const filterPopover = await openFeesDateRangePopover();
 			const presetButton = await within( filterPopover ).findByRole(
 				'button',
-				{
-					name: label,
-				}
+				{ name: label, pressed: true }
 			);
 
 			expect( presetButton ).toHaveAttribute( 'aria-pressed', 'true' );
@@ -624,6 +602,69 @@ describe( 'FeesReport (DataViews)', () => {
 			).not.toHaveAttribute( 'aria-disabled' );
 		}
 	);
+
+	it( 'applies a range picked in the calendar only once both ends are picked', async () => {
+		mockGetQuery.mockReturnValue( {
+			date_between: [ '2026-05-01', '2026-05-14' ],
+		} );
+		render( <FeesReport /> );
+		const filterPopover = await openFeesDateRangePopover();
+
+		await userEvent.click(
+			within( filterPopover ).getByRole( 'button', {
+				name: /May 5, 2026/,
+			} )
+		);
+
+		expect( mockUpdateQueryString ).not.toHaveBeenCalled();
+		expect( mockRecordEvent ).not.toHaveBeenCalled();
+
+		await userEvent.click(
+			within( filterPopover ).getByRole( 'button', {
+				name: /May 9, 2026/,
+			} )
+		);
+
+		expect( mockUpdateQueryString ).toHaveBeenCalledWith(
+			expect.objectContaining( {
+				date_between: [ '2026-05-05', '2026-05-09' ],
+			} ),
+			'/payments/reports'
+		);
+		expect(
+			screen.getByRole( 'button', {
+				name: /May 5, 2026 and May 9, 2026/,
+			} )
+		).toBeInTheDocument();
+	} );
+
+	it( 'keeps the applied range when the merchant searches with one end picked', async () => {
+		mockGetQuery.mockReturnValue( {
+			date_between: [ '2026-05-01', '2026-05-14' ],
+		} );
+		render( <FeesReport /> );
+		const filterPopover = await openFeesDateRangePopover();
+		await userEvent.click(
+			within( filterPopover ).getByRole( 'button', {
+				name: /May 5, 2026/,
+			} )
+		);
+
+		await userEvent.keyboard( '{Escape}' );
+		await userEvent.type(
+			screen.getByRole( 'searchbox', { hidden: true } ),
+			'visa'
+		);
+
+		await waitFor( () =>
+			expect( mockUseReportsFees ).toHaveBeenLastCalledWith(
+				expect.objectContaining( {
+					search: [ 'visa' ],
+					date_between: [ '2026-05-01', '2026-05-14' ],
+				} )
+			)
+		);
+	} );
 
 	it( 'clears search, report filters, and the date filter from the report reset button', async () => {
 		mockGetQuery.mockReturnValue( {
