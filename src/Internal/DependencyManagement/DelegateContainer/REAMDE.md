@@ -9,50 +9,29 @@ Both of those are classes, which implement the PSR-11 container interface, and a
 
 ## `WooContainer`
 
-`WCPay\Internal\DependencyManagement\DelegateContainer\WooContainer` is a simple class, which delegates its `has` and `get` methods to the corresponding methods of the [Woo core container](https://github.com/woocommerce/woocommerce/tree/trunk/plugins/woocommerce/src#the-container), available through `wc_get_container()`.
+`WCPay\Internal\DependencyManagement\DelegateContainer\WooContainer` is a simple class, which delegates its `has` and `get` methods to the corresponding methods of the [Woo core container](https://github.com/woocommerce/woocommerce/tree/trunk/plugins/woocommerce/src#the-container), available through `wc_get_container()`. Classes in WooPayments' own namespace, `WCPay`, are never looked up there.
 
 🔗 Please read the [core docs](https://github.com/woocommerce/woocommerce/tree/trunk/plugins/woocommerce/src#the-container) for more information.
 
 ## `LegacyContainer`
 
-PSR-11 containers require the `has( $class_name )` method to be checked first, before calling `get( $class_name )` to retrieve an instance. Whenever the main container tries to delegate to [`LegacyContainer`](LegacyContainer.php), it works as follows:
-
-1. The class name is transformed to a method name.
-    - It's all transformed to lowerspace.
-    - Namespace delimiters (`\`) are transformed to underscores.
-    - The resulting string is prepended with `get_` and appended with `_instance`.
-2. `has()` checks whether there is a private method of the container with the given name. If yes, the execution proceeds with
-3. `get()` which calls the method, and returns its result.
-
-For example, if the full class name is `WCPay\Core\Mode`, the method name will be `get_wcpay_core_mode_instance`. Within the legacy container, the method looks like this:
+[`LegacyContainer`](LegacyContainer.php) serves classes from `includes`. Its `INSTANCE_METHODS` constant lists every class it supports, and the private method that returns the instance of each:
 
 ```php
-final class LegacyContainer implements ContainerInterface {
+class LegacyContainer implements ContainerInterface {
+	private const INSTANCE_METHODS = [
+		\WCPay\Core\Mode::class => 'get_wcpay_core_mode_instance',
+	];
+
 	private function get_wcpay_core_mode_instance() {
 		return WC_Payments::mode();
 	}
 }
 ```
 
-### Currently supported classes
-
-This is a list of the currently supported legacy classes by the container.
-
-- `WCPay\Core\Mode`
-- `WC_Payment_Gateway_WCPay`
-- `WCPay\WooPay_Tracker`
-- `WCPay\WC_Payments_Checkout`
-- `WCPay\Database_Cache`
-- `WC_Payments_Account`
-- `WC_Payments_API_Client`
-- `WC_Payments_Localization_Service`
-- `WC_Payments_Action_Scheduler_Service`
-- `WC_Payments_Fraud_Service`
-- `WC_Payments_Customer_Service`
-
 ### Adding classes
 
-If you need support for another class, please add the necessary method.
+If you need support for another class, please add the necessary method, and list the class in `INSTANCE_METHODS`.
 
 ⚠️ Don't forget to add another test to `WCPay\Tests\Internal\DependencyManagement\DelegateContainer\LegacyContainerTest`. 
 
