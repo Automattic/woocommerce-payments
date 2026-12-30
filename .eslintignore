@@ -6,6 +6,9 @@ bin/*
 dist/*
 docker/*
 includes/*
+!includes/multi-currency
+includes/multi-currency/*
+!includes/multi-currency/client
 vendor/*
 release/*
 tests/e2e/docker*

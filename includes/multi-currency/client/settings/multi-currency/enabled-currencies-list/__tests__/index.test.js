@@ -15,7 +15,6 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import EnabledCurrencies from '../';
 import {
 	useAvailableCurrencies,
 	useCurrencies,
@@ -24,6 +23,7 @@ import {
 } from 'multi-currency/data';
 
 import MultiCurrencySettingsContext from 'multi-currency/context';
+import EnabledCurrencies from '../';
 
 jest.mock( 'multi-currency/data', () => ( {
 	useAvailableCurrencies: jest.fn(),

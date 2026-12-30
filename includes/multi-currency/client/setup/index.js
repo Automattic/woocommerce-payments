@@ -3,9 +3,9 @@
 /**
  * Internal dependencies
  */
-import MultiCurrencySetup from './tasks/multi-currency-setup';
 import { Page } from 'multi-currency/interface/components';
 import { WCPaySettingsContext } from 'multi-currency/interface/functions';
+import MultiCurrencySetup from './tasks/multi-currency-setup';
 
 const MultiCurrencySetupPage = () => {
 	const { isSetupCompleted } = window.wcpaySettings.multiCurrencySetup;
