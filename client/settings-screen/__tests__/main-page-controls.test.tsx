@@ -5,7 +5,7 @@ import React, { useMemo, useState } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRegistry, RegistryProvider } from '@wordpress/data';
-import { useFormValidity } from '@wordpress/dataviews';
+import { useFormValidity } from '@wordpress/dataviews/wp';
 
 /**
  * Internal dependencies

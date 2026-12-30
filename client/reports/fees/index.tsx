@@ -3,7 +3,14 @@
 /**
  * External dependencies
  */
-import React, { useCallback, useEffect, useId, useMemo, useRef } from 'react';
+import React, {
+	useCallback,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from 'react';
 import { Button, Spinner } from '@wordpress/components';
 import { calendar } from '@wordpress/icons';
 import { __, sprintf } from '@wordpress/i18n';
@@ -22,7 +29,10 @@ import {
 	getFeesDateFilterValue,
 } from './date-filter-values';
 import { ReportState } from '../report-state';
-import type { DateFilterValue } from 'wcpay/reports/date-filter';
+import {
+	isIncompleteRange,
+	type DateFilterValue,
+} from 'wcpay/reports/date-filter';
 import { DataViewsDateRangePresetPortal } from 'wcpay/reports/date-filter/dataviews-date-range-preset-portal';
 import './style.scss';
 
@@ -38,13 +48,8 @@ const getDateRangeDays = ( view: View ): number | null =>
 
 const replaceDateFilter = (
 	filters: Filter[] | undefined,
-	dateValue: DateFilterValue
+	nextDateFilter: Filter
 ): Filter[] => {
-	const nextDateFilter: Filter = {
-		field: 'date',
-		operator: dateValue.operator,
-		value: dateValue.value,
-	};
 	const existingFilters = filters ?? [];
 	const dateFilterIndex = existingFilters.findIndex(
 		( filter ) => filter.field === 'date'
@@ -58,10 +63,6 @@ const replaceDateFilter = (
 		index === dateFilterIndex ? nextDateFilter : filter
 	);
 };
-
-// DataViews.Footer is callable in the runtime version used here, but upstream
-// types do not expose a callable compound component shape yet.
-const DataViewsFooter = DataViews.Footer as () => JSX.Element | null;
 
 export const FeesReport = ( {
 	onReload = () => undefined,
@@ -108,7 +109,10 @@ export const FeesReport = ( {
 				{
 					...view,
 					page: 1,
-					filters: replaceDateFilter( view.filters, nextValue ),
+					filters: replaceDateFilter( view.filters, {
+						field: 'date',
+						...nextValue,
+					} ),
 				},
 				referenceDate
 					? {
@@ -118,6 +122,46 @@ export const FeesReport = ( {
 			);
 		},
 		[ setView, view ]
+	);
+
+	// A range with one end picked shows in the filter only. The applied range
+	// keeps driving the data until both ends are there, or the view changes.
+	const [ draft, setDraft ] = useState< { view: View; range: Filter } >();
+	const incompleteRange = draft?.view === view ? draft.range : undefined;
+	const displayedView = useMemo(
+		() =>
+			incompleteRange
+				? {
+						...view,
+						filters: replaceDateFilter(
+							view.filters,
+							incompleteRange
+						),
+					}
+				: view,
+		[ incompleteRange, view ]
+	);
+	const onChangeView = useCallback(
+		( next: View ) => {
+			const dateFilter = findDateFilter( next.filters );
+			if ( ! dateFilter || ! isIncompleteRange( dateFilter ) ) {
+				setView( next );
+				return;
+			}
+			if ( dateFilter !== incompleteRange ) {
+				setDraft( { view, range: dateFilter } );
+				return;
+			}
+			// Something else changed, such as the search.
+			const appliedFilter = findDateFilter( view.filters );
+			setView( {
+				...next,
+				filters: appliedFilter
+					? replaceDateFilter( next.filters, appliedFilter )
+					: next.filters,
+			} );
+		},
+		[ incompleteRange, setView, view ]
 	);
 
 	// Move focus to the error region and announce when an error surfaces, so
@@ -291,14 +335,14 @@ export const FeesReport = ( {
 			>
 				<DataViewsDateRangePresetPortal
 					rootRef={ rootRef }
-					dateValue={ dateFilterValue }
+					dateValue={ incompleteRange ? undefined : dateFilterValue }
 					dateFilterNow={ stableDateFilterNow }
 					onDateChange={ onDatePresetChange }
 				/>
 				<DataViews
 					data={ rows }
-					view={ view }
-					onChangeView={ setView }
+					view={ displayedView }
+					onChangeView={ onChangeView }
 					fields={ fields }
 					paginationInfo={ { totalItems, totalPages } }
 					isLoading={ isLoading }
@@ -333,7 +377,7 @@ export const FeesReport = ( {
 						className="dataviews-filters__container"
 					/>
 					<DataViews.Layout key="layout" />
-					<DataViewsFooter key="footer" />
+					<DataViews.Footer key="footer" />
 				</DataViews>
 				{ isFilteredEmpty && (
 					/* role="status" is implicitly aria-live="polite". Safe here because the

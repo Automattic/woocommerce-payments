@@ -396,7 +396,7 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 		} );
 
 		it( 'evicts oldest cache entry when cache is full', () => {
-			// Fill cache to MAX_CACHE_SIZE (500).
+			// Fill cache to maxCacheSize (500).
 			for ( let i = 0; i < 500; i++ ) {
 				renderer.convertPrice( String( i + 0.01 ), 'product' );
 			}

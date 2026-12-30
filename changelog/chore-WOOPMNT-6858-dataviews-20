@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix the date picker of the Payments reports, which had no styling and cut off the last day of the week.
