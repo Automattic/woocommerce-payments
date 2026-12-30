@@ -100,6 +100,15 @@ class WC_Payments_Subscriptions_Admin_Notices_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( '', $this->render_warning( 'dashboard' ) );
 	}
 
+	public function test_subscriptions_are_not_looked_up_again_when_none_were_found(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		update_option( '_wcpay_feature_subscriptions', '1' );
+		$this->render_warning( 'dashboard' );
+		$this->store_subscription( WC_Payments_Utils::is_hpos_tables_usage_enabled(), 'wc-active', [ '_wcpay_subscription_id' => 'sub_test' ] );
+
+		$this->assertSame( '', $this->render_warning( 'dashboard' ) );
+	}
+
 	private function render_warning( string $screen_id, bool $has_extension = false ): string {
 		$notices = $this->getMockBuilder( WC_Payments_Subscriptions_Admin_Notices::class )
 			->onlyMethods( [ 'get_screen_id', 'is_subscriptions_plugin_active' ] )

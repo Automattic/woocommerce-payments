@@ -530,8 +530,8 @@ class WC_Payments_Invoice_Service {
 			return;
 		}
 
-		// Without a subscriptions engine the subscription cannot be read. Completing the job would drop the record of a
-		// store payment Stripe does not know about, and Stripe could then collect the invoice again, so try again later.
+		// Without a subscriptions engine the subscription cannot be read, so try again later. Once an engine runs, the
+		// retry records the payment, or unlinks a subscription that has ended at Stripe so the store bills its renewals.
 		if ( ! $this->has_subscriptions_api() ) {
 			$action_scheduler_service = WC_Payments::get_action_scheduler_service();
 			if ( $action_scheduler_service ) {

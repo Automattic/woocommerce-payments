@@ -19,6 +19,11 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	const NOTICE_NAME = 'wcpay_unrecorded_stripe_billing';
 
 	/**
+	 * Transient that keeps the result of the subscriptions lookup, `yes` or `no`, for a day.
+	 */
+	const LOOKUP_TRANSIENT = 'wcpay_has_chargeable_stripe_billing_subscription';
+
+	/**
 	 * Initializes this class's WP hooks.
 	 *
 	 * @return void
@@ -93,6 +98,11 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	private function has_chargeable_stripe_billing_subscription(): bool {
 		global $wpdb;
 
+		$result = get_transient( self::LOOKUP_TRANSIENT );
+		if ( false !== $result ) {
+			return 'yes' === $result;
+		}
+
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery
 		if ( WC_Payments_Utils::is_hpos_tables_usage_enabled() ) {
 			$found = $wpdb->get_var(
@@ -112,6 +122,8 @@ class WC_Payments_Subscriptions_Admin_Notices {
 			);
 		}
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery
+
+		set_transient( self::LOOKUP_TRANSIENT, null !== $found ? 'yes' : 'no', DAY_IN_SECONDS );
 
 		return null !== $found;
 	}
