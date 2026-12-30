@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import { __, sprintf } from '@wordpress/i18n';
 import interpolateComponents from '@automattic/interpolate-components';
-import { CardDivider, ExternalLink, Flex } from '@wordpress/components';
+import { Flex, ExternalLink } from '@wordpress/components';
 
 /**
  * Internal dependencies
@@ -83,26 +83,23 @@ const InstantPayoutUnavailableNotice: React.FC<
 	const isProblem = id === 'paused' || id === 'unavailable';
 
 	return (
-		<>
-			<CardDivider />
-			<CardBody>
-				<InlineNotice
-					className="wcpay-account-balances__instant-deposit-unavailable"
-					status={ isProblem ? 'warning' : 'info' }
-					isDismissible={ false }
-				>
-					{ text }
-					{ link && (
-						<>
-							{ ' ' }
-							<ExternalLink href={ link.href }>
-								{ link.label }
-							</ExternalLink>
-						</>
-					) }
-				</InlineNotice>
-			</CardBody>
-		</>
+		<CardBody>
+			<InlineNotice
+				className="wcpay-account-balances__instant-deposit-unavailable"
+				status={ isProblem ? 'warning' : 'info' }
+				isDismissible={ false }
+			>
+				{ text }
+				{ link && (
+					<>
+						{ ' ' }
+						<ExternalLink href={ link.href }>
+							{ link.label }
+						</ExternalLink>
+					</>
+				) }
+			</InlineNotice>
+		</CardBody>
 	);
 };
 
