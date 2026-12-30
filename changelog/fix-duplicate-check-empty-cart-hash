@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Charge renewal, resubscribe and merchant-created orders instead of treating them as duplicates of an earlier paid order.

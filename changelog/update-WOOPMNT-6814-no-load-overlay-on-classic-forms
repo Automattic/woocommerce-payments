@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Stop covering the classic checkout, pay for order and add payment method forms with a fading overlay on every page load, so the first clicks on the form are not lost.

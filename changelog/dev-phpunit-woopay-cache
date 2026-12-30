@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-
-PHPUnit tests: Restore WooPay session, attestation and cache state between requests.

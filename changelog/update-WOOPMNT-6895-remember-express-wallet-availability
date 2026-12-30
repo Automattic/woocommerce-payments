@@ -1,4 +1,0 @@
-Significance: patch
-Type: update
-
-Show payment methods sooner on the cart and checkout blocks for returning shoppers, by remembering in the browser which express checkout wallets are available and checking again in the background.

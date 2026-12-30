@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Harden checkout error handling and CI workflow permissions.

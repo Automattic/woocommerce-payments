@@ -1,5 +1,0 @@
-Significance: minor
-Type: add
-Comment: feat: Support manual capture for Klarna.
-
-Allow merchants to authorize Klarna payments at checkout and capture them later.

@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Stop recording a checkout page view when a Checkout block page shows an order receipt or payment page.

@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-
-PHPUnit tests: Verify abilities registration, capability and response mappings.

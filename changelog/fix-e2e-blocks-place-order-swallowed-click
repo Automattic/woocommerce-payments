@@ -1,5 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Wait for the Blocks Place Order button to settle before clicking it in E2E tests.
-
-

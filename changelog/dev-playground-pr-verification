@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-
-Verify Playground preview artifacts against the pull request's latest commit.

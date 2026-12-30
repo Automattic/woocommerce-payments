@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-
-PHPUnit tests: Verify webhook reconciliation, retries and deferred job ownership.

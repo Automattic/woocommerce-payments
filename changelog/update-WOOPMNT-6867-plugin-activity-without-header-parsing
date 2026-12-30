@@ -1,4 +1,0 @@
-Significance: patch
-Type: update
-
-WooPayments now checks whether WooCommerce Subscriptions is active without scanning installed plugin headers, on stores that use the subscriptions built into WooPayments.

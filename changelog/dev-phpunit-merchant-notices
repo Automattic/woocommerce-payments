@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-
-PHPUnit tests: Restore admin screen state and verify merchant notices and notes.

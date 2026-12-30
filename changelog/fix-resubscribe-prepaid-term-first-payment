@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-With Stripe Billing, schedule the first renewal for the end of the prepaid term when a customer resubscribes during that term.

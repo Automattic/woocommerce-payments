@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Skip WooCommerce Subscriptions in the WC 7.7.0 E2E jobs, which Subscriptions 9.5.0 no longer supports; CI only.
-

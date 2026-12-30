@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-
-Pin Playground preview downloads to exact GitHub Actions artifact IDs.

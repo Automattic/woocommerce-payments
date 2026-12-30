@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Bump `playwright` and `@playwright/test` from 1.64.1 to 1.65.0 (dev-only dependencies, no changelog entry).

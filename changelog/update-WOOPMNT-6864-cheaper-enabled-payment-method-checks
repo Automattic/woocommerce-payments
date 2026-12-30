@@ -1,4 +1,0 @@
-Significance: patch
-Type: update
-
-Do less work on shop, cart and checkout pages to find out which payment methods are available. For developers: a disabled WooPayments gateway now answers is_available() before its payment method checks run, so overrides of those checks and filters that fire inside them, such as woocommerce_currency, run fewer times per request. When listing the enabled payment methods, the gateway reads the account country and domestic currency at most once per list, and UPE_Payment_Method::is_enabled_at_checkout() asks about manual renewals and reusability only in a subscription context.

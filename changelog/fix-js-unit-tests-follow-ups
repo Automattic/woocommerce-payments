@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-
-Replace snapshot-only JS tests with focused assertions.

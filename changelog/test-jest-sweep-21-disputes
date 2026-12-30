@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-
-Guard editable dispute evidence after a failed submission in Jest.

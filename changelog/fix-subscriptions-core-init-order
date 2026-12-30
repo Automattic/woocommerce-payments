@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Load the subscriptions engine bundled with WooPayments before WooCommerce finishes loading, so renewal checkouts keep the renewal order's quantities and prices. Trashing a subscription's parent order now also cancels and trashes the subscription, and permanently deleting the parent order, including when the Trash is emptied, deletes the subscription.

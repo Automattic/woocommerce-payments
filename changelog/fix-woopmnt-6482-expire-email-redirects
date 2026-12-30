@@ -1,3 +1,0 @@
-Significance: patch
-Type: fix
-Comment: fix: expire signed email redirects after 30 days (unreleased).

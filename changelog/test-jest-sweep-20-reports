@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-
-Check report readiness and CSV export outcomes in Jest.

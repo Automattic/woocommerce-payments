@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Ignore a malformed WooPay intent ID at checkout instead of failing the order.

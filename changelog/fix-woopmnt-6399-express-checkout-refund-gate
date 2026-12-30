@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Keep the manual refund button available, and stop offering an automatic refund on status change, for orders WooCommerce cannot resolve to a payment gateway

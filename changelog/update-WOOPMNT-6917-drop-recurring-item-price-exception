@@ -1,4 +1,0 @@
-Significance: patch
-Type: update
-
-Make shop and product pages slightly faster on stores with more than one currency enabled: a subscriptions check no longer runs on every product price read.
