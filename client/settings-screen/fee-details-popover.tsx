@@ -20,7 +20,12 @@ import {
 	formatFeeDocsLink,
 	getMethodFeeDetails,
 } from 'wcpay/utils/account-fees';
-import type { PaymentMethodFeesProps } from '../settings/payment-methods-list/payment-method-fees-context';
+import type { FeeStructure } from 'wcpay/types/fees';
+
+export type FeeDetailsPopoverProps = {
+	fees: FeeStructure;
+	methodLabel: string;
+};
 
 // @wordpress/icons 10.x omits fill="currentColor" needed by IconButton.
 const infoIcon = cloneElement( info, { fill: 'currentColor' } );
@@ -46,7 +51,7 @@ const FeeRow = ( { label, fee }: { label: string; fee: string } ) => (
 	</Stack>
 );
 
-const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
+const FeeDetailsPopover = ( { fees, methodLabel }: FeeDetailsPopoverProps ) => {
 	const details = getMethodFeeDetails( fees );
 	const baseFeeRef = useRef< HTMLDListElement >( null );
 

@@ -18,7 +18,7 @@ import { getMissingCurrenciesTooltipMessage } from 'multi-currency/utils/missing
 import { __, sprintf } from '@wordpress/i18n';
 import interpolateComponents from '@automattic/interpolate-components';
 import { ExternalLink } from '@wordpress/components';
-import { ChipType } from 'wcpay/components/chip';
+import type { ChipType } from 'wcpay/components/chip';
 import { getAdminUrl } from 'wcpay/utils';
 
 const documentationTypeMap = {

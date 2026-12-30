@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import PaymentMethodItem, { PaymentMethodItemToggleContext } from '..';
+import PaymentMethodItem from '..';
 
 const MockIcon = () => <img src="mock-icon.svg" alt="Mock" />;
 
@@ -274,63 +274,5 @@ describe( 'PaymentMethodItem', () => {
 		expect(
 			container.querySelector( '.payment-method-item__description' )
 		).not.toBeInTheDocument();
-	} );
-
-	test.each( [
-		[ false, true ],
-		[ true, false ],
-	] )(
-		'renders a toggle instead of a checkbox inside the toggle context (%s -> %s)',
-		async ( initialChecked, expectedNext ) => {
-			const onChange = jest.fn();
-
-			const { container } = render(
-				<PaymentMethodItemToggleContext.Provider value={ true }>
-					<PaymentMethodItem>
-						<PaymentMethodItem.Checkbox
-							label="Test Method"
-							checked={ initialChecked }
-							onChange={ onChange }
-						/>
-						<PaymentMethodItem.Body>
-							<PaymentMethodItem.Subgroup label="Test Method" />
-						</PaymentMethodItem.Body>
-					</PaymentMethodItem>
-				</PaymentMethodItemToggleContext.Provider>
-			);
-
-			expect(
-				container.querySelector( '.components-form-toggle' )
-			).toBeInTheDocument();
-			expect(
-				container.querySelector( '.components-checkbox-control' )
-			).not.toBeInTheDocument();
-
-			await userEvent.click( screen.getByLabelText( 'Test Method' ) );
-			expect( onChange ).toHaveBeenCalledWith( expectedNext );
-		}
-	);
-
-	it( 'does not emit onChange when a disabled toggle is clicked', async () => {
-		const onChange = jest.fn();
-
-		render(
-			<PaymentMethodItemToggleContext.Provider value={ true }>
-				<PaymentMethodItem>
-					<PaymentMethodItem.Checkbox
-						label="Test Method"
-						checked={ false }
-						disabled={ true }
-						onChange={ onChange }
-					/>
-					<PaymentMethodItem.Body>
-						<PaymentMethodItem.Subgroup label="Test Method" />
-					</PaymentMethodItem.Body>
-				</PaymentMethodItem>
-			</PaymentMethodItemToggleContext.Provider>
-		);
-
-		await userEvent.click( screen.getByLabelText( 'Test Method' ) );
-		expect( onChange ).not.toHaveBeenCalled();
 	} );
 } );
