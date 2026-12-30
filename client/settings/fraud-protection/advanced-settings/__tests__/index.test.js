@@ -31,24 +31,6 @@ jest.mock( 'wcpay/data/settings', () => ( {
 	useFraudPreventionProxySupport: jest.fn(),
 } ) );
 
-// Workaround for mocking @wordpress/data.
-// See https://github.com/WordPress/gutenberg/issues/15031
-jest.mock( '@wordpress/data', () => ( {
-	createRegistryControl: jest.fn(),
-	dispatch: jest.fn( () => ( {
-		setIsMatching: jest.fn(),
-		createSuccessNotice: jest.fn(),
-		createErrorNotice: jest.fn(),
-		onLoad: jest.fn(),
-		onHistoryChange: jest.fn(),
-	} ) ),
-	registerStore: jest.fn(),
-	select: jest.fn(),
-	useDispatch: jest.fn( () => ( { createNotice: jest.fn() } ) ),
-	withDispatch: jest.fn( () => jest.fn() ),
-	withSelect: jest.fn( () => jest.fn() ),
-} ) );
-
 const mockUseCurrentProtectionLevel = jest.mocked( useCurrentProtectionLevel );
 const mockUseAdvancedFraudProtectionSettings = jest.mocked(
 	useAdvancedFraudProtectionSettings

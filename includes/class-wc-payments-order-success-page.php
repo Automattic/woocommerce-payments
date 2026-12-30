@@ -13,6 +13,7 @@ use WCPay\Duplicate_Payment_Prevention_Service;
 use WCPay\Core\Server\Request\Get_Intention;
 use WCPay\Constants\Intent_Status;
 use WCPay\Constants\Order_Status;
+use WCPay\Internal\PluginManagement\AssetLocator;
 use WCPay\PaymentMethods\Configs\Definitions\LinkDefinition;
 
 /**
@@ -117,7 +118,7 @@ class WC_Payments_Order_Success_Page {
 			<div class="card">
 				<div class="card-header">
 					<div class="logo-container">
-						<img src="<?php echo esc_url_raw( plugins_url( 'assets/images/payment-methods/multibanco-instructions.svg', WCPAY_PLUGIN_FILE ) ); ?>" alt="<?php esc_attr_e( 'Multibanco', 'woocommerce-payments' ); ?>">
+						<img src="<?php echo esc_url_raw( AssetLocator::get_url( 'assets/images/payment-methods/multibanco-instructions.svg' ) ); ?>" alt="<?php esc_attr_e( 'Multibanco', 'woocommerce-payments' ); ?>">
 					</div>
 					<div class="payment-details">
 						<div class="payment-header">
@@ -344,7 +345,7 @@ class WC_Payments_Order_Success_Page {
 		ob_start();
 		?>
 		<div class="wc-payment-gateway-method-logo-wrapper wc-payment-card-logo">
-			<img alt="<?php echo esc_attr( $title ); ?>" src="<?php echo esc_url_raw( plugins_url( "assets/images/cards/{$card_brand}.svg", WCPAY_PLUGIN_FILE ) ); ?>">
+			<img alt="<?php echo esc_attr( $title ); ?>" src="<?php echo esc_url_raw( AssetLocator::get_url( "assets/images/cards/{$card_brand}.svg" ) ); ?>">
 			<?php
 			if ( $order->get_meta( 'last4' ) ) {
 				echo esc_html_e( '•••', 'woocommerce-payments' ) . ' ';
@@ -368,7 +369,7 @@ class WC_Payments_Order_Success_Page {
 		ob_start();
 		?>
 		<div class="wc-payment-gateway-method-logo-wrapper woopay">
-			<img alt="WooPay" src="<?php echo esc_url_raw( plugins_url( 'assets/images/payment-methods/woo-short.svg', WCPAY_PLUGIN_FILE ) ); ?>">
+			<img alt="WooPay" src="<?php echo esc_url_raw( AssetLocator::get_url( 'assets/images/payment-methods/woo-short.svg' ) ); ?>">
 			<?php
 			if ( $order->get_meta( 'last4' ) ) {
 				echo esc_html_e( 'Card ending in', 'woocommerce-payments' ) . ' ';
@@ -479,7 +480,7 @@ class WC_Payments_Order_Success_Page {
 		$order = false;
 		if ( $order_id > 0 ) {
 			$order = wc_get_order( $order_id );
-			if ( ! $order instanceof WC_Order || ! hash_equals( $order->get_order_key(), $order_key ) ) {
+			if ( ! $order instanceof WC_Order || ! is_string( $order_key ) || ! hash_equals( $order->get_order_key(), $order_key ) ) {
 				$order = false;
 			}
 		}
@@ -561,7 +562,7 @@ class WC_Payments_Order_Success_Page {
 
 		WC_Payments_Utils::enqueue_style(
 			'wcpay-success-css',
-			plugins_url( 'assets/css/success.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'assets/css/success.css' ),
 			[],
 			WC_Payments::get_file_version( 'assets/css/success.css' ),
 			'all',
@@ -587,7 +588,7 @@ class WC_Payments_Order_Success_Page {
 		$order     = wc_get_order( $order_id );
 
 		// The flag can outlive the attempt that set it, so also require a WooPayments charge or authorization.
-		if ( ( ! $order instanceof WC_Order ) || ! $order->get_meta( 'is_woopay' ) || ! hash_equals( $order->get_order_key(), $order_key ) || $order->needs_payment()
+		if ( ( ! $order instanceof WC_Order ) || ! $order->get_meta( 'is_woopay' ) || ! is_string( $order_key ) || ! hash_equals( $order->get_order_key(), $order_key ) || $order->needs_payment()
 			|| ! in_array( $order->get_meta( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY ), [ Intent_Status::SUCCEEDED, Intent_Status::REQUIRES_CAPTURE ], true ) ) {
 			return $value;
 		}
@@ -802,7 +803,7 @@ class WC_Payments_Order_Success_Page {
 									<div
 										style="background-color: #f6f7f7; border: 1px solid rgba( 109, 109, 109, 0.16 ); border-radius: 4px; box-sizing: border-box; padding: 10px;">
 										<img style="margin: 0; height: 35px; width: 35px;"
-											src="<?php echo esc_url_raw( plugins_url( 'assets/images/payment-methods/multibanco-instructions.svg', WCPAY_PLUGIN_FILE ) ); ?>"
+											src="<?php echo esc_url_raw( AssetLocator::get_url( 'assets/images/payment-methods/multibanco-instructions.svg' ) ); ?>"
 											alt="<?php esc_attr_e( 'Multibanco', 'woocommerce-payments' ); ?>">
 									</div>
 								</td>

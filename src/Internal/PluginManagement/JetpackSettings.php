@@ -7,13 +7,60 @@
 
 namespace WCPay\Internal\PluginManagement;
 
+use Automattic\Jetpack\Config;
+use Automattic\Jetpack\Connection\Package_Version;
 use Automattic\Jetpack\Identity_Crisis;
+use Automattic\Jetpack\Sync\Actions;
 use Automattic\Jetpack\Sync\Data_Settings;
 
 /**
- * What WooPayments passes to the Jetpack packages it uses.
+ * Sets up the Jetpack packages WooPayments uses.
  */
 class JetpackSettings {
+	/**
+	 * Sets up the connection, Safe Mode and Sync.
+	 *
+	 * @return void
+	 */
+	public static function init(): void {
+		$safe_mode_text = static function () {
+			return self::get_safe_mode_text();
+		};
+
+		$config = new Config();
+		$config->ensure(
+			'connection',
+			[
+				'slug' => 'woocommerce-payments',
+				'name' => 'WooPayments',
+			]
+		);
+		$config->ensure(
+			'identity_crisis',
+			[
+				'slug'          => 'woocommerce-payments',
+				'customContent' => version_compare( Package_Version::PACKAGE_VERSION, '6.1.0', '>' ) ? $safe_mode_text : $safe_mode_text(),
+				'logo'          => AssetLocator::get_url( 'assets/images/logo.svg' ),
+				'admin_page'    => '/wp-admin/admin.php?page=wc-admin',
+				'priority'      => 5,
+			]
+		);
+		$config->ensure( 'sync', self::get_sync_settings() );
+
+		// Trigger the first Jetpack full sync when WooPayments starts on a store for the first time, which has no stored
+		// version, and when updating from old versions, which do not have the Jetpack Sync package.
+		add_action(
+			'woocommerce_woocommerce_payments_updated',
+			static function () {
+				$version_check = version_compare( '3.8.0', get_option( 'woocommerce_woocommerce_payments_version' ), '>' );
+				$method_check  = class_exists( Actions::class ) && method_exists( Actions::class, 'do_only_first_initial_sync' );
+				if ( $version_check && $method_check ) {
+					Actions::do_only_first_initial_sync();
+				}
+			}
+		);
+	}
+
 	/**
 	 * The data Jetpack Sync sends to WordPress.com.
 	 *

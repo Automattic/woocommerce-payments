@@ -3282,7 +3282,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				'type'   => 'online',
 				'online' => [
 					'ip_address' => $this->get_mandate_ip_address( $order ),
-					'user_agent' => 'WooCommerce Payments/' . WCPAY_VERSION_NUMBER . '; ' . get_bloginfo( 'url' ),
+					'user_agent' => 'WooCommerce Payments/' . WC_Payments::get_code_version() . '; ' . get_bloginfo( 'url' ),
 				],
 			],
 		];

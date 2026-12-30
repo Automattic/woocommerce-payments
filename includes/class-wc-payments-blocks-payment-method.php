@@ -7,6 +7,7 @@
 
 use Automattic\WooCommerce\Blocks\Payments\Integrations\AbstractPaymentMethodType;
 use WCPay\Fraud_Prevention\Fraud_Prevention_Service;
+use WCPay\Internal\PluginManagement\AssetLocator;
 use WCPay\WC_Payments_Checkout;
 use WCPay\WooPay\WooPay_Utilities;
 
@@ -61,7 +62,7 @@ class WC_Payments_Blocks_Payment_Method extends AbstractPaymentMethodType {
 		if ( ( is_cart() || is_checkout() || is_product() || has_block( 'woocommerce/checkout' ) || has_block( 'woocommerce/cart' ) || is_admin() ) ) {
 			WC_Payments_Utils::enqueue_style(
 				'wc-blocks-checkout-style',
-				plugins_url( 'dist/blocks-checkout.css', WCPAY_PLUGIN_FILE ),
+				AssetLocator::get_url( 'dist/blocks-checkout.css' ),
 				[],
 				WC_Payments::get_file_version( 'dist/checkout.css' ),
 				'all'

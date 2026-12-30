@@ -7,6 +7,7 @@
 
 use Automattic\WooCommerce\Admin\Notes\DataStore;
 use Automattic\WooCommerce\Admin\Notes\Notes;
+use WCPay\Internal\PluginManagement\StoreLifecycle;
 
 /**
  * Class WC_Payments_Notes_Set_Https_For_Checkout tests.
@@ -18,8 +19,7 @@ class WC_Payments_Notes_Set_Https_For_Checkout_Test extends WCPAY_UnitTestCase {
 		WC_Payments_Notes_Set_Https_For_Checkout::get_note()->save();
 		$this->assertNotSame( [], ( WC_Data_Store::load( 'admin-note' ) )->get_notes_with_name( $note_id ) );
 
-		// Trigger WCPay extension deactivation callback.
-		wcpay_deactivated();
+		StoreLifecycle::leave();
 
 		$this->assertSame( [], ( WC_Data_Store::load( 'admin-note' ) )->get_notes_with_name( $note_id ) );
 	}

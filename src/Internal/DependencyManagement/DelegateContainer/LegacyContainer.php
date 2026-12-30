@@ -19,6 +19,24 @@ use WCPay\Vendor\League\Container\Exception\ContainerException;
  */
 class LegacyContainer implements ContainerInterface {
 	/**
+	 * The method that returns the instance of each class this container serves.
+	 */
+	private const INSTANCE_METHODS = [
+		\WCPay\Core\Mode::class                      => 'get_wcpay_core_mode_instance',
+		\WC_Payment_Gateway_WCPay::class             => 'get_wc_payment_gateway_wcpay_instance',
+		\WCPay\WooPay_Tracker::class                 => 'get_wcpay_woopay_tracker_instance',
+		\WCPay\WC_Payments_Checkout::class           => 'get_wcpay_wc_payments_checkout_instance',
+		\WCPay\Database_Cache::class                 => 'get_wcpay_database_cache_instance',
+		\WC_Payments_Account::class                  => 'get_wc_payments_account_instance',
+		\WC_Payments_API_Client::class               => 'get_wc_payments_api_client_instance',
+		\WC_Payments_Localization_Service::class     => 'get_wc_payments_localization_service_instance',
+		\WC_Payments_Action_Scheduler_Service::class => 'get_wc_payments_action_scheduler_service_instance',
+		\WC_Payments_Fraud_Service::class            => 'get_wc_payments_fraud_service_instance',
+		\WC_Payments_Customer_Service::class         => 'get_wc_payments_customer_service_instance',
+		\WC_Payments_Order_Service::class            => 'get_wc_payments_order_service_instance',
+	];
+
+	/**
 	 * Finds an entry of the container by its identifier and returns it.
 	 *
 	 * @template ID
@@ -27,9 +45,9 @@ class LegacyContainer implements ContainerInterface {
 	 * @throws ContainerException In case the container cannot resolve the identifier.
 	 */
 	public function get( $id ) {
-		$method = $this->transform_class_to_method( $id );
+		$method = $this->get_instance_method( $id );
 
-		if ( ! $this->has( $id ) ) {
+		if ( null === $method ) {
 			throw new ContainerException( esc_html( sprintf( 'Class (%s) is not being managed by the legacy container', $id ) ) );
 		}
 
@@ -44,18 +62,17 @@ class LegacyContainer implements ContainerInterface {
 	 * @return bool
 	 */
 	public function has( $id ) {
-		$method = $this->transform_class_to_method( $id );
-		return method_exists( $this, $method );
+		return null !== $this->get_instance_method( $id );
 	}
 
 	/**
-	 * Transforms the name of an existing class to a method name.
+	 * Finds the method that returns the instance of a class. Class names are case-insensitive.
 	 *
 	 * @param string $class_name The name of a class from `includes`.
-	 * @return string            Possibly the name of a private method of this class.
+	 * @return string|null       Name of a private method of this class, or null if the class isn't served.
 	 */
-	private function transform_class_to_method( string $class_name ) {
-		return 'get_' . str_replace( '\\', '_', strtolower( $class_name ) ) . '_instance';
+	private function get_instance_method( string $class_name ): ?string {
+		return array_change_key_case( self::INSTANCE_METHODS )[ strtolower( $class_name ) ] ?? null;
 	}
 
 	/**

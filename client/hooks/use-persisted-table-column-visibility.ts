@@ -78,7 +78,7 @@ export const usePersistedColumnVisibility = <
 			const userDataFields = {
 				[ columnPrefsKey ]: hiddenColumns,
 			};
-			updateUserPreferences( userDataFields );
+			void updateUserPreferences( userDataFields );
 		}
 	};
 

@@ -52,7 +52,7 @@ export const dismissKlarnaAutoEnablementNotices = () => {
 	const notice = getNotice();
 	if ( notice ) {
 		wcpaySettings.klarnaAutoEnablementNotice = null;
-		saveOption( 'wcpay_klarna_auto_enablement_promo_dismissed', true );
+		void saveOption( 'wcpay_klarna_auto_enablement_promo_dismissed', true );
 		dismissalListeners.forEach( ( listener ) => listener() );
 	}
 	return notice;
@@ -70,7 +70,7 @@ export const useKlarnaAutoEnablementNotice = () => {
 		if ( ! dismissed ) {
 			return;
 		}
-		dispatch( 'core/notices' ).createSuccessNotice(
+		void dispatch( 'core/notices' ).createSuccessNotice(
 			__( 'Klarna will stay on.', 'woocommerce-payments' ),
 			{
 				id: 'wcpay-klarna-auto-enablement-dismissed',

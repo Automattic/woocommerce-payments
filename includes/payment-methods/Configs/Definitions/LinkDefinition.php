@@ -8,6 +8,7 @@
 namespace WCPay\PaymentMethods\Configs\Definitions;
 
 use WCPay\Constants\Country_Code;
+use WCPay\Internal\PluginManagement\AssetLocator;
 use WCPay\PaymentMethods\Configs\Interfaces\PaymentMethodDefinitionInterface;
 use WCPay\PaymentMethods\Configs\Constants\PaymentMethodCapability;
 use WCPay\Constants\Currency_Code;
@@ -217,10 +218,10 @@ class LinkDefinition implements PaymentMethodDefinitionInterface {
 	 */
 	public static function get_icon_url( ?string $account_country = null ): string {
 		if ( Country_Code::UNITED_KINGDOM === $account_country ) {
-			return plugins_url( 'assets/images/payment-methods/onelink.svg', WCPAY_PLUGIN_FILE );
+			return AssetLocator::get_url( 'assets/images/payment-methods/onelink.svg' );
 		}
 
-		return plugins_url( 'assets/images/payment-methods/link.svg', WCPAY_PLUGIN_FILE );
+		return AssetLocator::get_url( 'assets/images/payment-methods/link.svg' );
 	}
 
 	/**

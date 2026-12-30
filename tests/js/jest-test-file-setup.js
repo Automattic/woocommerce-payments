@@ -5,6 +5,10 @@
  */
 import { setLocaleData } from '@wordpress/i18n';
 import { TextDecoder, TextEncoder } from 'util';
+import 'whatwg-fetch';
+
+// MSW answers XMLHttpRequest from the body stream, which the Response of whatwg-fetch does not have.
+global.Response = global.NodeResponse;
 
 /**
  * Internal dependencies
