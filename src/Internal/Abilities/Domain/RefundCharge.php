@@ -45,7 +45,7 @@ class RefundCharge extends AbstractWCPayAbility implements AbilityDefinition {
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Refund a charge', 'woocommerce-payments' ),
-			'description'         => __( 'Create a full or partial refund on a Stripe charge. Supply a stable idempotency_key to make retries safe — identical keys return the original refund. Amount is in minor units (e.g. cents).', 'woocommerce-payments' ),
+			'description'         => __( 'Create a full or partial refund on a Stripe charge. Supply a stable idempotency_key to make retries safe — identical keys return the original refund.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',
@@ -59,7 +59,7 @@ class RefundCharge extends AbstractWCPayAbility implements AbilityDefinition {
 					'amount'          => [
 						'type'        => 'integer',
 						'minimum'     => 1,
-						'description' => __( 'Amount to refund in minor units (e.g. cents). Omit for a full refund.', 'woocommerce-payments' ),
+						'description' => __( 'Amount to refund, for example 1234 for 12.34 USD or for 1234 JPY. Omit for a full refund.', 'woocommerce-payments' ),
 					],
 					'reason'          => [
 						'type'        => 'string',

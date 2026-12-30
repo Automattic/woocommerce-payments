@@ -91,7 +91,7 @@ class SubmitDisputeEvidence extends AbstractWCPayAbility implements AbilityDefin
 
 		return [
 			'label'               => __( 'Submit dispute evidence', 'woocommerce-payments' ),
-			'description'         => __( 'Stage or submit evidence for a dispute. With submit=false (default) the evidence is saved as a draft you can revise; with submit=true it is sent to the card network and cannot be changed.', 'woocommerce-payments' ),
+			'description'         => __( 'Stage or submit evidence for a dispute. With submit=false (default) the evidence is saved as a draft you can revise; with submit=true it is sent to the card network and cannot be changed.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',

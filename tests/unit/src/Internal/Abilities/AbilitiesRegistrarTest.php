@@ -452,6 +452,19 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * An agent that takes hundredths for whole dollars reports or refunds a hundred times the amount.
+	 */
+	public function test_every_ability_with_amounts_names_their_unit(): void {
+		$with_amounts = array_diff( $this->get_all_ability_classes(), [ \WCPay\Internal\Abilities\Domain\UploadDisputeEvidenceFile::class ] );
+
+		foreach ( $with_amounts as $ability_class ) {
+			$description = $ability_class::get_registration_args()['description'];
+			$this->assertStringContainsString( '1234 means 12.34 USD', $description, $ability_class );
+			$this->assertStringContainsString( '1234 means 1234 JPY', $description, $ability_class );
+		}
+	}
+
+	/**
 	 * Names of the abilities `init()` enabled, via the loader filter callback.
 	 *
 	 * @return string[]
