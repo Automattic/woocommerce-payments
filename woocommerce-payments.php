@@ -98,6 +98,8 @@ add_action( 'plugins_loaded', 'wcpay_jetpack_init', 1 );
  */
 function wcpay_init() {
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments.php';
+	require_once WCPAY_ABSPATH . '/includes/plugin-functions.php';
+	require_once WCPAY_ABSPATH . '/includes/plugin-functions-wcpay.php';
 	WC_Payments::init();
 
 	// The settings class is missing when WooPayments could not start, for example without WooCommerce.

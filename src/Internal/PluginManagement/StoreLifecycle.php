@@ -16,6 +16,7 @@ use WC_Payments_Action_Scheduler_Service;
 use WC_Payments_Order_Service;
 use WC_Payments_Webhook_Reliability_Service;
 use WCPay\Logger;
+use WCPay\MultiCurrency\MultiCurrency;
 use WCPay\WooPay\WooPay_Order_Status_Sync;
 use WCPay\WooPay\WooPay_Scheduler;
 use WCPay\WooPay\WooPay_Session;
@@ -79,7 +80,7 @@ class StoreLifecycle {
 				WC_Payments::remove_woo_admin_notes();
 			},
 			static function () {
-				wcpay_multi_currency_deactivated();
+				MultiCurrency::remove_woo_admin_notes();
 			},
 		];
 

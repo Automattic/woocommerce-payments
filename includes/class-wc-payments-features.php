@@ -70,6 +70,25 @@ class WC_Payments_Features {
 	}
 
 	/**
+	 * Whether this is the Multi-Currency setup flow.
+	 *
+	 * @return bool
+	 */
+	public static function is_multi_currency_setup() {
+		$is_setup_page = false;
+
+		// Skip checking the HTTP referer if it is a cron job.
+		if ( ! defined( 'DOING_CRON' ) ) {
+			$http_referer = sanitize_text_field( wp_unslash( $_SERVER['HTTP_REFERER'] ?? '' ) );
+			if ( ! empty( $http_referer ) ) {
+				$is_setup_page = strpos( $http_referer, 'multi-currency-setup' ) !== false;
+			}
+		}
+
+		return $is_setup_page && current_user_can( 'manage_woocommerce' );
+	}
+
+	/**
 	 * Checks whether WCPay Subscriptions is enabled.
 	 *
 	 * @return bool

@@ -332,4 +332,15 @@ class WC_Payments_In_Person_Payments_Receipts_Service_Test extends WCPAY_UnitTes
 			],
 		];
 	}
+
+	public function test_format_price_uses_the_function_a_store_declares() {
+		// A function cannot be undeclared, so declare it in a process of its own.
+		$result = PHPUnit_Utils::run_in_fresh_process(
+			'define( "ABSPATH", "/" ); require $argv[1]; function wcpay_format_price_helper( $product, $currency ) { return "$product[price] $currency, by the store"; } echo $argv[2]::format_price( [ "price" => 10 ], "USD" );',
+			( new ReflectionClass( WC_Payments_In_Person_Payments_Receipts_Service::class ) )->getFileName(),
+			WC_Payments_In_Person_Payments_Receipts_Service::class
+		);
+
+		$this->assertSame( '10 USD, by the store', $result );
+	}
 }

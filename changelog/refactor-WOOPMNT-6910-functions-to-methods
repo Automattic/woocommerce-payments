@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Move the logic of four global functions and the in-person receipt's price helper into class methods. The four functions keep working.
