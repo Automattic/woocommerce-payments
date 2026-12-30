@@ -148,7 +148,7 @@ export const BalanceActions = (): JSX.Element => {
 			} );
 			// eslint-disable-next-line no-console
 			console.error( 'Balance CSV export failed:', exportError );
-			createNotice(
+			void createNotice(
 				'error',
 				__(
 					'There was a problem generating your export.',

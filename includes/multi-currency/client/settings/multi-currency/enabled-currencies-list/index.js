@@ -17,11 +17,11 @@ import {
 } from '@wordpress/components';
 import './style.scss';
 import { useCurrencies, useEnabledCurrencies } from 'multi-currency/data';
+import { SettingsSection } from 'multi-currency/interface/components';
 import EnabledCurrenciesList from './list';
 import EnabledCurrenciesListItem from './list-item';
 import EnabledCurrenciesListItemPlaceholder from './list-item-placeholder';
 import EnabledCurrenciesModal from './modal';
-import { SettingsSection } from 'multi-currency/interface/components';
 
 const EnabledCurrenciesSettingsDescription = () => (
 	<>
@@ -37,6 +37,7 @@ const EnabledCurrenciesSettingsDescription = () => (
 				{
 					learnMoreLink: (
 						// @ts-expect-error: children is provided when interpolating the component
+						// eslint-disable-next-line max-len
 						<ExternalLink href="https://woocommerce.com/document/woopayments/currencies/multi-currency-setup/#enabled-currencies" />
 					),
 				}

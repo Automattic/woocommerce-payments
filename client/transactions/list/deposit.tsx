@@ -15,7 +15,7 @@ import InfoOutlineIcon from 'gridicons/dist/info-outline';
  */
 import { getAdminUrl } from 'utils';
 import { ClickTooltip } from 'components/tooltip';
-import { formatDateTimeFromString } from 'wcpay/utils/date-time';
+import { formatPayoutDate } from 'wcpay/utils/date-time';
 
 interface DepositProps {
 	depositId?: string;
@@ -30,9 +30,11 @@ const Deposit: React.FC< DepositProps > = ( { depositId, dateAvailable } ) => {
 			id: depositId,
 		} );
 
-		const formattedDateAvailable =
-			formatDateTimeFromString( dateAvailable );
-		return <Link href={ depositUrl }>{ formattedDateAvailable }</Link>;
+		return (
+			<Link href={ depositUrl }>
+				{ formatPayoutDate( dateAvailable ) }
+			</Link>
+		);
 	}
 
 	// Show an icon with a tooltip to communicate that the payout will be available in the future.

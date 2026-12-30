@@ -91,7 +91,7 @@ class Utils {
 	public function is_page_with_vars( array $pages, array $vars ): bool {
 		global $wp;
 
-		if ( $wp->query_vars && isset( $wp->query_vars['pagename'] ) && in_array( $wp->query_vars['pagename'], $pages, true ) ) {
+		if ( isset( $wp->query_vars['pagename'] ) && in_array( $wp->query_vars['pagename'], $pages, true ) ) {
 			foreach ( $vars as $var ) {
 				if ( isset( $wp->query_vars[ $var ] ) ) {
 					return true;

@@ -14,7 +14,7 @@ describe( 'Fees report CSV download helpers', () => {
 
 	it( 'serializes a query into the download URL', () => {
 		// Plain local-time strings match how date picker filters arrive in
-		// `getQuery()`. The forced America/New_York TZ in jest-global-setup
+		// `getQuery()`. The New York site timezone in jest-test-file-setup
 		// makes the start/end-of-day → UTC math deterministic across machines.
 		const path = getFeesCSVRequestURL( {
 			userEmail: 'merchant@example.com',

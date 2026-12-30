@@ -85,7 +85,7 @@ export const FileUploadControl = ( {
 					onChange={ (
 						event: React.ChangeEvent< HTMLInputElement >
 					): void => {
-						onFileChange(
+						void onFileChange(
 							fieldKey,
 							( event.target.files || new FileList() )[ 0 ]
 						);

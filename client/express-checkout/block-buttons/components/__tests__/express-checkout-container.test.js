@@ -23,12 +23,14 @@ jest.mock( '@stripe/react-stripe-js', () => ( {
 	} ),
 } ) );
 
-jest.mock( '@wordpress/data', () => ( {
-	useSelect: ( callback ) =>
-		callback( () => ( {
-			getCartData: () => mockCartData,
-		} ) ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useSelect: ( callback ) =>
+			callback( () => ( {
+				getCartData: () => mockCartData,
+			} ) ),
+	} )
+);
 
 let mockComponentMounts;
 

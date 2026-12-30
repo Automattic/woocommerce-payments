@@ -1,6 +1,6 @@
 # Testing Patterns — Reference Guide
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-29
 
 Conventions and patterns for writing tests in WooPayments. Read this before writing or modifying tests.
 
@@ -188,14 +188,14 @@ const renderWithProvider = ( ui ) =>
 MSW is configured globally in `tests/js/jest-msw-setup.js`. To mock specific API calls in a test:
 
 ```tsx
-import { rest } from 'msw';
-import { server } from '../../tests/js/utilities/msw-server';
+import { http, HttpResponse } from 'msw';
+import { server } from 'jest-utils/msw-server';
 
 beforeEach( () => {
     server.use(
-        rest.get( '/wc/v3/payments/settings', ( req, res, ctx ) => {
-            return res( ctx.json( { enabled: true } ) );
-        } )
+        http.get( '/wc/v3/payments/settings', () =>
+            HttpResponse.json( { enabled: true } )
+        )
     );
 } );
 ```

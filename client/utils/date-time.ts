@@ -80,3 +80,24 @@ export function formatDateTimeFromTimestamp(
 
 	return dateI18n( format, utcDateTime, timezone );
 }
+
+const dayInMs = 86400000;
+
+/**
+ * Formats the day of a payout according to WordPress settings.
+ *
+ * A bank payout's date is a calendar day, given as midnight UTC. Converting it
+ * to the site timezone would show the day before in any site west of UTC. An
+ * instant payout's date is the moment it was made, so it follows the site
+ * timezone as every other moment does.
+ *
+ * @param date - Milliseconds since the epoch, or a UTC date time string in YYYY-MM-DD HH:MM:SS format
+ */
+export function formatPayoutDate( date: number | string ): string {
+	const payoutDate = moment.utc( date );
+	const isCalendarDay = payoutDate.valueOf() % dayInMs === 0;
+
+	return formatDateTimeFromString( payoutDate.toISOString(), {
+		timezone: isCalendarDay ? 'UTC' : undefined,
+	} );
+}

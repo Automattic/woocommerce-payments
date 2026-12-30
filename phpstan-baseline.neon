@@ -775,12 +775,6 @@ parameters:
 			path: includes/class-wc-payments.php
 
 		-
-			rawMessage: 'Call to function is_countable() with array will always evaluate to true.'
-			identifier: function.alreadyNarrowedType
-			count: 1
-			path: includes/class-wc-payments.php
-
-		-
 			rawMessage: 'Call to method __construct() of internal class WCPay\Onboarding_Experiment from outside its root namespace WCPay.'
 			identifier: method.internalClass
 			count: 1
@@ -820,12 +814,6 @@ parameters:
 			rawMessage: 'Return type of method WC_Payments::get_onboarding_experiment() has typehint with internal class WCPay\Onboarding_Experiment.'
 			identifier: return.internalClass
 			count: 2
-			path: includes/class-wc-payments.php
-
-		-
-			rawMessage: 'Static method WC_Payments::should_load_stripe_billing_integration() is unused.'
-			identifier: method.unused
-			count: 1
 			path: includes/class-wc-payments.php
 
 		-
@@ -1705,6 +1693,12 @@ parameters:
 			path: src/Internal/LoggerContext.php
 
 		-
+			rawMessage: 'Call to function method_exists() with ''Automattic\\Jetpack\\Sync\\Actions'' and ''do_only_first…'' will always evaluate to true.'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: src/Internal/PluginManagement/JetpackSettings.php
+
+		-
 			rawMessage: 'Call to function is_wp_error() with array will always evaluate to false.'
 			identifier: function.impossibleType
 			count: 2
@@ -1745,9 +1739,3 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: src/Internal/Service/Level3Service.php
-
-		-
-			rawMessage: 'Call to function method_exists() with ''Automattic\\Jetpack\\Sync\\Actions'' and ''do_only_first…'' will always evaluate to true.'
-			identifier: function.alreadyNarrowedType
-			count: 1
-			path: woocommerce-payments.php

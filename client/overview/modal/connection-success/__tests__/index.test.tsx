@@ -4,7 +4,7 @@
 import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import user from '@testing-library/user-event';
-import { rest } from 'msw';
+import { http, HttpResponse } from 'msw';
 
 /**
  * Internal dependencies
@@ -66,14 +66,14 @@ describe( 'Connection Success Modal', () => {
 			}
 		);
 		server.use(
-			rest.post(
+			http.post(
 				'/wc/v3/payments/settings/:option',
-				async ( request, response, context ) => {
+				async ( { request, params } ) => {
 					saves.push( {
-						option: request.params.option,
+						option: params.option,
 						body: await request.json(),
 					} );
-					return response( context.json( { success: true } ) );
+					return HttpResponse.json( { success: true } );
 				}
 			)
 		);

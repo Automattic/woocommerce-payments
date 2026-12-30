@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Count only the disputes that need a response in the dispute task on the Payments overview, and show the right total under a filtered Disputes list.

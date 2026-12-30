@@ -18,11 +18,16 @@ import {
 jest.mock( '@wordpress/data', () => {
 	const mockSelect = jest.fn();
 	const mockDispatch = jest.fn();
-	return {
-		select: mockSelect,
-		dispatch: mockDispatch,
-		useRegistry: () => ( { select: mockSelect, dispatch: mockDispatch } ),
-	};
+	return jest
+		.requireActual( 'jest-utils/mock-wordpress-data' )
+		.mockWordPressData( {
+			select: mockSelect,
+			dispatch: mockDispatch,
+			useRegistry: () => ( {
+				select: mockSelect,
+				dispatch: mockDispatch,
+			} ),
+		} );
 } );
 
 const baseUrl =

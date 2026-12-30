@@ -150,6 +150,7 @@ const StoreSettings = () => {
 										'woocommerce-payments'
 									) }
 									help={ __(
+										// eslint-disable-next-line max-len
 										'Choose how multi-currency prices are rendered. "Optimized for caching" outputs identical HTML for all visitors and converts prices client-side, allowing hosting providers to cache pages effectively.',
 										'woocommerce-payments'
 									) }

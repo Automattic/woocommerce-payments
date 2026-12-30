@@ -1,0 +1,5 @@
+Significance: patch
+Type: dev
+Comment: Follow-up to the main plugin file clean-up: the Jetpack set-up is one method, and the main class loads the classes it starts.
+
+

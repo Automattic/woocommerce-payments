@@ -14,9 +14,9 @@ import {
 	useEnabledCurrencies,
 	useDefaultCurrency,
 } from 'multi-currency/data';
+import { ConfirmationModal } from 'multi-currency/interface/components';
 import EnabledCurrenciesModalCheckboxList from './modal-checkbox-list';
 import EnabledCurrenciesModalCheckbox from './modal-checkbox';
-import { ConfirmationModal } from 'multi-currency/interface/components';
 import './style.scss';
 
 const EnabledCurrenciesModal = ( { className } ) => {
@@ -24,10 +24,8 @@ const EnabledCurrenciesModal = ( { className } ) => {
 	const availableCurrencyCodes = Object.keys( availableCurrencies );
 	const enabledCurrenciesList = useRef( null );
 
-	const {
-		enabledCurrencies,
-		submitEnabledCurrenciesUpdate,
-	} = useEnabledCurrencies();
+	const { enabledCurrencies, submitEnabledCurrenciesUpdate } =
+		useEnabledCurrencies();
 	const enabledCurrencyCodes = Object.keys( enabledCurrencies );
 
 	const defaultCurrency = useDefaultCurrency();
@@ -51,7 +49,7 @@ const EnabledCurrenciesModal = ( { className } ) => {
 						.toLocaleLowerCase()
 						.indexOf( searchText.toLocaleLowerCase() ) > -1
 				);
-		  } );
+			} );
 
 	const setInitialSelectedCurrencies = useCallback( () => {
 		setSelectedCurrencies(
@@ -78,14 +76,11 @@ const EnabledCurrenciesModal = ( { className } ) => {
 		} ) );
 	};
 
-	const [
-		isEnabledCurrenciesModalOpen,
-		setIsEnabledCurrenciesModalOpen,
-	] = useState( false );
+	const [ isEnabledCurrenciesModalOpen, setIsEnabledCurrenciesModalOpen ] =
+		useState( false );
 
-	const [ enabledCurrenciesListWidth, setCurrenciesListWidth ] = useState(
-		false
-	);
+	const [ enabledCurrenciesListWidth, setCurrenciesListWidth ] =
+		useState( false );
 
 	const handleEnabledCurrenciesAddButtonClick = useCallback( () => {
 		setIsEnabledCurrenciesModalOpen( true );
@@ -176,13 +171,13 @@ const EnabledCurrenciesModal = ( { className } ) => {
 					<h3>
 						{ searchText
 							? /* translators: %1: filtered currencies count */
-							  sprintf(
+								sprintf(
 									__(
 										'Search results (%1$d currencies)',
 										'woocommerce-payments'
 									),
 									filteredCurrencyCodes.length
-							  )
+								)
 							: __( 'All currencies', 'woocommerce-payments' ) }
 					</h3>
 					<div

@@ -309,6 +309,20 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		);
 	}
 
+	/**
+	 * @dataProvider malformed_variation_prices_provider
+	 */
+	public function test_get_variation_price_range_passes_on_malformed_prices( $malformed_prices ) {
+		$this->assertSame( $malformed_prices, $this->frontend_prices->get_variation_price_range( $malformed_prices ) );
+	}
+
+	public function malformed_variation_prices_provider(): array {
+		return [
+			'no prices at all'             => [ false ],
+			'an entry without a price map' => [ [ 'added_by_a_plugin' => false ] ],
+		];
+	}
+
 	public function test_get_variation_price_range_skips_empty_prices() {
 		$base_variation_prices = [
 			'sale_price' => [

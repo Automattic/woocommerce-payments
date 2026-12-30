@@ -325,6 +325,7 @@ declare global {
 
 	interface Window {
 		wcpayStripeJsOriginCheckDisabled?: boolean;
+		wcpayTracksRuntime?: string;
 		wcpaySettings: typeof wcpaySettings;
 		wc: typeof wc;
 		wcTracks: typeof wcTracks;

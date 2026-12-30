@@ -7,6 +7,8 @@
 
 namespace WCPay\Internal\DependencyManagement\DelegateContainer;
 
+use ReflectionClass;
+use WCPay\Container;
 use WCPay\Vendor\Psr\Container\ContainerInterface;
 
 /**
@@ -34,6 +36,12 @@ class WooContainer implements ContainerInterface {
 	 * @return bool
 	 */
 	public function has( $id ) {
+		// Our own classes are never WooCommerce's to provide. The namespace is looked up, so that it can't go out of date.
+		$own_namespace = ( new ReflectionClass( Container::class ) )->getNamespaceName() . '\\';
+		if ( 0 === stripos( ltrim( $id, '\\' ), $own_namespace ) ) {
+			return false;
+		}
+
 		return wc_get_container()->has( $id );
 	}
 }

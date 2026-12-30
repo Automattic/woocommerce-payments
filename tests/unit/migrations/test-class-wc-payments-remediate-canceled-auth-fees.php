@@ -576,12 +576,7 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_affected_orders_uses_cpt_when_hpos_disabled() {
-		// Create a mock that forces CPT mode.
-		$mock_remediation = $this->getMockBuilder( WC_Payments_Remediate_Canceled_Auth_Fees::class )
-			->onlyMethods( [ 'is_hpos_enabled' ] )
-			->getMock();
-
-		$mock_remediation->method( 'is_hpos_enabled' )->willReturn( false );
+		$this->set_order_storage( false );
 
 		// Create order with canceled intent, cancelled status, and fees.
 		$order = WC_Helper_Order::create_order();
@@ -591,7 +586,7 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		$order->update_meta_data( '_wcpay_transaction_fee', '1.50' );
 		$order->save();
 
-		$orders = $mock_remediation->get_affected_orders( 10 );
+		$orders = $this->remediation->get_affected_orders( 10 );
 
 		$this->assertCount( 1, $orders );
 		$this->assertEquals( $order->get_id(), $orders[0]->get_id() );
