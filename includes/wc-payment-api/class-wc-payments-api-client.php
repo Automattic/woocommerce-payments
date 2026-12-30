@@ -122,6 +122,10 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		'order_key',
 		// Return URLs include the order key.
 		'return_url',
+		'search',
+		'search_term',
+		'user_email',
+		'download_url',
 	];
 
 	const EVENT_AUTHORIZED            = 'authorized';
@@ -2795,7 +2799,7 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 			}
 
 			// Use exponential backoff to not overload backend.
-			usleep( self::API_RETRIES_BACKOFF_MSEC * ( 2 ** $retries ) );
+			usleep( self::API_RETRIES_BACKOFF_MSEC * 1000 * ( 2 ** $retries ) );
 			++$retries;
 		}
 

@@ -7,7 +7,7 @@ import { useSelect } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import { STORE_NAME } from './store';
+import { store } from './store';
 
 interface CardReader {
 	id: string;
@@ -41,7 +41,7 @@ export const useCardReaderStats = (
 	useSelect(
 		( select ) => {
 			const { getCardReaderStats, getCardReaderStatsError, isResolving } =
-				select( STORE_NAME );
+				select( store );
 
 			return {
 				readers: getCardReaderStats( chargeId, transactionId ),
@@ -63,7 +63,7 @@ export const useReaders = (
 } =>
 	useSelect(
 		( select ) => {
-			const { getCardReaders, isResolving } = select( STORE_NAME );
+			const { getCardReaders, isResolving } = select( store );
 
 			const query = {
 				limit,

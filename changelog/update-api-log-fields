@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Log fewer details of requests to the WooPayments server.

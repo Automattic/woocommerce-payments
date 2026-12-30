@@ -112,7 +112,7 @@ interface DepositDateItemProps {
 }
 
 const DepositDateItem: React.FC< DepositDateItemProps > = ( { deposit } ) => {
-	let depositDateLabel = __( 'Payout date', 'woocommerce-payments' );
+	let depositDateLabel: string = __( 'Payout date', 'woocommerce-payments' );
 	if ( isInstant( deposit ) ) {
 		depositDateLabel = __( 'Instant payout date', 'woocommerce-payments' );
 	} else if ( ! deposit.automatic ) {

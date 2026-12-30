@@ -26,6 +26,16 @@ class WC_Payments_Subscriptions_Migrator_Test extends WCPAY_UnitTestCase {
 		$this->mock_api_client = $this->createMock( WC_Payments_API_Client::class );
 	}
 
+	public function test_the_file_loads_without_woocommerce_subscriptions() {
+		// The test suite always has the parent class, so load the file in a process without it.
+		$result = PHPUnit_Utils::run_in_fresh_process(
+			'define( "ABSPATH", "/" ); require $argv[1]; echo "loaded";',
+			( new ReflectionClass( WC_Payments_Subscriptions_Migrator::class ) )->getFileName()
+		);
+
+		$this->assertSame( 'loaded', $result );
+	}
+
 	public function test_payments_subscriptions_migrate_simple() {
 		$mock_subscription          = new WC_Subscription();
 		$mock_wcpay_subscription_id = 'wcpay_subscription_id_12345';

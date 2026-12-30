@@ -18,6 +18,7 @@ import clsx from 'clsx';
 import { BaseControl, Button } from '@wordpress/components';
 import { FileUploadControl } from 'wcpay/components/file-upload';
 import FileUploadError from 'wcpay/components/file-upload/upload-error';
+import './file-upload.scss';
 
 interface WooPayFileUploadProps {
 	fieldKey: string;

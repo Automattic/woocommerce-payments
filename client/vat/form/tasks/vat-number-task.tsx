@@ -121,6 +121,7 @@ const getVatTaxIDValidationHint = () => {
 				'woocommerce-payments'
 			);
 		case 'NZ':
+			// eslint-disable-next-line @wordpress/i18n-hyphenated-range -- A number format, not a range.
 			return __(
 				'8-digit or 9-digit number, for example 99-999-999 or 999-999-999.',
 				'woocommerce-payments'

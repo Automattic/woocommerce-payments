@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Wait up to a second between retries of a request that failed on the network, so that a short connection problem does not use up every retry.
