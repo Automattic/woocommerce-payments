@@ -22,6 +22,7 @@ import {
 } from 'wcpay/data/settings';
 import LazyAmazonPayPreview from 'wcpay/express-checkout/block-buttons/components/lazy-amazon-pay-preview';
 import StripeButtonsPreview from './stripe-buttons-preview';
+import './payment-request-button-preview.scss';
 
 const buttonSizeToPxMap = {
 	small: 40,

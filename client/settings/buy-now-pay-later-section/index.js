@@ -34,43 +34,26 @@ export const BuyNowPayLaterMethodsDescription = () => (
 	</>
 );
 
-const useAvailableBuyNowPayLaterMethodIds = () => {
-	const availablePaymentMethodIds = useGetAvailablePaymentMethodIds();
-
-	return availablePaymentMethodIds.filter(
+export const useBuyNowPayLaterMethodIds = () =>
+	useGetAvailablePaymentMethodIds().filter(
 		( id ) => methodsConfiguration[ id ]?.allows_pay_later
 	);
-};
 
-export const BuyNowPayLaterControl = ( { children } ) => {
-	const availableBuyNowPayLaterMethodIds =
-		useAvailableBuyNowPayLaterMethodIds();
-
-	if ( availableBuyNowPayLaterMethodIds.length === 0 ) {
-		return null;
-	}
-
+export const BuyNowPayLaterControl = ( { methodIds } ) => {
 	return (
-		<>
-			{ children }
-			<LoadableSettingsSection numLines={ 30 }>
-				<ErrorBoundary>
-					<div className="payment-methods">
-						<PaymentMethodsList
-							methodIds={ availableBuyNowPayLaterMethodIds }
-						/>
-					</div>
-				</ErrorBoundary>
-			</LoadableSettingsSection>
-		</>
+		<LoadableSettingsSection numLines={ 30 }>
+			<ErrorBoundary>
+				<div className="payment-methods">
+					<PaymentMethodsList methodIds={ methodIds } />
+				</div>
+			</ErrorBoundary>
+		</LoadableSettingsSection>
 	);
 };
 
 const BuyNowPayLaterSection = () => {
-	const availableBuyNowPayLaterMethodIds =
-		useAvailableBuyNowPayLaterMethodIds();
-
-	if ( availableBuyNowPayLaterMethodIds.length === 0 ) {
+	const methodIds = useBuyNowPayLaterMethodIds();
+	if ( methodIds.length === 0 ) {
 		return null;
 	}
 
@@ -79,17 +62,11 @@ const BuyNowPayLaterSection = () => {
 			description={ BuyNowPayLaterMethodsDescription }
 			id="buy-now-pay-later-methods"
 		>
-			<LoadableSettingsSection numLines={ 30 }>
-				<ErrorBoundary>
-					<Card className="payment-methods">
-						<CardBody size={ null }>
-							<PaymentMethodsList
-								methodIds={ availableBuyNowPayLaterMethodIds }
-							/>
-						</CardBody>
-					</Card>
-				</ErrorBoundary>
-			</LoadableSettingsSection>
+			<Card className="payment-methods">
+				<CardBody size={ null }>
+					<BuyNowPayLaterControl methodIds={ methodIds } />
+				</CardBody>
+			</Card>
 		</SettingsSection>
 	);
 };
