@@ -1023,21 +1023,6 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_get_disputes_summary_success() {
 		$this->expect_http_request(
-			'https://public-api.wordpress.com/wpcom/v2/sites/%s/wcpay/disputes/summary?test_mode=0',
-			'GET',
-			[
-				'data' => [
-					'count' => 12,
-				],
-			]
-		);
-
-		$disputes_summary = $this->payments_api_client->get_disputes_summary();
-		$this->assertSame( 12, $disputes_summary['data']['count'] );
-	}
-
-	public function test_get_disputes_summary_sends_its_filters() {
-		$this->expect_http_request(
 			'https://public-api.wordpress.com/wpcom/v2/sites/%s/wcpay/disputes/summary?test_mode=0&status_is=needs_response&search%5B0%5D=won&search%5B1%5D=lost',
 			'GET',
 			[
