@@ -310,7 +310,7 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 			{ ! isSaving && ! isUploading && (
 				<DropZone
 					label={ __(
-						'Drop to upload as the checkout logo',
+						'Drop image to upload',
 						'woocommerce-payments'
 					) }
 					onFilesDrop={ chooseFiles }

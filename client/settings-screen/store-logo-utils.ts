@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { __, _n, sprintf } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
@@ -93,36 +93,22 @@ export const formatFileSize = ( bytes: number ) => {
 
 export const validateFiles = ( files: File[] ): string => {
 	if ( files.length > 1 ) {
-		return sprintf(
-			/* translators: %d: The number of files that were dropped. */
-			_n(
-				'Couldn’t use %d file. Choose one PNG or JPG image.',
-				'Couldn’t use %d files. Choose one PNG or JPG image.',
-				files.length,
-				'woocommerce-payments'
-			),
-			files.length
-		);
+		return __( 'Choose one PNG or JPG image.', 'woocommerce-payments' );
 	}
 	const [ file ] = files;
 	if ( ! isAcceptedType( file ) ) {
-		return sprintf(
-			/* translators: %s: The name of the rejected file. */
-			__(
-				'Couldn’t use %s. Choose a PNG or JPG image.',
-				'woocommerce-payments'
-			),
-			isolate( file.name )
+		return __(
+			'Unsupported file type. Choose a PNG or JPG image.',
+			'woocommerce-payments'
 		);
 	}
 	if ( isFileTooLarge( file ) ) {
 		return sprintf(
-			/* translators: %1$s: The name of the rejected file. %2$s: The largest file size allowed, such as "498 KB". */
+			/* translators: %s: The largest file size allowed, such as "498 KB". */
 			__(
-				'Couldn’t use %1$s. Choose an image of %2$s or less.',
+				'File is too large. Maximum size is %s.',
 				'woocommerce-payments'
 			),
-			isolate( file.name ),
 			formatFileSize( maxFileSizeInBytes )
 		);
 	}

@@ -201,14 +201,12 @@ describe( 'StoreLogoControl', () => {
 		{
 			label: 'unsupported type',
 			files: [ createFile( 'logo.gif', 'image/gif' ) ],
-			expected:
-				'Couldn’t use \u2068logo.gif\u2069. Choose a PNG or JPG image.',
+			expected: 'Unsupported file type. Choose a PNG or JPG image.',
 		},
 		{
 			label: 'file over size limit',
 			files: [ createFile( 'big-logo.png', 'image/png', 510001 ) ],
-			expected:
-				'Couldn’t use \u2068big-logo.png\u2069. Choose an image of 498 KB or less.',
+			expected: 'File is too large. Maximum size is 498 KB.',
 		},
 		{
 			label: 'multiple dropped files',
@@ -216,7 +214,7 @@ describe( 'StoreLogoControl', () => {
 				createFile( 'one.png', 'image/png' ),
 				createFile( 'two.png', 'image/png' ),
 			],
-			expected: 'Couldn’t use 2 files. Choose one PNG or JPG image.',
+			expected: 'Choose one PNG or JPG image.',
 		},
 	] )( 'rejects $label and keeps the saved logo', ( { files, expected } ) => {
 		const { container, onChange } = renderControl( savedLogoId );
