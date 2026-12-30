@@ -827,7 +827,8 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 					'next_run_at' => time(),
 				],
 				$overrides
-			)
+			),
+			false // Not autoloaded, like the service stores it.
 		);
 	}
 
