@@ -2461,6 +2461,18 @@ class MultiCurrency {
 
 		$this->enabled_currencies = [];
 
+		// Load the settings the loop below reads with one query: a setting that was never saved has no autoloaded
+		// row, so each read would run its own. WordPress 6.4+; a persistent object cache already avoids the queries.
+		if ( function_exists( 'wp_prime_option_caches' ) && ! wp_using_ext_object_cache() ) {
+			$settings = [];
+			foreach ( $enabled_currencies as $enabled_currency ) {
+				foreach ( [ '_price_charm_', '_price_rounding_', '_exchange_rate_' ] as $setting ) {
+					$settings[] = $this->id . $setting . $enabled_currency->get_id();
+				}
+			}
+			wp_prime_option_caches( $settings );
+		}
+
 		foreach ( $enabled_currencies as $enabled_currency ) {
 			// Get the charm and rounding for each enabled currency and add the currencies to the object property.
 			$currency = clone $enabled_currency;
