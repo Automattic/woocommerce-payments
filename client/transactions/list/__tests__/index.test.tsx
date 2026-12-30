@@ -947,6 +947,39 @@ describe( 'Transactions list', () => {
 			expect( mockApiFetch ).not.toHaveBeenCalled();
 		} );
 
+		test.each( [
+			[ 'store_currency_is', 'eur' ],
+			[ 'loan_id_is', 'flxln_1' ],
+		] )(
+			'should export only what the list shows when it is filtered by %s, and not ask first',
+			async ( filter, value ) => {
+				mockApiFetch.mockResolvedValueOnce( {
+					export_id: 'transaction-export',
+				} );
+				mockUseTransactionsSummary.mockReturnValue( {
+					transactionsSummary: {
+						count: 11000,
+					},
+					isLoading: false,
+				} );
+				updateQueryString( { [ filter ]: value }, '/', {} );
+
+				const { getByRole } = render( <TransactionsList /> );
+
+				await user.click( getByRole( 'button', { name: 'Export' } ) );
+
+				expect( mockApiFetch.mock.calls ).toStrictEqual( [
+					[
+						{
+							method: 'POST',
+							path: `/wc/v3/payments/transactions/download?user_email=mock%40example.com&${ filter }=${ value }&locale=en_US`,
+						},
+					],
+				] );
+				expect( confirmExport ).not.toHaveBeenCalled();
+			}
+		);
+
 		// Test also makes sure that the currentUserEmail is included in the path in the API call.
 		test( 'should fetch export with deposit_id if payouts transactions page', async () => {
 			confirmExport.mockReturnValue( true );

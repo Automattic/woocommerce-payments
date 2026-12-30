@@ -5,6 +5,7 @@
 import { render, screen, within } from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
 import { useUserPreferences } from '@woocommerce/data';
+import { updateQueryString } from '@woocommerce/navigation';
 
 /**
  * Internal dependencies
@@ -408,6 +409,42 @@ describe( 'Disputes list', () => {
 				await act( () => jest.advanceTimersByTimeAsync( 1000 ) );
 				expect( mockApiFetch ).toHaveBeenCalledTimes( 2 );
 			} finally {
+				await cleanupUserWithFakeTimers( restoreConfirm );
+			}
+		} );
+
+		test( 'should export only the currency that the list is filtered by, and not ask first', async () => {
+			const confirm = jest.fn( () => true );
+			const restoreConfirm = overrideWindowMethod( 'confirm', confirm );
+			const user = setupUserWithFakeTimers();
+			mockUseDisputesSummary.mockReturnValue( {
+				disputesSummary: {
+					count: 1100,
+				},
+				isLoading: false,
+			} );
+			mockApiFetch.mockResolvedValueOnce( {
+				export_id: 'disputes-export',
+			} );
+			updateQueryString( { store_currency_is: 'eur' }, '/', {} );
+
+			try {
+				const { getByRole, unmount } = render( <DisputesList /> );
+
+				await user.click( getByRole( 'button', { name: 'Export' } ) );
+				unmount();
+
+				expect( mockApiFetch.mock.calls ).toStrictEqual( [
+					[
+						{
+							method: 'POST',
+							path: '/wc/v3/payments/disputes/download?user_email=mock%40example.com&store_currency_is=eur&locale=en_US',
+						},
+					],
+				] );
+				expect( confirm ).not.toHaveBeenCalled();
+			} finally {
+				updateQueryString( { store_currency_is: undefined }, '/', {} );
 				await cleanupUserWithFakeTimers( restoreConfirm );
 			}
 		} );
