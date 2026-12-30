@@ -30,6 +30,8 @@ define( 'WCPAY_MIN_WC_ADMIN_VERSION', '0.23.2' );
 define( 'WCPAY_SUBSCRIPTIONS_ABSPATH', __DIR__ . '/vendor/woocommerce/subscriptions-core/' );
 
 require_once __DIR__ . '/vendor/autoload_packages.php';
+// WC_Payments loads the classes it uses. These two are also here because they are used before it starts:
+// both by other plugins, and WC_Payments_Features by wcpay_init_subscriptions_core() below.
 require_once __DIR__ . '/includes/class-wc-payments-features.php';
 require_once __DIR__ . '/includes/woopay/class-woopay-session.php';
 
@@ -81,48 +83,8 @@ function wcpay_jetpack_init() {
 	if ( ! wcpay_check_old_jetpack_version() ) {
 		return;
 	}
-	$connection_version = Automattic\Jetpack\Connection\Package_Version::PACKAGE_VERSION;
 
-	$custom_content = version_compare( $connection_version, '6.1.0', '>' ) ?
-		'wcpay_get_jetpack_idc_custom_content' :
-		wcpay_get_jetpack_idc_custom_content();
-
-	$jetpack_config = new Automattic\Jetpack\Config();
-	$jetpack_config->ensure(
-		'connection',
-		[
-			'slug' => 'woocommerce-payments',
-			'name' => 'WooPayments',
-		]
-	);
-	$jetpack_config->ensure(
-		'identity_crisis',
-		[
-			'slug'          => 'woocommerce-payments',
-			'customContent' => $custom_content,
-			'logo'          => plugins_url( 'assets/images/logo.svg', WCPAY_PLUGIN_FILE ),
-			'admin_page'    => '/wp-admin/admin.php?page=wc-admin',
-			'priority'      => 5,
-		]
-	);
-
-	$jetpack_config->ensure(
-		'sync',
-		JetpackSettings::get_sync_settings()
-	);
-
-	// Trigger the first Jetpack full-sync when updating from old WCPay versions,
-	// which do not have Jetpack Sync package.
-	add_action(
-		'woocommerce_woocommerce_payments_updated',
-		function () {
-			$version_check = version_compare( '3.8.0', get_option( 'woocommerce_woocommerce_payments_version' ), '>' );
-			$method_check  = class_exists( '\Automattic\Jetpack\Sync\Actions' ) && method_exists( \Automattic\Jetpack\Sync\Actions::class, 'do_only_first_initial_sync' );
-			if ( $version_check && $method_check ) {
-				\Automattic\Jetpack\Sync\Actions::do_only_first_initial_sync();
-			}
-		}
-	);
+	JetpackSettings::init();
 }
 // Jetpack's Rest_Authentication needs to be initialized even before plugins_loaded.
 Automattic\Jetpack\Connection\Rest_Authentication::init();
@@ -136,8 +98,6 @@ add_action( 'plugins_loaded', 'wcpay_jetpack_init', 1 );
  */
 function wcpay_init() {
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments.php';
-	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-payment-request-session.php';
-	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-vat-redirect-service.php';
 	WC_Payments::init();
 
 	// The settings class is missing when WooPayments could not start, for example without WooCommerce.
@@ -320,7 +280,7 @@ function wcpay_show_old_jetpack_notice() {
 }
 
 /**
- * Get custom texts for Jetpack Identity Crisis (IDC) module.
+ * Get custom texts for Jetpack Identity Crisis (IDC) module. Kept for outside code: WooPayments uses JetpackSettings.
  *
  * @return array
  */
