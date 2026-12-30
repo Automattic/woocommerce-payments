@@ -1,0 +1,204 @@
+// `DropZone` positions its overlay against the nearest positioned ancestor.
+.wcpay-store-logo {
+	position: relative;
+}
+
+.wcpay-store-logo__surface {
+	--wcpay-store-logo-padding-block: calc(
+		var( --wpds-dimension-padding-sm ) - var( --wpds-border-width-xs )
+	);
+	--wcpay-store-logo-row-padding: calc(
+		var( --wpds-dimension-padding-md ) - var( --wpds-border-width-xs )
+	);
+
+	position: relative;
+	box-sizing: border-box;
+	min-block-size: var( --wpds-dimension-size-lg );
+	min-inline-size: 0;
+	border: var( --wpds-border-width-xs ) dashed
+		var( --wpds-color-stroke-interactive-neutral );
+	border-radius: var( --wpds-border-radius-sm );
+	background: var( --wpds-color-background-interactive-neutral-weak );
+	color: var( --wpds-color-foreground-interactive-neutral );
+}
+
+.wcpay-store-logo__row {
+	border-style: solid;
+	border-color: var( --wpds-color-stroke-surface-neutral );
+	background: var( --wpds-color-background-surface-neutral-strong );
+	color: var( --wpds-color-foreground-content-neutral );
+	padding-block: var( --wcpay-store-logo-row-padding );
+	padding-inline-start: var( --wcpay-store-logo-row-padding );
+}
+
+.wcpay-store-logo__choose {
+	flex: 1;
+	align-self: stretch;
+	min-inline-size: 0;
+	padding-block: var( --wcpay-store-logo-padding-block );
+	padding-inline: var( --wpds-dimension-padding-sm );
+	color: inherit;
+	text-align: start;
+	cursor: var( --wpds-cursor-control );
+
+	&:has( > .wcpay-store-logo__summary ) {
+		padding-block: var( --wcpay-store-logo-row-padding );
+		padding-inline-start: var( --wcpay-store-logo-row-padding );
+	}
+
+	&:focus {
+		outline: none;
+	}
+
+	&:not( [data-disabled] ):is( :hover, :active, :focus-visible ) {
+		color: var( --wpds-color-foreground-interactive-neutral-active );
+	}
+
+	&[data-disabled] {
+		cursor: default;
+		opacity: 0.6;
+	}
+}
+
+.wcpay-store-logo__surface {
+	&:has( > .wcpay-store-logo__choose:focus-visible ) {
+		outline: var( --wpds-border-width-focus ) solid
+			var( --wpds-color-stroke-focus );
+		outline-offset: var( --wpds-border-width-focus );
+	}
+
+	&:has( > .wcpay-store-logo__choose:not( [data-disabled] ):hover ),
+	&:has( > .wcpay-store-logo__choose:not( [data-disabled] ):active ),
+	&:has( > .wcpay-store-logo__choose:not( [data-disabled] ):focus-visible ) {
+		border-color: var( --wpds-color-stroke-interactive-neutral-active );
+		background: var(
+			--wpds-color-background-interactive-neutral-weak-active
+		);
+	}
+}
+
+.wcpay-store-logo__surface:has( > .wcpay-store-logo__remove ),
+.wcpay-store-logo__row {
+	padding-inline-end: calc(
+		var( --wpds-dimension-padding-md ) - var( --wpds-dimension-padding-xs )
+	);
+}
+
+.wcpay-store-logo__row > .wcpay-store-logo__remove {
+	margin-block-start: calc(
+		(
+				var( --wpds-typography-line-height-sm ) - var(
+						--wpds-dimension-size-sm
+					)
+			) /
+			2
+	);
+}
+
+.wcpay-store-logo__surface:has( > .wcpay-store-logo__choose ) {
+	> .wcpay-store-logo__remove {
+		margin-block-start: calc(
+			var( --wcpay-store-logo-row-padding ) +
+				(
+					var( --wpds-typography-line-height-sm ) - var(
+							--wpds-dimension-size-sm
+						)
+				) /
+				2
+		);
+	}
+
+	&.wcpay-store-logo__surface--single > .wcpay-store-logo__remove {
+		margin-block-start: 0;
+	}
+}
+
+.wcpay-store-logo__prompt-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	inline-size: var( --wpds-dimension-size-sm );
+	block-size: var( --wpds-dimension-size-sm );
+}
+
+.wcpay-store-logo__thumbnail {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	inline-size: var( --wpds-dimension-size-lg );
+	block-size: var( --wpds-dimension-size-lg );
+	overflow: hidden;
+	border-radius: var( --wpds-border-radius-xs );
+	background: var( --wpds-color-background-surface-neutral-weak );
+
+	img {
+		inline-size: 100%;
+		block-size: 100%;
+		object-fit: contain;
+	}
+
+	// Inset hairline keeps light logos visible against the row; no WPDS token covers this yet
+	// (https://github.com/WordPress/gutenberg/issues/88457).
+	&:has( img ) {
+		position: relative;
+
+		&::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			border-radius: inherit;
+			box-shadow: inset 0 0 0 var( --wpds-border-width-xs )
+				color-mix(
+					in srgb,
+					var( --wpds-color-foreground-content-neutral ) 10%,
+					transparent
+				);
+		}
+	}
+}
+
+.wcpay-store-logo__summary {
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.wcpay-store-logo__text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: var( --wpds-dimension-gap-xs );
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.wcpay-store-logo__choose .wcpay-store-logo__name,
+.wcpay-store-logo__prompt {
+	font-weight: var( --wpds-typography-font-weight-emphasis );
+}
+
+.wcpay-store-logo__weak {
+	color: var( --wpds-color-foreground-content-neutral-weak );
+}
+
+.wcpay-store-logo__choose .wcpay-store-logo__weak {
+	color: var( --wpds-color-foreground-interactive-neutral-weak );
+}
+
+.wcpay-store-logo__choose:not( [data-disabled] ) {
+	&:is( :hover, :active, :focus-visible ) .wcpay-store-logo__weak {
+		color: var( --wpds-color-foreground-interactive-neutral-weak-active );
+	}
+}
+
+// Whole-pixel height keeps the 1.5px progress indicator aligned to the pixel grid.
+.wcpay-store-logo__progress {
+	inline-size: 100%;
+	margin-block-start: var( --wpds-dimension-gap-xs );
+	block-size: 2px;
+}
+
+.wcpay-store-logo__error {
+	overflow-wrap: anywhere;
+}

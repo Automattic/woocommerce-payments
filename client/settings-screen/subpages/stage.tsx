@@ -127,6 +127,25 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		status: 'success' | 'error';
 		message: string;
 	} >();
+	const [ pendingTasks, setPendingTasks ] = useState( 0 );
+	const isFieldBusy = pendingTasks > 0;
+	const [ formKey, setFormKey ] = useState( 0 );
+	useEffect( () => {
+		const screen = window.wcpaySettingsScreen;
+		if ( ! screen ) {
+			return;
+		}
+		const setSubpageBusy = ( busy: boolean ) =>
+			setPendingTasks( ( count ) =>
+				Math.max( 0, count + ( busy ? 1 : -1 ) )
+			);
+		screen.setSubpageBusy = setSubpageBusy;
+		return () => {
+			if ( screen.setSubpageBusy === setSubpageBusy ) {
+				delete screen.setSubpageBusy;
+			}
+		};
+	}, [] );
 	const { fields, hasFields, hasRecord, isSaving, loadError } = useSelect(
 		( select ) => {
 			const core = select( 'core' );
@@ -209,11 +228,12 @@ function SubPageForm( { page }: { page: SubPage } ) {
 	const discardChanges = () => {
 		if ( record ) {
 			edit( record );
-			setNotice( undefined );
 		}
+		setNotice( undefined );
+		setFormKey( ( key ) => key + 1 );
 	};
 	const saveSettings = async () => {
-		if ( isSaving || ! hasEdits || ! isValid ) {
+		if ( isSaving || isFieldBusy || ! hasEdits || ! isValid ) {
 			return;
 		}
 		setNotice( undefined );
@@ -272,7 +292,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		handleLinkClick: handleBreadcrumbClickCapture,
 		dialog: unsavedChangesDialog,
 	} = useUnsavedChangesNavigation( {
-		hasEdits: () => hasEdits,
+		hasEdits: () => hasEdits || isFieldBusy,
 		isSaving: () => isSaving,
 		onDiscard: discardChanges,
 		navigate,
@@ -321,7 +341,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 				variant="solid"
 				size="compact"
 				loading={ isSaving }
-				disabled={ isSaving || ! hasEdits || ! isValid }
+				disabled={ isSaving || isFieldBusy || ! hasEdits || ! isValid }
 				onClick={ () => void saveSettings() }
 			>
 				{ __( 'Save changes', 'woocommerce-payments' ) }
@@ -411,6 +431,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 							) }
 							{ isReady && (
 								<DataForm
+									key={ formKey }
 									data={ data }
 									fields={ fields }
 									form={ form }

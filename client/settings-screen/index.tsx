@@ -29,6 +29,7 @@ declare global {
 		wcpaySettingsScreen?: {
 			fieldParts: Record< string, FieldParts >;
 			useNavigate?: () => ( options: { to: string } ) => void;
+			setSubpageBusy?: ( busy: boolean ) => void;
 			beforeSave?: Record<
 				string,
 				( data: Settings, edits: Settings ) => ( () => void ) | void
