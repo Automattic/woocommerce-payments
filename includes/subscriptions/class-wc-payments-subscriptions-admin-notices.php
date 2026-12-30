@@ -28,7 +28,7 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	}
 
 	/**
-	 * Displays the warning to people who manage a store with active subscriptions that only Stripe still runs.
+	 * Displays the warning to people who manage a store with subscriptions that only Stripe still runs.
 	 *
 	 * @return void
 	 */
@@ -40,7 +40,7 @@ class WC_Payments_Subscriptions_Admin_Notices {
 			|| ! current_user_can( 'manage_woocommerce' )
 			|| get_user_meta( get_current_user_id(), 'dismissed_' . self::NOTICE_NAME . '_notice', true )
 			|| ! $this->is_bundled_subscriptions_enabled()
-			|| ! $this->has_active_stripe_billing_subscription()
+			|| ! $this->has_chargeable_stripe_billing_subscription()
 		) {
 			return;
 		}
@@ -82,28 +82,32 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	}
 
 	/**
-	 * Whether the store has at least one active subscription billed by Stripe Billing.
+	 * Whether the store has at least one subscription that Stripe Billing may still charge for.
+	 *
+	 * On-hold subscriptions are usually paused at Stripe. After a failed payment they are not: Stripe retries the pending invoice.
 	 *
 	 * Reads the order store directly, because no code that knows about subscriptions is loaded.
 	 *
 	 * @return bool
 	 */
-	private function has_active_stripe_billing_subscription(): bool {
+	private function has_chargeable_stripe_billing_subscription(): bool {
 		global $wpdb;
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery
 		if ( WC_Payments_Utils::is_hpos_tables_usage_enabled() ) {
 			$found = $wpdb->get_var(
 				$wpdb->prepare(
-					"SELECT 1 FROM {$wpdb->prefix}wc_orders o INNER JOIN {$wpdb->prefix}wc_orders_meta m ON m.order_id = o.id WHERE o.type = 'shop_subscription' AND o.status = 'wc-active' AND m.meta_key = %s LIMIT 1",
-					WC_Payments_Subscription_Service::SUBSCRIPTION_ID_META_KEY
+					"SELECT 1 FROM {$wpdb->prefix}wc_orders o INNER JOIN {$wpdb->prefix}wc_orders_meta m ON m.order_id = o.id WHERE o.type = 'shop_subscription' AND m.meta_key = %s AND ( o.status = 'wc-active' OR ( o.status = 'wc-on-hold' AND EXISTS ( SELECT 1 FROM {$wpdb->prefix}wc_orders_meta i WHERE i.order_id = o.id AND i.meta_key = %s AND i.meta_value <> '' ) ) ) LIMIT 1",
+					WC_Payments_Subscription_Service::SUBSCRIPTION_ID_META_KEY,
+					WC_Payments_Invoice_Service::PENDING_INVOICE_ID_KEY
 				)
 			);
 		} else {
 			$found = $wpdb->get_var(
 				$wpdb->prepare(
-					"SELECT 1 FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID WHERE p.post_type = 'shop_subscription' AND p.post_status = 'wc-active' AND m.meta_key = %s LIMIT 1",
-					WC_Payments_Subscription_Service::SUBSCRIPTION_ID_META_KEY
+					"SELECT 1 FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID WHERE p.post_type = 'shop_subscription' AND m.meta_key = %s AND ( p.post_status = 'wc-active' OR ( p.post_status = 'wc-on-hold' AND EXISTS ( SELECT 1 FROM {$wpdb->postmeta} i WHERE i.post_id = p.ID AND i.meta_key = %s AND i.meta_value <> '' ) ) ) LIMIT 1",
+					WC_Payments_Subscription_Service::SUBSCRIPTION_ID_META_KEY,
+					WC_Payments_Invoice_Service::PENDING_INVOICE_ID_KEY
 				)
 			);
 		}

@@ -19,7 +19,7 @@ class WC_Payments_Subscriptions_Admin_Notices_Test extends WCPAY_UnitTestCase {
 	 * @dataProvider warning_provider
 	 *
 	 * @param bool   $expected     Whether the warning is shown.
-	 * @param array  $subscription Status and meta key of the store's only subscription.
+	 * @param array  $subscription Status and meta of the store's only subscription.
 	 * @param string $hpos         Whether orders live in their own tables, `yes` or `no`.
 	 * @param string $screen_id    Current admin screen.
 	 * @param string $role         Role of the current user.
@@ -52,15 +52,33 @@ class WC_Payments_Subscriptions_Admin_Notices_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function warning_provider(): array {
-		$billed = [ 'wc-active', '_wcpay_subscription_id' ];
+		$billed = [ 'wc-active', [ '_wcpay_subscription_id' => 'sub_test' ] ];
+		// The pending invoice of a failed payment is emptied once it is paid.
+		$paused         = [
+			'wc-on-hold',
+			[
+				'_wcpay_subscription_id'    => 'sub_test',
+				'_wcpay_pending_invoice_id' => '',
+			],
+		];
+		$payment_failed = [
+			'wc-on-hold',
+			[
+				'_wcpay_subscription_id'    => 'sub_test',
+				'_wcpay_pending_invoice_id' => 'in_test',
+			],
+		];
 
 		return [
 			'active, in the order tables'  => [ true, $billed ],
 			'active, in the posts table'   => [ true, $billed, 'no' ],
 			'shop manager on Orders'       => [ true, $billed, 'yes', 'woocommerce_page_wc-orders', 'shop_manager' ],
-			'on hold, in the order tables' => [ false, [ 'wc-on-hold', '_wcpay_subscription_id' ] ],
-			'on hold, in the posts table'  => [ false, [ 'wc-on-hold', '_wcpay_subscription_id' ], 'no' ],
-			'not billed by Stripe'         => [ false, [ 'wc-active', '_migrated_wcpay_subscription_id' ] ],
+			'on hold, in the order tables' => [ false, $paused ],
+			'on hold, in the posts table'  => [ false, $paused, 'no' ],
+			'payment failed, order tables' => [ true, $payment_failed ],
+			'payment failed, posts table'  => [ true, $payment_failed, 'no' ],
+			'failed, then other gateway'   => [ false, [ 'wc-on-hold', [ '_wcpay_pending_invoice_id' => 'in_test' ] ] ],
+			'not billed by Stripe'         => [ false, [ 'wc-active', [ '_migrated_wcpay_subscription_id' => 'sub_test' ] ] ],
 			'other admin screen'           => [ false, $billed, 'yes', 'edit-post' ],
 			'user cannot manage store'     => [ false, $billed, 'yes', 'dashboard', 'editor' ],
 			'built-in feature not used'    => [ false, $billed, 'yes', 'dashboard', 'administrator', '0' ],
@@ -72,7 +90,7 @@ class WC_Payments_Subscriptions_Admin_Notices_Test extends WCPAY_UnitTestCase {
 	public function test_dismiss_link_hides_the_warning_for_good(): void {
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
 		update_option( '_wcpay_feature_subscriptions', '1' );
-		$this->store_subscription( WC_Payments_Utils::is_hpos_tables_usage_enabled(), 'wc-active', '_wcpay_subscription_id' );
+		$this->store_subscription( WC_Payments_Utils::is_hpos_tables_usage_enabled(), 'wc-active', [ '_wcpay_subscription_id' => 'sub_test' ] );
 		preg_match( '/notice-dismiss"[^>]* href="([^"]+)"/', $this->render_warning( 'dashboard' ), $link );
 		wp_parse_str( wp_parse_url( html_entity_decode( $link[1] ), PHP_URL_QUERY ), $_GET );
 
@@ -94,7 +112,7 @@ class WC_Payments_Subscriptions_Admin_Notices_Test extends WCPAY_UnitTestCase {
 		return ob_get_clean();
 	}
 
-	private function store_subscription( bool $in_order_tables, string $status, string $meta_key ): void {
+	private function store_subscription( bool $in_order_tables, string $status, array $meta ): void {
 		global $wpdb;
 
 		if ( $in_order_tables ) {
@@ -107,31 +125,26 @@ class WC_Payments_Subscriptions_Admin_Notices_Test extends WCPAY_UnitTestCase {
 					'status' => $status,
 				]
 			);
+		} else {
 			$wpdb->insert(
-				$wpdb->prefix . 'wc_orders_meta',
+				$wpdb->posts,
 				[
-					'order_id'   => $id,
-					'meta_key'   => $meta_key,
-					'meta_value' => 'sub_test',
+					'post_type'   => 'shop_subscription',
+					'post_status' => $status,
 				]
 			);
-			return;
+			$id = $wpdb->insert_id;
 		}
 
-		$wpdb->insert(
-			$wpdb->posts,
-			[
-				'post_type'   => 'shop_subscription',
-				'post_status' => $status,
-			]
-		);
-		$wpdb->insert(
-			$wpdb->postmeta,
-			[
-				'post_id'    => $wpdb->insert_id,
-				'meta_key'   => $meta_key,
-				'meta_value' => 'sub_test',
-			]
-		);
+		foreach ( $meta as $key => $value ) {
+			$wpdb->insert(
+				$in_order_tables ? $wpdb->prefix . 'wc_orders_meta' : $wpdb->postmeta,
+				[
+					$in_order_tables ? 'order_id' : 'post_id' => $id,
+					'meta_key'   => $key,
+					'meta_value' => $value,
+				]
+			);
+		}
 	}
 }
