@@ -331,6 +331,10 @@ class WC_Payments {
 	 * Entry point to the initialization logic.
 	 */
 	public static function init() {
+		include_once __DIR__ . '/class-wc-payments-features.php';
+		include_once __DIR__ . '/woopay/class-woopay-session.php';
+		include_once __DIR__ . '/class-wc-payments-payment-request-session.php';
+
 		self::init_services();
 
 		// These two start even when the rest stops early, for example because WooCommerce is too old.
@@ -344,13 +348,19 @@ class WC_Payments {
 	 * Starts everything that needs WooCommerce, if its version and the environment allow it.
 	 */
 	private static function init_services() {
+		static $is_initialized = false;
+
 		// in TeamCity tests, there might be multiple instances of WC_Payments initialized.
 		// This prevents the hooks from being registered multiple times, which can cause issues.
-		if ( defined( 'WCPAY_VERSION_NUMBER' ) ) {
+		if ( $is_initialized ) {
 			return;
 		}
+		$is_initialized = true;
 
-		define( 'WCPAY_VERSION_NUMBER', self::get_plugin_headers()['Version'] );
+		// The version WooPayments reports: to people, in telemetry, and in the URLs of its assets.
+		if ( ! defined( 'WCPAY_VERSION_NUMBER' ) ) {
+			define( 'WCPAY_VERSION_NUMBER', self::get_plugin_headers()['Version'] );
+		}
 
 		include_once __DIR__ . '/class-wc-payments-utils.php';
 		include_once __DIR__ . '/class-wc-payments-styles-cache.php';
@@ -455,6 +465,7 @@ class WC_Payments {
 		include_once __DIR__ . '/compat/subscriptions/trait-wc-payment-gateway-wcpay-subscriptions.php';
 		include_once __DIR__ . '/class-wc-payments-session-service.php';
 		include_once __DIR__ . '/class-wc-payments-redirect-service.php';
+		include_once __DIR__ . '/class-wc-payments-vat-redirect-service.php';
 		include_once __DIR__ . '/class-wc-payments-account.php';
 		include_once __DIR__ . '/class-wc-payments-customer-service.php';
 		include_once __DIR__ . '/class-logger.php';
@@ -954,6 +965,18 @@ class WC_Payments {
 	}
 
 	/**
+	 * Returns the WooPayments version this code is at, for upgrades and for requests to servers: both compare it with
+	 * release versions.
+	 *
+	 * It can carry a suffix, such as `11.3.0-test-1`, so compare it with `version_compare()`.
+	 *
+	 * @return string
+	 */
+	public static function get_code_version(): string {
+		return self::get_plugin_headers()['Version'];
+	}
+
+	/**
 	 * Adds the WooPayments' gateway class to the list of installed payment gateways.
 	 *
 	 * @param array $gateways Existing list of gateway classes that will be available for the merchant to configure.
@@ -1186,7 +1209,7 @@ class WC_Payments {
 		}
 
 		return new $api_client_class(
-			'WooCommerce Payments/' . WCPAY_VERSION_NUMBER,
+			'WooCommerce Payments/' . self::get_code_version(),
 			$http_class,
 			self::$db_helper
 		);
@@ -1567,7 +1590,7 @@ class WC_Payments {
 	 * Handles upgrade routines.
 	 */
 	public static function install_actions() {
-		if ( version_compare( WCPAY_VERSION_NUMBER, get_option( 'woocommerce_woocommerce_payments_version' ), '>' ) ) {
+		if ( version_compare( self::get_code_version(), get_option( 'woocommerce_woocommerce_payments_version' ), '>' ) ) {
 			/**
 			 * Fires after WooPayments has been updated to a newer version.
 			 *
@@ -1582,7 +1605,7 @@ class WC_Payments {
 	 * Updates the plugin version in db.
 	 */
 	public static function update_plugin_version() {
-		update_option( 'woocommerce_woocommerce_payments_version', WCPAY_VERSION_NUMBER );
+		update_option( 'woocommerce_woocommerce_payments_version', self::get_code_version() );
 	}
 
 	/**

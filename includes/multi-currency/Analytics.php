@@ -193,13 +193,13 @@ class Analytics {
 	 * When an order is updated in the stats table, perform a check to see if it is a Multi-Currency order
 	 * and convert the information into the store's default currency if it is.
 	 *
-	 * @param array    $args  - An array of the arguments to be inserted into the order stats table.
-	 * @param WC_Order $order - The order itself.
+	 * @param array|mixed $args  - An array of the arguments to be inserted into the order stats table.
+	 * @param WC_Order    $order - The order itself.
 	 *
-	 * @return array
+	 * @return array|mixed
 	 */
-	public function update_order_stats_data( array $args, $order ): array {
-		if ( ! $this->should_convert_order_stats( $order ) ) {
+	public function update_order_stats_data( $args, $order ) {
+		if ( ! is_array( $args ) || ! $this->should_convert_order_stats( $order ) ) {
 			return $args;
 		}
 

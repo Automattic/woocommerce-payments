@@ -738,7 +738,10 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( $original_text, $result );
 	}
 
-	public function test_replace_order_received_text_for_failed_orders_with_invalid_order_key() {
+	/**
+	 * @dataProvider provider_invalid_order_keys
+	 */
+	public function test_replace_order_received_text_for_failed_orders_with_invalid_order_key( $order_key ) {
 		$order = new WC_Order();
 		$order->set_status( 'failed' );
 		$order->set_payment_method( 'woocommerce_payments' );
@@ -748,12 +751,29 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 		// Set up global wp query vars with invalid order key.
 		global $wp;
 		$wp->query_vars['order-received'] = $order->get_id();
-		$_GET['key']                      = 'wc_order_INVALID';
+		$_GET['key']                      = $order_key;
 
 		$original_text = 'Thank you. Your order has been received.';
 		$result        = $this->payments_order_success_page->replace_order_received_text_for_failed_orders( $original_text );
 
 		$this->assertEquals( $original_text, $result );
+	}
+
+	/**
+	 * @dataProvider provider_invalid_order_keys
+	 */
+	public function test_woopay_order_keeps_login_check_with_invalid_order_key( $order_key ) {
+		$this->open_order_received_for_woopay_order( 'processing' );
+		$_GET['key'] = $order_key;
+
+		$this->assertTrue( $this->payments_order_success_page->determine_woopay_order_received_verify_known_shoppers( true ) );
+	}
+
+	public function provider_invalid_order_keys(): array {
+		return [
+			'wrong key'          => [ 'wc_order_INVALID' ],
+			'array from the URL' => [ [ 'wc_order_INVALID' ] ],
+		];
 	}
 
 	public function test_replace_order_received_text_for_failed_orders_with_missing_order_key() {

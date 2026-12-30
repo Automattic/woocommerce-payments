@@ -332,6 +332,33 @@ class ContainerTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * Ensures that services are found under a class alias, both our own and the ones from `includes`.
+	 */
+	public function test_services_are_found_under_a_class_alias() {
+		$sut = new Container();
+		class_alias( ExampleService::class, 'Alias_Of_ExampleService' );
+		class_alias( Mode::class, 'Alias_Of_Mode' );
+
+		$this->assertTrue( $sut->has( 'Alias_Of_ExampleService' ) );
+		$this->assertSame( $sut->get( ExampleService::class ), $sut->get( 'Alias_Of_ExampleService' ) );
+		$this->assertTrue( $sut->has( 'Alias_Of_Mode' ) );
+		$this->assertSame( $sut->get( Mode::class ), $sut->get( 'Alias_Of_Mode' ) );
+	}
+
+	/**
+	 * Ensures that an alias WooCommerce's container knows is passed on as it is.
+	 */
+	public function test_woocommerce_aliases_are_left_to_woocommerce() {
+		$alias = 'Automattic\\WooCommerce\\Alias_Of_PluginUtil';
+		class_alias( PluginUtil::class, $alias );
+		if ( ! wc_get_container()->has( $alias ) ) {
+			$this->markTestSkipped( 'This version of WooCommerce finds only registered classes.' );
+		}
+
+		$this->assertSame( wc_get_container()->get( $alias ), ( new Container() )->get( $alias ) );
+	}
+
+	/**
 	 * Replaces the example service within the container.
 	 *
 	 * @return object The replacement.

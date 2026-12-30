@@ -193,6 +193,10 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 		$this->assertEquals( $args, $this->analytics->update_order_stats_data( $args, null ) );
 	}
 
+	public function test_update_order_stats_data_passes_on_a_value_that_is_not_an_array() {
+		$this->assertNull( $this->analytics->update_order_stats_data( null, $this->get_foreign_order( 0.75, null ) ) );
+	}
+
 	public function test_update_order_stats_data_with_multi_currency_order_without_meta_data() {
 		$args  = $this->order_args_provider( 123, 0, 1, 15.50, 1.50, 0, 14.00 );
 		$order = wc_create_order();
