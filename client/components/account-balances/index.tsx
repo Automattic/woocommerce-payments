@@ -15,6 +15,7 @@ import BalanceBlock from './balance-block';
 import HelpOutlineIcon from 'gridicons/dist/help-outline';
 import InlineNotice from '../inline-notice';
 import InstantPayoutButton from 'wcpay/deposits/instant-payouts';
+import { getUnavailableReason } from 'wcpay/deposits/instant-payouts/unavailable-reason';
 import OverviewCard from 'wcpay/components/overview-card';
 import SendMoneyIcon from 'assets/images/icons/send-money.svg?asset';
 import {
@@ -65,6 +66,38 @@ const BalancesLoadingState: React.FC = () => {
 				isLoading
 			/>
 		</CardBody>
+	);
+};
+
+/**
+ * Says why the merchant, who could get instant payouts before, can get none now.
+ */
+const InstantPayoutUnavailableNotice: React.FC<
+	Pick< AccountOverview.OverviewsResponse, 'overviews' >
+> = ( { overviews: { account, currencies } } ) => {
+	const { id, text, link } = getUnavailableReason(
+		account,
+		// Another currency than the selected one can have funds for it.
+		currencies.filter( ( { instant } ) => ! instant?.amount )
+	);
+	const isProblem = id === 'paused' || id === 'unavailable';
+
+	return (
+		<InlineNotice
+			className="wcpay-account-balances__instant-deposit-unavailable"
+			status={ isProblem ? 'warning' : 'info' }
+			isDismissible={ false }
+		>
+			{ text }
+			{ link && (
+				<>
+					{ ' ' }
+					<ExternalLink href={ link.href }>
+						{ link.label }
+					</ExternalLink>
+				</>
+			) }
+		</InlineNotice>
 	);
 };
 
@@ -225,30 +258,8 @@ const AccountBalances: React.FC = () => {
 					</Flex>
 				) }
 			{ wcpaySettings.instantDepositsPreviouslyEligible &&
-				( ! selectedOverview.instantBalance ||
-					selectedOverview.instantBalance.amount === 0 ) && (
-					<InlineNotice
-						className="wcpay-account-balances__instant-deposit-unavailable"
-						status="warning"
-						isDismissible={ false }
-					>
-						{ interpolateComponents( {
-							mixedString: __(
-								'Instant payouts are currently unavailable for your account. {{learnMoreLink}}Learn about eligibility requirements{{/learnMoreLink}}',
-								'woocommerce-payments'
-							),
-							components: {
-								learnMoreLink: (
-									// @ts-expect-error: children is provided when interpolating the component
-									<ExternalLink
-										href={
-											'https://woocommerce.com/document/woopayments/payouts/instant-payouts/'
-										}
-									/>
-								),
-							},
-						} ) }
-					</InlineNotice>
+				! selectedOverview.instantBalance?.amount && (
+					<InstantPayoutUnavailableNotice overviews={ overviews } />
 				) }
 		</>
 	);

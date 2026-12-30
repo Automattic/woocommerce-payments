@@ -39,6 +39,8 @@ declare const global: {
 			country: string;
 		};
 		instantDepositsPreviouslyEligible: boolean;
+		dateFormat: string;
+		timeFormat: string;
 	};
 };
 const mockWcPaySettings = {
@@ -58,6 +60,8 @@ const mockWcPaySettings = {
 		},
 	},
 	instantDepositsPreviouslyEligible: false,
+	dateFormat: 'M j, Y',
+	timeFormat: 'g:iA',
 };
 
 jest.mock( 'wcpay/data/deposits', () => ( {
@@ -78,11 +82,14 @@ const mockUseSelectedCurrency = useSelectedCurrency as jest.MockedFunction<
 >;
 
 // Mocks the DepositsOverviews hook to return the given currencies.
-const mockOverviews = ( currencies: AccountOverview.Overview[] ) => {
+const mockOverviews = (
+	currencies: AccountOverview.Overview[],
+	account: Partial< AccountOverview.Account > = {}
+) => {
 	mockUseAllDepositsOverviews.mockReturnValue( {
 		overviews: {
 			currencies: currencies,
-			account: mockAccount,
+			account: { ...mockAccount, ...account },
 		},
 		isLoading: currencies === null || ! currencies.length,
 	} );
@@ -358,38 +365,129 @@ describe( 'AccountBalances', () => {
 		).not.toBeInTheDocument();
 	} );
 
-	test( 'renders ineligibility notice when previously eligible and instant balance is undefined', () => {
-		global.wcpaySettings.instantDepositsPreviouslyEligible = true;
-		const mockOverview = createMockOverview( 'usd', 10000, 20000, 0 );
-		mockOverview.instant = undefined;
-		mockOverviews( [ mockOverview ] );
-		const { container } = render( <AccountBalances /> );
+	describe( 'when instant payouts were possible before and there is none now', () => {
+		beforeEach( () => {
+			global.wcpaySettings.instantDepositsPreviouslyEligible = true;
+			jest.spyOn( Date, 'now' ).mockReturnValue(
+				Date.parse( '2026-12-29T10:00:00Z' )
+			);
+		} );
+		afterEach( () => jest.mocked( Date.now ).mockRestore() );
 
-		expect(
-			within( container ).getByText(
-				/Instant payouts are currently unavailable/
-			)
-		).toBeInTheDocument();
-		expect(
-			screen.getByRole( 'link', {
-				name: /Learn about eligibility requirements/,
-			} )
-		).toHaveAttribute(
-			'href',
-			'https://woocommerce.com/document/woopayments/payouts/instant-payouts/'
-		);
-	} );
+		const getOverview = (
+			currencyCode: string,
+			instant?: Partial< AccountOverview.InstantBalance >,
+			{ pending = 0, available = 0 } = {}
+		) => {
+			const overview = createMockOverview(
+				currencyCode,
+				pending,
+				available,
+				0
+			);
+			return {
+				...overview,
+				instant:
+					instant &&
+					( {
+						...overview.instant,
+						...instant,
+					} as AccountOverview.InstantBalance ),
+			};
+		};
+		const documentation =
+			'https://woocommerce.com/document/woopayments/payouts/';
+		const unavailable = {
+			status: 'is-warning',
+			text: /Instant payouts are currently unavailable for your account\. Learn about eligibility requirements/,
+			link: `${ documentation }instant-payouts/`,
+		};
+		const limits = {
+			status: 'is-info',
+			text: /An instant payout isn't possible right now\. Learn about payout limits/,
+			link: `${ documentation }instant-payouts/#payout-limits`,
+		};
+		const nextAllowedAt = { next_allowed_at: '2026-12-30 00:05:00' };
 
-	test( 'renders ineligibility notice when previously eligible and instant balance amount is 0', () => {
-		global.wcpaySettings.instantDepositsPreviouslyEligible = true;
-		mockOverviews( [ createMockOverview( 'usd', 10000, 20000, 0 ) ] );
-		const { container } = render( <AccountBalances /> );
+		test.each( [
+			[
+				'the account is not eligible',
+				[ getOverview( 'usd' ) ],
+				{},
+				unavailable,
+			],
+			[
+				'only another currency has funds for one',
+				[
+					getOverview( 'eur' ),
+					getOverview( 'usd', { amount: 5000 } ),
+				],
+				{},
+				unavailable,
+			],
+			[
+				'the whole balance is not above zero',
+				[
+					getOverview(
+						'usd',
+						{},
+						{ pending: 3000, available: -5000 }
+					),
+				],
+				{},
+				{
+					status: 'is-info',
+					text: 'No funds are available for an instant payout right now.',
+				},
+			],
+			[
+				'the available funds are not enough',
+				[ getOverview( 'usd', {}, { available: 3000 } ) ],
+				{},
+				limits,
+			],
+			[
+				'the pending funds are not enough',
+				[ getOverview( 'usd', {}, { pending: 3000 } ) ],
+				{},
+				limits,
+			],
+			[
+				'there was one in the last 24 hours, and another currency is shown',
+				[
+					getOverview( 'eur' ),
+					getOverview( 'usd', nextAllowedAt, { available: 3000 } ),
+				],
+				{},
+				{
+					status: 'is-info',
+					// In the store's timezone, which is New York's here.
+					text: 'You can get one instant payout every 24 hours. The next one is possible from Dec 29, 2026 / 7:05PM.',
+				},
+			],
+			[
+				'payouts are paused',
+				[ getOverview( 'usd', nextAllowedAt ) ],
+				{ deposits_blocked: true },
+				{
+					status: 'is-warning',
+					text: /Payouts are paused\. See why/,
+					link: `${ documentation }why-payouts-suspended/`,
+				},
+			],
+		] )( 'says why: %s', ( name, currencies, account, expected ) => {
+			mockOverviews( currencies, account );
+			const { container } = render( <AccountBalances /> );
 
-		expect(
-			within( container ).getByText(
-				/Instant payouts are currently unavailable/
-			)
-		).toBeInTheDocument();
+			const notice = container.querySelector( '.wcpay-inline-notice' );
+			expect( notice ).toHaveClass( expected.status );
+			expect( notice ).toHaveTextContent( expected.text );
+			expect(
+				within( notice as HTMLElement )
+					.queryAllByRole( 'link' )
+					.map( ( link ) => link.getAttribute( 'href' ) )
+			).toEqual( 'link' in expected ? [ expected.link ] : [] );
+		} );
 	} );
 
 	test( 'does not render ineligibility notice when eligible with funds', () => {

@@ -57,6 +57,8 @@ export interface InstantBalance {
 	fee: number;
 	net: number;
 	fee_percentage: number;
+	/** Until when the last paid one rules out another, `YYYY-MM-DD HH:MM:SS` in UTC. An older server does not say. */
+	next_allowed_at?: string | null;
 }
 
 export interface Overview {
