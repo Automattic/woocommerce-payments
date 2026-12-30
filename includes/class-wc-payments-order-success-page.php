@@ -479,7 +479,7 @@ class WC_Payments_Order_Success_Page {
 		$order = false;
 		if ( $order_id > 0 ) {
 			$order = wc_get_order( $order_id );
-			if ( ! $order instanceof WC_Order || ! hash_equals( $order->get_order_key(), $order_key ) ) {
+			if ( ! $order instanceof WC_Order || ! is_string( $order_key ) || ! hash_equals( $order->get_order_key(), $order_key ) ) {
 				$order = false;
 			}
 		}
@@ -587,7 +587,7 @@ class WC_Payments_Order_Success_Page {
 		$order     = wc_get_order( $order_id );
 
 		// The flag can outlive the attempt that set it, so also require a WooPayments charge or authorization.
-		if ( ( ! $order instanceof WC_Order ) || ! $order->get_meta( 'is_woopay' ) || ! hash_equals( $order->get_order_key(), $order_key ) || $order->needs_payment()
+		if ( ( ! $order instanceof WC_Order ) || ! $order->get_meta( 'is_woopay' ) || ! is_string( $order_key ) || ! hash_equals( $order->get_order_key(), $order_key ) || $order->needs_payment()
 			|| ! in_array( $order->get_meta( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY ), [ Intent_Status::SUCCEEDED, Intent_Status::REQUIRES_CAPTURE ], true ) ) {
 			return $value;
 		}

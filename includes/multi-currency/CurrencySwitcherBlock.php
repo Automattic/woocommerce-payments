@@ -7,6 +7,7 @@
 
 namespace WCPay\MultiCurrency;
 
+use WP_Block_Type_Registry;
 use function http_build_query;
 use function urldecode;
 
@@ -57,6 +58,10 @@ class CurrencySwitcherBlock {
 	 * @return void
 	 */
 	public function init_block_widget() {
+		if ( WP_Block_Type_Registry::get_instance()->is_registered( 'woocommerce-payments/multi-currency-switcher' ) ) {
+			return;
+		}
+
 		// Automatically load dependencies and version.
 		$this->multi_currency->register_script_with_dependencies( 'woocommerce-payments/multi-currency-switcher', 'dist/multi-currency-switcher-block', [ 'wp-components' ] );
 
