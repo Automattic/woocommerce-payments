@@ -5,7 +5,7 @@
  */
 import React, { useState, useContext } from 'react';
 import { __, sprintf } from '@wordpress/i18n';
-import { backup, edit, lock } from '@wordpress/icons';
+import { backup, lock, pencil } from '@wordpress/icons';
 import { createInterpolateElement } from '@wordpress/element';
 import { Link } from '@woocommerce/components';
 
@@ -329,7 +329,7 @@ const DisputeAwaitingResponseDetails: React.FC< Props > = ( {
 					bankName={ bankName }
 				/>
 				{ hasStagedEvidence && (
-					<InlineNotice icon={ edit } isDismissible={ false }>
+					<InlineNotice icon={ pencil } isDismissible={ false }>
 						{ __(
 							`You initiated a challenge to this dispute. Click 'Continue with challenge' to proceed with your draft response.`,
 							'woocommerce-payments'

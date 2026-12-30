@@ -731,7 +731,7 @@ const generateBodyCreditNotProcessed = (
 ${ sprintf(
 	/* translators: %1$s: customer name, %2$s: order date, %3$s: refund amount */
 	__(
-		"Our records indicate that the customer, %1$s, was refunded on %2$s for the amount of %3$s. The refund was processed through our payment provider and should be visible on the customer's statement within 7 - 10 business days.",
+		"Our records indicate that the customer, %1$s, was refunded on %2$s for the amount of %3$s. The refund was processed through our payment provider and should be visible on the customer's statement within 7–10 business days.",
 		'woocommerce-payments'
 	),
 	data.customerName,
@@ -958,7 +958,7 @@ export const generateBodyDuplicate = (
 ${ sprintf(
 	/* translators: %1$s: order date, %2$s: refund amount */
 	__(
-		"Our records indicate that this charge was a duplicate of a previous transaction. A refund has already been issued to the customer on %1$s for the amount of %2$s. This refund should be visible on the customer's statement within 7 - 10 business days.",
+		"Our records indicate that this charge was a duplicate of a previous transaction. A refund has already been issued to the customer on %1$s for the amount of %2$s. This refund should be visible on the customer's statement within 7–10 business days.",
 		'woocommerce-payments'
 	),
 	data.orderDate,

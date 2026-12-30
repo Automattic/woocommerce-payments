@@ -24,6 +24,7 @@ use WCPay\Internal\Service\OrderService;
 use WCPay\Internal\Service\PaymentMethodCapabilityRequestService;
 use WCPay\Internal\Service\SessionService;
 use WCPay\Internal\Service\SettingsScreenService;
+use WCPay\Internal\Service\TracksRuntimeService;
 use WCPay\Internal\PluginManagement\PluginsScreen;
 use WCPay\Internal\PluginManagement\TranslationsLoader;
 
@@ -49,6 +50,7 @@ class GenericServiceProvider extends AbstractServiceProvider {
 		PluginsScreen::class,
 		KlarnaAutoEnablementService::class,
 		SettingsScreenService::class,
+		TracksRuntimeService::class,
 	];
 
 	/**
@@ -68,6 +70,9 @@ class GenericServiceProvider extends AbstractServiceProvider {
 		$container->addShared( SettingsScreenService::class );
 
 		$container->addShared( PluginsScreen::class );
+
+		$container->addShared( TracksRuntimeService::class )
+			->addArgument( HooksProxy::class );
 
 		$container->addShared( OrderService::class )
 			->addArgument( LegacyProxy::class )

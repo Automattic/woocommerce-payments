@@ -13,6 +13,8 @@ import userEvent from '@testing-library/user-event';
 import { PaymentMethods } from '../existing-controls';
 import { useEnabledPaymentMethodIds } from 'wcpay/data/settings';
 
+let mockBuyNowPayLaterMethodIds: string[] = [];
+
 jest.mock( 'wcpay/settings/payment-methods-section', () => ( {
 	PaymentMethodsControl: () => {
 		const [ , setEnabledMethods ] = useEnabledPaymentMethodIds();
@@ -28,8 +30,9 @@ jest.mock( 'wcpay/settings/payment-methods-section', () => ( {
 } ) );
 
 jest.mock( 'wcpay/settings/buy-now-pay-later-section', () => ( {
-	BuyNowPayLaterControl: ( { children }: React.PropsWithChildren ) => (
-		<div data-testid="bnpl-control">{ children }</div>
+	useBuyNowPayLaterMethodIds: () => mockBuyNowPayLaterMethodIds,
+	BuyNowPayLaterControl: ( { methodIds }: { methodIds: string[] } ) => (
+		<div data-testid="bnpl-control">{ methodIds.join( ',' ) }</div>
 	),
 } ) );
 
@@ -46,6 +49,41 @@ jest.mock( 'wcpay/settings/express-checkout', () => ( {
 	),
 } ) );
 
+const createSettingsParentRegistry = () => {
+	const parent = createRegistry();
+	( parent as unknown as { register: ( store: unknown ) => void } ).register(
+		coreStore
+	);
+	const coreDispatch = parent.dispatch( 'core' ) as {
+		addEntities: ( entities: Record< string, unknown >[] ) => void;
+		receiveEntityRecords: (
+			kind: string,
+			name: string,
+			record: Record< string, unknown >
+		) => void;
+		finishResolution: ( selector: string, args: unknown[] ) => void;
+	};
+	coreDispatch.addEntities( [
+		{
+			kind: 'woo_settings_payments',
+			name: 'woopayments',
+			key: 'id',
+			baseURL: '/test/settings',
+		},
+	] );
+	coreDispatch.receiveEntityRecords( 'woo_settings_payments', 'woopayments', {
+		id: 'woopayments',
+		enabled_payment_method_ids: [ 'card' ],
+		duplicated_payment_method_ids: {},
+	} );
+	coreDispatch.finishResolution( 'getEntityRecord', [
+		'woo_settings_payments',
+		'woopayments',
+		'woopayments',
+	] );
+	return parent;
+};
+
 describe( 'PaymentMethods', () => {
 	const originalWcpaySettings = ( global as Record< string, unknown > )
 		.wcpaySettings;
@@ -53,6 +91,7 @@ describe( 'PaymentMethods', () => {
 		.wcpaySettingsScreenConfig;
 
 	beforeEach( () => {
+		mockBuyNowPayLaterMethodIds = [];
 		( global as Record< string, unknown > ).wcpaySettings = {
 			dismissedDuplicateNotices: {},
 		};
@@ -69,42 +108,26 @@ describe( 'PaymentMethods', () => {
 			originalConfig;
 	} );
 
-	it( 'switches between payment method tabs, forwards edits through onChange, and guards express checkout sub-page links', async () => {
-		const parent = createRegistry();
-		(
-			parent as unknown as { register: ( store: unknown ) => void }
-		 ).register( coreStore );
-		const coreDispatch = parent.dispatch( 'core' ) as {
-			addEntities: ( entities: Record< string, unknown >[] ) => void;
-			receiveEntityRecords: (
-				kind: string,
-				name: string,
-				record: Record< string, unknown >
-			) => void;
-			finishResolution: ( selector: string, args: unknown[] ) => void;
-		};
-		coreDispatch.addEntities( [
-			{
-				kind: 'woo_settings_payments',
-				name: 'woopayments',
-				key: 'id',
-				baseURL: '/test/settings',
-			},
-		] );
-		coreDispatch.receiveEntityRecords(
-			'woo_settings_payments',
-			'woopayments',
-			{
-				id: 'woopayments',
-				enabled_payment_method_ids: [ 'card' ],
-				duplicated_payment_method_ids: {},
-			}
+	it( 'names the list of payment method tabs and omits the buy now, pay later tab when none are available', () => {
+		const parent = createSettingsParentRegistry();
+		render(
+			<RegistryProvider value={ parent }>
+				<PaymentMethods data={ {} } onChange={ jest.fn() } />
+			</RegistryProvider>
 		);
-		coreDispatch.finishResolution( 'getEntityRecord', [
-			'woo_settings_payments',
-			'woopayments',
-			'woopayments',
-		] );
+
+		expect(
+			screen.getByRole( 'tablist', { name: 'Payment methods' } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'tab', { name: 'Buy now, pay later' } )
+		).not.toBeInTheDocument();
+		expect( screen.getAllByRole( 'tab' ) ).toHaveLength( 2 );
+	} );
+
+	it( 'switches between payment method tabs, forwards edits through onChange, and guards express checkout sub-page links', async () => {
+		mockBuyNowPayLaterMethodIds = [ 'affirm' ];
+		const parent = createSettingsParentRegistry();
 
 		const mockNavigate = jest.fn();
 		const originalScreen = window.wcpaySettingsScreen;
@@ -131,7 +154,9 @@ describe( 'PaymentMethods', () => {
 			await userEvent.click(
 				screen.getByRole( 'tab', { name: 'Buy now, pay later' } )
 			);
-			expect( screen.getByTestId( 'bnpl-control' ) ).toBeInTheDocument();
+			expect( screen.getByTestId( 'bnpl-control' ) ).toHaveTextContent(
+				'affirm'
+			);
 
 			await userEvent.click(
 				screen.getByRole( 'tab', { name: 'Express checkouts' } )
