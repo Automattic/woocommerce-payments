@@ -330,6 +330,10 @@ class WC_Payments {
 	 * Entry point to the initialization logic.
 	 */
 	public static function init() {
+		include_once __DIR__ . '/class-wc-payments-features.php';
+		include_once __DIR__ . '/woopay/class-woopay-session.php';
+		include_once __DIR__ . '/class-wc-payments-payment-request-session.php';
+
 		self::init_services();
 
 		// These two start even when the rest stops early, for example because WooCommerce is too old.
@@ -460,6 +464,7 @@ class WC_Payments {
 		include_once __DIR__ . '/compat/subscriptions/trait-wc-payment-gateway-wcpay-subscriptions.php';
 		include_once __DIR__ . '/class-wc-payments-session-service.php';
 		include_once __DIR__ . '/class-wc-payments-redirect-service.php';
+		include_once __DIR__ . '/class-wc-payments-vat-redirect-service.php';
 		include_once __DIR__ . '/class-wc-payments-account.php';
 		include_once __DIR__ . '/class-wc-payments-customer-service.php';
 		include_once __DIR__ . '/class-logger.php';
