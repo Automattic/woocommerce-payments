@@ -36,6 +36,7 @@ For feature-specific investigations, the architecture reference indexes payment 
 - Read the compatibility reference before changing a contract. Preserve hook arguments and timing, overridable method calls, script/style handles and stored data, as well as PHP signatures. State the impact in the PR description. If the impact cannot be established, flag the affected change for review before proceeding with it.
 - Validate hook inputs and filter outputs. Guard lifecycle/global dependencies in REST, cron, CLI and webhook contexts. Use WordPress path/URL APIs; account for multisite and say when it was not tested.
 - Migration thresholds name the shipping release. Check fresh installs, repeat execution and downgrades; retain the original `@since`. Follow the migration reference before bumping a threshold or reshaping stored data.
+- Keep the plugin's data when the plugin is deleted: no `uninstall.php`, no `register_uninstall_hook()`, and no clean-up of settings, account data or customer IDs on deletion. Merchants who delete and reinstall the plugin expect to find their account and settings as they left them.
 
 ## Verification and local environment
 
