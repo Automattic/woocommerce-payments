@@ -12,11 +12,11 @@ import { dispatch } from '@wordpress/data';
 import { getCurrencySettings } from '../resolvers';
 import { submitCurrencySettings } from '../actions';
 
-jest.mock( '@wordpress/data', () => ( {
-	createRegistryControl: jest.fn(),
-	dispatch: jest.fn(),
-	select: jest.fn(),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		dispatch: jest.fn(),
+	} )
+);
 
 const mockCreateErrorNotice = jest.fn();
 

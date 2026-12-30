@@ -51,13 +51,15 @@ jest.mock( '../balance/use-balance-date-filter', () => ( {
 	} ),
 } ) );
 
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: () => ( { createNotice } ),
-	select: () => ( {
-		getReportsFeesSummary: ( query: unknown ) =>
-			mockGetReportsFeesSummary( query ),
-	} ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: () => ( { createNotice } ),
+		select: () => ( {
+			getReportsFeesSummary: ( query: unknown ) =>
+				mockGetReportsFeesSummary( query ),
+		} ),
+	} )
+);
 
 jest.mock( '@woocommerce/navigation', () => ( {
 	getPersistedQuery: () => ( {} ),

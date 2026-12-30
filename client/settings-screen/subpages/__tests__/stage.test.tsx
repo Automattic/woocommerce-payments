@@ -94,26 +94,30 @@ jest.mock( '@wordpress/compose', () => ( {
 jest.mock( '@wordpress/core-data', () => ( {
 	useEntityRecord: () => entityRecordState,
 } ) );
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: () => ( { invalidateResolution: mockInvalidateResolution } ),
-	useRegistry: () => ( {
-		resolveSelect: () => ( {
-			getEntityRecord: mockResolveGetEntityRecord,
-			getViewConfig: mockResolveGetViewConfig,
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: () => ( {
+			invalidateResolution: mockInvalidateResolution,
 		} ),
-		select: () => ( {
-			getEntityRecordNonTransientEdits: () => pendingEntityEdits,
-			getEntityRecordEdits: () => pendingEntityEdits,
+		useRegistry: () => ( {
+			resolveSelect: () => ( {
+				getEntityRecord: mockResolveGetEntityRecord,
+				getViewConfig: mockResolveGetViewConfig,
+			} ),
+			select: () => ( {
+				getEntityRecordNonTransientEdits: () => pendingEntityEdits,
+				getEntityRecordEdits: () => pendingEntityEdits,
+			} ),
 		} ),
-	} ),
-	useSelect: ( callback: ( select: () => unknown ) => unknown ) =>
-		callback( () => ( {
-			hasFinishedResolution: () => hasFinishedResolution,
-			getResolutionError: ( selector: string ) =>
-				selector === 'getViewConfig' ? viewConfigError : undefined,
-			isSavingEntityRecord: () => isSavingRecord,
-		} ) ),
-} ) );
+		useSelect: ( callback: ( select: () => unknown ) => unknown ) =>
+			callback( () => ( {
+				hasFinishedResolution: () => hasFinishedResolution,
+				getResolutionError: ( selector: string ) =>
+					selector === 'getViewConfig' ? viewConfigError : undefined,
+				isSavingEntityRecord: () => isSavingRecord,
+			} ) ),
+	} )
+);
 // WordPress provides the editor package at runtime; it is not installed.
 jest.mock( '@wordpress/editor', () => ( { store: 'core/editor' } ), {
 	virtual: true,

@@ -38,9 +38,11 @@ jest.mock( 'wcpay/data/settings', () => ( {
 		.mockReturnValue( [ false, jest.fn() ] ),
 } ) );
 
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: jest.fn( () => ( { createErrorNotice: jest.fn() } ) ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: jest.fn( () => ( { createErrorNotice: jest.fn() } ) ),
+	} )
+);
 
 jest.mock( '@woocommerce/components', () => ( {
 	Link: jest
