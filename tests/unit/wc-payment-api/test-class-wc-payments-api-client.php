@@ -925,6 +925,10 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			'Terminal connection token' => [ [ 'secret' => 'some-secret' ] ],
 			'customer description'      => [ [ 'description' => 'Name: some-secret, Guest' ] ],
 			'order key in metadata'     => [ [ 'metadata' => [ 'order_key' => 'some-secret' ] ] ],
+			'search terms'              => [ [ 'search' => [ 'some-secret' ] ] ],
+			'search term'               => [ [ 'search_term' => 'some-secret' ] ],
+			'user email'                => [ [ 'user_email' => 'some-secret' ] ],
+			'download URL'              => [ [ 'download_url' => 'https://example.com/some-secret' ] ],
 		];
 	}
 
@@ -968,13 +972,18 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				)
 			);
 
-		$this->request_with_logger( $mock_internal_logger, [ [ 'email' => 'customer@example.com' ], 'abc', 'GET' ] );
+		$request_params = [
+			'email'  => 'customer@example.com',
+			'search' => [ 'some-secret' ],
+		];
+		$this->request_with_logger( $mock_internal_logger, [ $request_params, 'abc', 'GET' ] );
 
 		$this->assertNotNull( $captured_context, 'API REQUEST log entry was not captured.' );
 		$this->assertArrayHasKey( 'request', $captured_context );
 		$this->assertArrayHasKey( 'url', $captured_context['request'] );
 		$logged_url = $captured_context['request']['url'];
 		$this->assertStringNotContainsString( 'customer@example.com', rawurldecode( $logged_url ) );
+		$this->assertStringNotContainsString( 'some-secret', $logged_url );
 		parse_str( (string) wp_parse_url( $logged_url, PHP_URL_QUERY ), $query );
 		$this->assertSame(
 			'(redacted)',
