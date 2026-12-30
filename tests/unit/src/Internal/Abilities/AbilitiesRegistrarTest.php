@@ -55,6 +55,8 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 		update_option( \WC_Payments_Features::REPORTS_AREA_FLAG_NAME, $reports_area_flag );
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
 		$GLOBALS['wp_rest_server'] = null;
+		// WooCommerce can ask a route of its own while the server is built. That one needs its real answer.
+		rest_get_server();
 
 		// Stands in for the callback of a route, after the route was found and has accepted the request.
 		add_filter(
