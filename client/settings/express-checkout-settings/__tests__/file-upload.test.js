@@ -17,9 +17,11 @@ jest.mock( '@wordpress/a11y', () => ( {
 	speak: jest.fn(),
 } ) );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: jest.fn(),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: jest.fn(),
+	} )
+);
 
 describe( 'WooPayFileUpload', () => {
 	let createErrorNotice;

@@ -386,16 +386,7 @@ class Database_Cache_Test extends WCPAY_UnitTestCase {
 		$this->write_mock_cache( $old, time() - YEAR_IN_SECONDS );
 
 		// All DB write queries will fail.
-		add_filter(
-			'query',
-			function ( $query ) {
-				if ( str_starts_with( $query, 'UPDATE' ) || str_starts_with( $query, 'INSERT INTO' ) ) {
-					return false;
-				}
-
-				return $query;
-			}
-		);
+		add_filter( 'query', [ $this, 'fail_db_writes' ] );
 
 		// First call will call the generator, fail to write to the DB, and cache the value in the in-memory cache.
 		$called_generator = false;
@@ -437,7 +428,7 @@ class Database_Cache_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $called_generator );
 		$this->assert_cache_contains( $old );
 
-		remove_all_filters( 'query' );
+		remove_filter( 'query', [ $this, 'fail_db_writes' ] );
 
 		// The third call will NOT call the generator, NOT write to the DB, but the value will be returned from the in-memory cache.
 		$called_generator = false;
@@ -486,16 +477,7 @@ class Database_Cache_Test extends WCPAY_UnitTestCase {
 		$another_value = [ 'another_mock' => true ];
 
 		// All DB write queries will fail.
-		add_filter(
-			'query',
-			function ( $query ) {
-				if ( str_starts_with( $query, 'UPDATE' ) || str_starts_with( $query, 'INSERT INTO' ) ) {
-					return false;
-				}
-
-				return $query;
-			}
-		);
+		add_filter( 'query', [ $this, 'fail_db_writes' ] );
 
 		// First call will call the generator, fail to write to the DB, and cache the value in the in-memory cache.
 		$called_generator = false;
@@ -535,7 +517,7 @@ class Database_Cache_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $refreshed );
 		$this->assertFalse( $called_generator );
 
-		remove_all_filters( 'query' );
+		remove_filter( 'query', [ $this, 'fail_db_writes' ] );
 
 		// Third call will call the generator, write to the DB, and cache the value in the in-memory cache.
 		$called_generator = false;
@@ -567,16 +549,7 @@ class Database_Cache_Test extends WCPAY_UnitTestCase {
 		$this->write_mock_cache( $old, time() - YEAR_IN_SECONDS );
 
 		// All DB write queries will fail.
-		add_filter(
-			'query',
-			function ( $query ) {
-				if ( str_starts_with( $query, 'UPDATE' ) || str_starts_with( $query, 'INSERT INTO' ) ) {
-					return false;
-				}
-
-				return $query;
-			}
-		);
+		add_filter( 'query', [ $this, 'fail_db_writes' ] );
 
 		// First call will call the generator, fail to write to the DB, and cache the value in the in-memory cache.
 		$called_generator = false;
@@ -658,7 +631,7 @@ class Database_Cache_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $refreshed );
 		$this->assertFalse( $called_generator );
 
-		remove_all_filters( 'query' );
+		remove_filter( 'query', [ $this, 'fail_db_writes' ] );
 	}
 
 	public function test_delete_clears_wp_object_cache_even_when_db_option_missing() {
@@ -1092,5 +1065,15 @@ class Database_Cache_Test extends WCPAY_UnitTestCase {
 			'no' // Match production: Database_Cache stores options as non-autoloaded.
 		);
 		wp_cache_delete( $key, 'options' );
+	}
+
+	/**
+	 * Filter for queries that makes every write fail.
+	 *
+	 * @param string $query The query.
+	 * @return string|false
+	 */
+	public function fail_db_writes( $query ) {
+		return str_starts_with( $query, 'UPDATE' ) || str_starts_with( $query, 'INSERT INTO' ) ? false : $query;
 	}
 }

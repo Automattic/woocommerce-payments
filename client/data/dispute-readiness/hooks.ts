@@ -9,13 +9,13 @@ import { useDispatch, useSelect } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import { STORE_NAME } from './store';
+import { store } from './store';
 import { DisputeReadinessActions, DisputeReadinessResponse } from './types';
 
 export const useDisputeReadiness = (): DisputeReadinessResponse =>
 	useSelect( ( select ) => {
 		const { getDisputeReadiness, getDisputeReadinessError, isResolving } =
-			select( STORE_NAME );
+			select( store );
 
 		return {
 			disputeReadiness: getDisputeReadiness(),
@@ -29,9 +29,9 @@ export const useDisputeReadinessActions = (): DisputeReadinessActions => {
 		dismissDisputeReadinessCard,
 		confirmStatementDescriptor,
 		invalidateResolutionForStoreSelector,
-	} = useDispatch( STORE_NAME );
+	} = useDispatch( store );
 	const refreshDisputeReadiness = useCallback( () => {
-		invalidateResolutionForStoreSelector( 'getDisputeReadiness' );
+		void invalidateResolutionForStoreSelector( 'getDisputeReadiness' );
 	}, [ invalidateResolutionForStoreSelector ] );
 
 	return {

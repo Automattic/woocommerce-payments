@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { memo, useMemo, useState, useEffect } from 'react';
+import { memo, useState, useEffect } from 'react';
 import { __ } from '@wordpress/i18n';
 
 /**
@@ -110,21 +110,18 @@ const PaymentMethodLabel = ( {
 } ) => {
 	const { PaymentMethodLabel: Label } = components;
 
-	const iconProp = useMemo(
-		() => (
-			<PaymentMethodIcon
-				paymentMethodId={ paymentMethodId }
-				icon={ icon }
-				darkIcon={ darkIcon }
-				title={ title }
-			/>
-		),
-		[ paymentMethodId, icon, darkIcon, title ]
-	);
-
-	return useMemo(
-		() => <Label text={ title } icon={ iconProp } />,
-		[ title, iconProp ]
+	return (
+		<Label
+			text={ title }
+			icon={
+				<PaymentMethodIcon
+					paymentMethodId={ paymentMethodId }
+					icon={ icon }
+					darkIcon={ darkIcon }
+					title={ title }
+				/>
+			}
+		/>
 	);
 };
 

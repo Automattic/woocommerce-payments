@@ -243,9 +243,9 @@ export const useBalanceDateFilter = (
 	// `navTick` deliberately forces this render to read the current URL again
 	// after browser navigation or after this hook writes a new query string.
 	void navTick;
-	// Keep local writes authoritative during an open interaction. The URL parser
-	// collapses same-day `date_between` values to `on`, which would interrupt
-	// in-progress range selection after the first calendar click.
+	// Keep local writes authoritative during an open interaction. A cleared
+	// filter leaves nothing in the URL to read back, and the URL parser
+	// collapses same-day `date_between` values to `on`.
 	const value = localValue
 		? localValue.value
 		: ( readUrlValue() ?? getLastFullCalendarMonthDateFilter( stableNow ) );

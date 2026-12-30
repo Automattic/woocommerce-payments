@@ -31,7 +31,7 @@ import DepositStatusChip from 'components/deposit-status-chip';
 import { useReportExport } from 'wcpay/hooks/use-report-export';
 
 import './style.scss';
-import { formatDateTimeFromString } from 'wcpay/utils/date-time';
+import { formatPayoutDate } from 'wcpay/utils/date-time';
 import { usePersistedColumnVisibility } from 'wcpay/hooks/use-persisted-table-column-visibility';
 import Page from '../../components/page';
 import DepositsFilters from '../filters';
@@ -129,7 +129,7 @@ export const DepositsList = (): JSX.Element => {
 				href={ getDetailsURL( deposit.id, 'payouts' ) }
 				onClick={ () => recordEvent( 'wcpay_deposits_row_click' ) }
 			>
-				{ formatDateTimeFromString( deposit.date ) }
+				{ formatPayoutDate( deposit.date ) }
 			</Link>
 		);
 
@@ -265,13 +265,13 @@ export const DepositsList = (): JSX.Element => {
 			totalRows < confirmThreshold ||
 			window.confirm( confirmMessage )
 		) {
-			requestReportExport( {
+			void requestReportExport( {
 				exportRequestURL,
 				exportFileAvailabilityEndpoint: payoutsDownloadEndpoint,
 				userEmail,
 			} );
 
-			createNotice(
+			void createNotice(
 				'success',
 				sprintf(
 					__(

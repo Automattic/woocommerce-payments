@@ -107,33 +107,11 @@ jest.mock( '@woocommerce/navigation', () => ( {
 	updateQueryString: jest.fn(),
 } ) );
 
-// Explicit, narrow mock of @wordpress/data. We only rely on `useDispatch` in
-// this test, but stub the other commonly-imported helpers so that components
-// elsewhere in the render tree fail visibly (rather than silently receiving
-// `undefined`) if they grow a new dependency on the data module.
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: jest.fn(),
-	useSelect: jest.fn( ( mapSelect: ( fn: () => unknown ) => unknown ) =>
-		typeof mapSelect === 'function' ? mapSelect( () => ( {} ) ) : undefined
-	),
-	select: jest.fn( () => ( {} ) ),
-	dispatch: jest.fn( () => ( {} ) ),
-	withSelect:
-		( mapSelect: unknown ) =>
-		( Component: React.ComponentType< unknown > ) => {
-			void mapSelect;
-			return Component;
-		},
-	withDispatch:
-		( mapDispatch: unknown ) =>
-		( Component: React.ComponentType< unknown > ) => {
-			void mapDispatch;
-			return Component;
-		},
-	register: jest.fn(),
-	combineReducers: ( reducers: Record< string, unknown > ) => reducers,
-	createReduxStore: jest.fn(),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: jest.fn(),
+	} )
+);
 
 const mockGetQuery = getQuery as jest.Mock;
 const mockUpdateQueryString = updateQueryString as jest.Mock;

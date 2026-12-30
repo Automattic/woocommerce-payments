@@ -3,7 +3,7 @@
 /**
  * External dependencies
  */
-import React, { RefObject } from 'react';
+import React, { Ref } from 'react';
 import { __ } from '@wordpress/i18n';
 
 /**
@@ -14,7 +14,7 @@ import { BalanceDataView } from './balance-dataview';
 import { getVisibleBalanceRows } from './rows';
 
 interface BalanceLoadingSkeletonProps {
-	headingRef?: RefObject< HTMLHeadingElement | null >;
+	headingRef?: Ref< HTMLHeadingElement >;
 	headingTabIndex?: number;
 }
 

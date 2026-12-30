@@ -14,6 +14,7 @@ describe( 'getMissingCurrenciesTooltipMessage', () => {
 		expect(
 			getMissingCurrenciesTooltipMessage( 'x', [ 'EUR', 'PLN' ] )
 		).toBe(
+			// eslint-disable-next-line max-len
 			'x requires at least one of the following currencies: EUR or PLN. Add at least one of these currencies to your store to offer this payment method.'
 		);
 	} );
@@ -22,6 +23,7 @@ describe( 'getMissingCurrenciesTooltipMessage', () => {
 		expect(
 			getMissingCurrenciesTooltipMessage( 'x', [ 'EUR', 'PLN', 'TRY' ] )
 		).toBe(
+			// eslint-disable-next-line max-len
 			'x requires at least one of the following currencies: EUR, PLN, or TRY. Add at least one of these currencies to your store to offer this payment method.'
 		);
 	} );

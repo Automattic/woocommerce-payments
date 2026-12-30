@@ -12,9 +12,11 @@ import { registerPlaceOrderCheck } from '../guard-place-order';
 
 // Like the real store, the same payment method data on every render.
 const mockPaymentMethodData = {};
-jest.mock( '@wordpress/data', () => ( {
-	useSelect: jest.fn( () => mockPaymentMethodData ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useSelect: jest.fn( () => mockPaymentMethodData ),
+	} )
+);
 
 jest.mock( '../guard-place-order', () => ( {
 	registerPlaceOrderCheck: jest.fn(),

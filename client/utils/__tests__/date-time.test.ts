@@ -193,3 +193,42 @@ describe( 'Date/Time Formatting', () => {
 		} );
 	} );
 } );
+
+describe( 'formatPayoutDate', () => {
+	let dateFormatter: typeof import( 'wcpay/utils/date-time' );
+	let restoreSettings: () => void;
+
+	beforeAll( () => {
+		jest.isolateModules( () => {
+			const setSiteTimezone = createSiteTimezoneSetter();
+			setSiteTimezone( {
+				string: 'America/Los_Angeles',
+				offset: '-8',
+				abbr: 'PST',
+			} );
+			dateFormatter = jest.requireActual( 'wcpay/utils/date-time' );
+		} );
+	} );
+
+	beforeEach( () => {
+		restoreSettings = overrideProperty( window, 'wcpaySettings', {
+			dateFormat: 'Y-m-d',
+		} );
+	} );
+
+	afterEach( () => restoreSettings() );
+
+	// The API gives a payout's date as milliseconds or as a UTC date-time.
+	it.each( [
+		[ 'a bank payout in milliseconds', 1798416000000, '2026-12-28' ],
+		[ 'a bank payout as a string', '2026-12-28 00:00:00', '2026-12-28' ],
+		[ 'an instant payout in milliseconds', 1798431947000, '2026-12-27' ],
+		[
+			'an instant payout as a string',
+			'2026-12-28 04:25:47',
+			'2026-12-27',
+		],
+	] )( 'gives the day of %s', ( caseName, date, expected ) => {
+		expect( dateFormatter.formatPayoutDate( date ) ).toBe( expected );
+	} );
+} );

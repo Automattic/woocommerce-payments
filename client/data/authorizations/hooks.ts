@@ -13,7 +13,7 @@ import {
 	Authorizations,
 	Authorization,
 } from 'wcpay/types/authorizations';
-import { STORE_NAME } from './store';
+import { store } from './store';
 
 export const useAuthorizations = ( {
 	paged,
@@ -25,7 +25,7 @@ export const useAuthorizations = ( {
 	useSelect(
 		( select ) => {
 			const { getAuthorizations, getAuthorizationsError, isResolving } =
-				select( STORE_NAME );
+				select( store );
 
 			const pagedQuery = Number.isNaN( parseInt( paged ?? '', 10 ) );
 			const perPageQuery = Number.isNaN( parseInt( per_page ?? '', 10 ) );
@@ -57,7 +57,7 @@ export const useAuthorizationsSummary = (
 			getAuthorizationsSummary,
 			getAuthorizationsSummaryError,
 			isResolving,
-		} = select( STORE_NAME );
+		} = select( store );
 
 		return {
 			authorizationsSummary: getAuthorizationsSummary( query ),
@@ -80,7 +80,7 @@ export const useAuthorization = (
 	const { authorization, isRequesting, isLoading } = useSelect(
 		( select ) => {
 			const { getAuthorization, getIsRequesting, isResolving } =
-				select( STORE_NAME );
+				select( store );
 			return {
 				authorization: requiresCapture
 					? getAuthorization( paymentIntentId )
@@ -94,7 +94,7 @@ export const useAuthorization = (
 	);
 
 	const { submitCaptureAuthorization, submitCancelAuthorization } =
-		useDispatch( STORE_NAME );
+		useDispatch( store );
 
 	const doCaptureAuthorization = () =>
 		submitCaptureAuthorization( paymentIntentId, orderId );

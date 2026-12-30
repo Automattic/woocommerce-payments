@@ -21,9 +21,11 @@ import {
 import { select } from '@wordpress/data';
 import Transactions from '..';
 
-jest.mock( '@wordpress/data', () => ( {
-	select: jest.fn(),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		select: jest.fn(),
+	} )
+);
 
 // Render the phone input synchronously here so the page-level tests don't trip
 // over its Suspense boundary resolving after the test finishes.

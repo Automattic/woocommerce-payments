@@ -62,7 +62,7 @@ describe( 'KlarnaAutoEnablementMethodNotice', () => {
 	afterEach( () => {
 		global.wcpaySettings = originalSettings;
 		for ( const { id } of getNotices() ) {
-			dispatch( noticesStore ).removeNotice( id );
+			void dispatch( noticesStore ).removeNotice( id );
 		}
 		jest.clearAllMocks();
 	} );

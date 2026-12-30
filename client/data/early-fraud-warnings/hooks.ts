@@ -8,7 +8,7 @@ import { useSelect } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import { STORE_NAME } from './store';
+import { store } from './store';
 import {
 	ActiveEarlyFraudWarning,
 	ActiveEarlyFraudWarningsResponse,
@@ -25,7 +25,7 @@ export const useActiveEarlyFraudWarnings =
 				getActiveEarlyFraudWarnings,
 				getActiveEarlyFraudWarningsError,
 				hasFinishedResolution,
-			} = select( STORE_NAME );
+			} = select( store );
 
 			return {
 				activeEarlyFraudWarnings:

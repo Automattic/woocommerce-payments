@@ -7,6 +7,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
+use WCPay\Internal\PluginManagement\AssetLocator;
 use WCPay\WooPay\WooPay_Session;
 use WCPay\WooPay\WooPay_Utilities;
 
@@ -56,7 +57,7 @@ class WooPay_Save_User {
 			return;
 		}
 
-		$style_url = plugins_url( 'dist/woopay.css', WCPAY_PLUGIN_FILE );
+		$style_url = AssetLocator::get_url( 'dist/woopay.css' );
 
 		WC_Payments_Utils::register_style(
 			'WCPAY_WOOPAY',

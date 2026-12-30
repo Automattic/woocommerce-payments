@@ -149,7 +149,7 @@ export const RiskReviewList = (): JSX.Element => {
 				total_transactions: transactionsSummary.count,
 			} );
 		} catch ( e ) {
-			createNotice(
+			void createNotice(
 				'error',
 				__(
 					'There was a problem generating your export.',

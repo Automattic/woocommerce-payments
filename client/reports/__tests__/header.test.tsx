@@ -51,13 +51,15 @@ jest.mock( '../balance/use-balance-date-filter', () => ( {
 	} ),
 } ) );
 
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: () => ( { createNotice } ),
-	select: () => ( {
-		getReportsFeesSummary: ( query: unknown ) =>
-			mockGetReportsFeesSummary( query ),
-	} ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: () => ( { createNotice } ),
+		select: () => ( {
+			getReportsFeesSummary: ( query: unknown ) =>
+				mockGetReportsFeesSummary( query ),
+		} ),
+	} )
+);
 
 jest.mock( '@woocommerce/navigation', () => ( {
 	getPersistedQuery: () => ( {} ),
@@ -73,8 +75,8 @@ describe( 'ReportsHeader', () => {
 		tab: 'fees',
 		payment_method_type: 'card',
 		// Plain local-time strings match how date filters land in `getQuery()`
-		// from the date-range picker. The forced America/New_York TZ in
-		// jest-global-setup makes the start/end-of-day → UTC math deterministic.
+		// from the date-range picker. The New York site timezone in
+		// jest-test-file-setup makes the start/end-of-day → UTC math deterministic.
 		date_after: '2026-01-15 12:00:00',
 		date_before: '2026-01-15 12:00:00',
 	};

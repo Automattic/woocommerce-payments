@@ -32,6 +32,7 @@ jest.mock( 'wcpay/utils', () => ( {
 
 jest.mock( 'wcpay/utils/date-time', () => ( {
 	formatDateTimeFromString: ( value: string ) => `formatted ${ value }`,
+	formatPayoutDate: ( value: string ) => `payout day ${ value }`,
 } ) );
 
 jest.mock( 'multi-currency/interface/functions', () => ( {
@@ -165,7 +166,7 @@ describe( 'getFeesFields render functions', () => {
 			deposit_date: '2026-06-01',
 		} );
 		expect(
-			screen.getByText( 'formatted 2026-06-01' )
+			screen.getByText( 'payout day 2026-06-01' )
 		).toBeInTheDocument();
 	} );
 

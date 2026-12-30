@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop leaving failed scheduled actions and other leftovers behind when WooPayments is deactivated, and resume the waiting work when it is activated again.

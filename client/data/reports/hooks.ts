@@ -12,7 +12,7 @@ import type { Query } from '@woocommerce/navigation';
  * Internal dependencies
  */
 import type { ReportsPeriodRange } from 'wcpay/reports/period-selector';
-import { STORE_NAME } from './store';
+import { store } from './store';
 
 export type ReportsFeeType =
 	| 'charge'
@@ -144,7 +144,7 @@ export const useReportsFees = ( {
 	useSelect(
 		( select ) => {
 			const { getReportsFees, getReportsFeesError, isResolving } =
-				select( STORE_NAME );
+				select( store );
 
 			const query = {
 				paged: Number.isNaN( parseInt( paged ?? '', 10 ) )
@@ -205,7 +205,7 @@ export const useReportsBalanceSummary = (
 				getReportsBalanceSummary,
 				getReportsBalanceSummaryError,
 				isResolving,
-			} = select( STORE_NAME );
+			} = select( store );
 
 			const query = {
 				dateStart: period.start,
@@ -241,7 +241,7 @@ export const useReportsFeesSummary = ( {
 				getReportsFeesSummary,
 				getReportsFeesSummaryError,
 				isResolving,
-			} = select( STORE_NAME );
+			} = select( store );
 
 			const query = {
 				match,

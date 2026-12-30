@@ -7,6 +7,7 @@
 
 namespace WCPay\Tests\Internal\Service;
 
+use WCPay\Internal\PluginManagement\AssetLocator;
 use WCPay\Internal\Service\SettingsScreenService;
 use WCPAY_UnitTestCase;
 use WC_Payments;
@@ -768,7 +769,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
 		}
 
-		$asset_path     = WCPAY_ABSPATH . 'dist/settings-screen-modules/settings-screen-fields.asset.php';
+		$asset_path     = AssetLocator::get_path( 'dist/settings-screen-modules/settings-screen-fields.asset.php' );
 		$reset_registry = static function (): void {
 			$ref = new \ReflectionProperty( \WP_Entity_Fields_Registry::class, 'instance' );
 			$ref->setAccessible( true );
@@ -810,9 +811,9 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$js_path    = WCPAY_ABSPATH . 'dist/settings-screen.js';
-		$asset_path = WCPAY_ABSPATH . 'dist/settings-screen.asset.php';
-		$css_path   = WCPAY_ABSPATH . 'dist/settings-screen.css';
+		$js_path    = AssetLocator::get_path( 'dist/settings-screen.js' );
+		$asset_path = AssetLocator::get_path( 'dist/settings-screen.asset.php' );
+		$css_path   = AssetLocator::get_path( 'dist/settings-screen.css' );
 
 		try {
 			$this->with_module_assets(
@@ -1205,11 +1206,11 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$GLOBALS[ $routes_key ] = [];
 		require_once WCPAY_ABSPATH . 'tests/fixtures/settings-screen/settings-screen-route-stub.php';
 
-		$js_path      = WCPAY_ABSPATH . 'dist/settings-screen.js';
-		$asset_path   = WCPAY_ABSPATH . 'dist/settings-screen.asset.php';
+		$js_path      = AssetLocator::get_path( 'dist/settings-screen.js' );
+		$asset_path   = AssetLocator::get_path( 'dist/settings-screen.asset.php' );
 		$module_paths = [
-			WCPAY_ABSPATH . 'dist/settings-screen-modules/settings-screen-route.asset.php',
-			WCPAY_ABSPATH . 'dist/settings-screen-modules/settings-screen-stage.asset.php',
+			AssetLocator::get_path( 'dist/settings-screen-modules/settings-screen-route.asset.php' ),
+			AssetLocator::get_path( 'dist/settings-screen-modules/settings-screen-stage.asset.php' ),
 		];
 
 		try {

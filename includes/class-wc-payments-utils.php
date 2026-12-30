@@ -13,6 +13,7 @@ use WCPay\Exceptions\{ Amount_Too_Small_Exception, API_Exception, Connection_Exc
 use WCPay\Constants\Country_Code;
 use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Payment_Method;
+use WCPay\Internal\PluginManagement\AssetLocator;
 use WCPay\PaymentMethods\Configs\Registry\PaymentMethodDefinitionRegistry;
 
 /**
@@ -415,7 +416,7 @@ class WC_Payments_Utils {
 			return '';
 		}
 
-		$asset_path = WCPAY_ABSPATH . "assets/images/cards/{$asset_name}.svg";
+		$asset_path = AssetLocator::get_path( "assets/images/cards/{$asset_name}.svg" );
 
 		if ( ! file_exists( $asset_path ) ) {
 			return '';

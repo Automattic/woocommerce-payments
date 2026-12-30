@@ -17,16 +17,18 @@ jest.mock( 'tracks', () => ( {
 } ) );
 
 const mockUpdateAvailablePaymentMethods = jest.fn();
-jest.mock( '@wordpress/data', () => ( {
-	dispatch: jest.fn( ( storeName ) =>
-		storeName === 'wc/store/payment'
-			? {
-					__internalUpdateAvailablePaymentMethods:
-						mockUpdateAvailablePaymentMethods,
-				}
-			: {}
-	),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		dispatch: jest.fn( ( storeName ) =>
+			storeName === 'wc/store/payment'
+				? {
+						__internalUpdateAvailablePaymentMethods:
+							mockUpdateAvailablePaymentMethods,
+					}
+				: {}
+		),
+	} )
+);
 
 describe( 'checkPaymentMethodIsAvailable', () => {
 	let checkPaymentMethodIsAvailable, addFilter, removeFilter;

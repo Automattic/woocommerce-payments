@@ -6,6 +6,7 @@
  */
 
 use Automattic\WooCommerce\Admin\Notes\Notes;
+use WCPay\Internal\PluginManagement\StoreLifecycle;
 
 /**
  * Class WC_Payments_Notes_Klarna_Auto_Enabled tests.
@@ -77,7 +78,7 @@ class WC_Payments_Notes_Klarna_Auto_Enabled_Test extends WCPAY_UnitTestCase {
 		WC_Payments_Notes_Klarna_Auto_Enabled::get_note()->save();
 		$this->assertNotSame( [], Notes::load_data_store()->get_notes_with_name( 'wc-payments-notes-klarna-auto-enabled' ) );
 
-		wcpay_deactivated();
+		StoreLifecycle::leave();
 
 		$this->assertSame( [], Notes::load_data_store()->get_notes_with_name( 'wc-payments-notes-klarna-auto-enabled' ) );
 	}

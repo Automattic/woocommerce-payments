@@ -29,7 +29,7 @@ import {
 import { formatFee } from 'utils/fees';
 import { getAdminUrl } from 'wcpay/utils';
 import { ShieldIcon } from 'wcpay/icons';
-import { formatDateTimeFromTimestamp } from 'wcpay/utils/date-time';
+import { formatPayoutDate } from 'wcpay/utils/date-time';
 import { hasSameSymbol } from 'multi-currency/utils/currency';
 import {
 	earlyFraudWarningFraudTypeMapping,
@@ -104,7 +104,7 @@ const getDepositTimelineItem = (
 						'woocommerce-payments'
 					),
 			formattedAmount,
-			formatDateTimeFromTimestamp( event.deposit.arrival_date )
+			formatPayoutDate( event.deposit.arrival_date * 1000 )
 		);
 		const depositUrl = getAdminUrl( {
 			page: 'wc-admin',
@@ -160,7 +160,7 @@ const getFinancingPaydownTimelineItem = ( event, formattedAmount, body ) => {
 				'woocommerce-payments'
 			),
 			formattedAmount,
-			formatDateTimeFromTimestamp( event.deposit.arrival_date )
+			formatPayoutDate( event.deposit.arrival_date * 1000 )
 		);
 
 		const depositUrl = getAdminUrl( {

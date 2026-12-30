@@ -7,7 +7,6 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import SingleCurrencySettings from '../';
 import {
 	useCurrencies,
 	useAvailableCurrencies,
@@ -19,6 +18,7 @@ import {
 
 import MultiCurrencySettingsContext from 'multi-currency/context';
 import useConfirmNavigation from 'wcpay/utils/use-confirm-navigation';
+import SingleCurrencySettings from '../';
 
 jest.mock( 'multi-currency/data', () => ( {
 	useCurrencies: jest.fn(),
@@ -281,9 +281,9 @@ describe( 'Single currency settings screen', () => {
 			'€17.45'
 		);
 
-		// the save handler is async now, so flush it inside act()
 		const { submitCurrencySettings } = useCurrencySettings();
 
+		// eslint-disable-next-line testing-library/no-unnecessary-act -- The click starts an async save.
 		await act( async () => {
 			fireEvent.click(
 				screen.getByRole( 'button', { name: /Save Changes/i } )

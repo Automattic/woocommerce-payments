@@ -50,9 +50,11 @@ jest.mock( 'wcpay/data/settings', () => ( {
 	useAmazonPayLocations: jest.fn().mockReturnValue( [ [], jest.fn() ] ),
 } ) );
 
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: jest.fn( () => ( { createErrorNotice: jest.fn() } ) ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: jest.fn( () => ( { createErrorNotice: jest.fn() } ) ),
+	} )
+);
 
 jest.mock( '../express-checkout-buttons-preview' );
 ExpressCheckoutButtonsPreview.mockImplementation( () => '<></>' );

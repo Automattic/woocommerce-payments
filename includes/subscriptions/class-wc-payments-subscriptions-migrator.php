@@ -9,6 +9,11 @@ defined( 'ABSPATH' ) || exit;
 
 use WCPay\Exceptions\API_Exception;
 
+// The parent class comes with the subscriptions code. Where that is not loaded, there is nothing to migrate.
+if ( ! class_exists( 'WCS_Background_Repairer' ) ) {
+	return;
+}
+
 require_once __DIR__ . '/class-wc-payments-subscription-migration-log-handler.php';
 
 /**

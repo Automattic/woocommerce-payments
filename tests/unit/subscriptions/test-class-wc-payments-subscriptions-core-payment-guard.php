@@ -125,50 +125,8 @@ class WC_Payments_Subscriptions_Core_Payment_Guard_Test extends WCPAY_UnitTestCa
 	public function test_init_subscriptions_core_registers_the_guard_only_with_the_bundled_core( $active_plugin, $expected ) {
 		// The unit bootstrap replaces wcpay_init_subscriptions_core(), so load the real one in a fresh process. A stub of
 		// the standalone subscriptions-core plugin stands in for the core it loads.
-		$result = PHPUnit_Utils::run_in_fresh_process(
-			<<<'PHP'
-			define( 'ABSPATH', $argv[1] );
-			define( 'WPINC', 'wp-includes' );
-			define( 'WP_PLUGIN_DIR', $argv[3] );
-			define( 'WPMU_PLUGIN_DIR', ABSPATH . 'wp-content/mu-plugins' );
-			define( 'WP_PLUGIN_URL', 'https://example.test/wp-content/plugins' );
-
-			foreach ( [ 'compat', 'load', 'plugin', 'functions', 'option', 'cache', 'formatting', 'link-template', 'rest-api' ] as $file ) {
-				require_once ABSPATH . WPINC . '/' . $file . '.php';
-			}
-
-			wp_cache_init();
-			// No database: every option the filters below don't answer reads as unset.
-			$GLOBALS['wpdb'] = new class() {
-				public $options = 'wp_options';
-				public function suppress_errors( $suppress = true ) { return false; }
-				public function get_results( ...$args ) { return []; }
-				public function get_row( ...$args ) { return null; }
-				public function prepare( $query, ...$args ) { return $query; }
-				public function _escape( $data ) { return $data; }
-			};
-			$wp_plugin_paths = [];
-
-			class WooCommerce {}
-			add_filter( 'pre_option_active_plugins', static fn() => [ $argv[4] ] );
-			add_filter( 'pre_option__wcpay_feature_subscriptions', static fn() => '1' );
-
-			require $argv[2] . '/woocommerce-payments.php';
-			wcpay_init_subscriptions_core();
-
-			$registered = [];
-			foreach ( [ 'wp_loaded', 'woocommerce_subscription_needs_payment', 'rest_dispatch_request' ] as $hook ) {
-				foreach ( $GLOBALS['wp_filter'][ $hook ]->callbacks ?? [] as $priority => $callbacks ) {
-					foreach ( $callbacks as $callback ) {
-						if ( is_array( $callback['function'] ) && $callback['function'][0] instanceof WC_Payments_Subscriptions_Core_Payment_Guard ) {
-							$registered[] = $hook . ':' . $priority . ':' . $callback['function'][1];
-						}
-					}
-				}
-			}
-
-			echo json_encode( $registered, JSON_THROW_ON_ERROR );
-			PHP,
+		$result = PHPUnit_Utils::run_file_in_fresh_process(
+			'subscriptions-core-guard-hooks.php',
 			ABSPATH,
 			untrailingslashit( WCPAY_ABSPATH ),
 			$this->make_stub_subscriptions_core_plugin_dir(),

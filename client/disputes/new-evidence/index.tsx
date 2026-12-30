@@ -334,12 +334,12 @@ export default ( { query }: { query: { id: string } } ) => {
 					setIsCoverLetterManuallyEdited( false );
 				}
 			} catch ( error ) {
-				createErrorNotice( getErrorMessage( error ) );
+				void createErrorNotice( getErrorMessage( error ) );
 			} finally {
 				setIsInitialLoading( false );
 			}
 		};
-		fetchDispute();
+		void fetchDispute();
 		// Load once per dispute: each run resets the form to the saved evidence, so re-running when
 		// settings or the status selections change would wipe what the merchant has typed. The
 		// evidence update effect regenerates the cover letter when those values change.
@@ -400,12 +400,12 @@ export default ( { query }: { query: { id: string } } ) => {
 					),
 				} ) );
 			} catch ( error ) {
-				createErrorNotice(
+				void createErrorNotice(
 					__( 'Error retrieving file.', 'woocommerce-payments' )
 				);
 			}
 		};
-		fetchFile();
+		void fetchFile();
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- We only want to fetch the file details when uploadedFiles changes.
 	}, [ dispute?.evidence ] );
 
@@ -579,7 +579,7 @@ export default ( { query }: { query: { id: string } } ) => {
 			getDisputeTracksProperties()
 		);
 
-		createSuccessNotice( message, {
+		void createSuccessNotice( message, {
 			id: submit
 				? 'evidence-submitted'
 				: `evidence-saved-${ dispute.id }`,
@@ -611,7 +611,7 @@ export default ( { query }: { query: { id: string } } ) => {
 		const message = submit
 			? __( 'Failed to submit evidence. (%s)', 'woocommerce-payments' )
 			: __( 'Failed to save evidence. (%s)', 'woocommerce-payments' );
-		createErrorNotice( sprintf( message, getErrorMessage( err ) ) );
+		void createErrorNotice( sprintf( message, getErrorMessage( err ) ) );
 		return 'unsaved';
 	};
 
@@ -621,7 +621,7 @@ export default ( { query }: { query: { id: string } } ) => {
 	): Promise< SaveResult > => {
 		// Prevent submit if upload is in progress
 		if ( isUploadingEvidence() ) {
-			createInfoNotice(
+			void createInfoNotice(
 				__(
 					'Please wait until file upload is finished',
 					'woocommerce-payments'
@@ -982,7 +982,7 @@ export default ( { query }: { query: { id: string } } ) => {
 				0
 			) + latestFileSize;
 		if ( fileSizeLimitInBytes < totalFileSize ) {
-			createInfoNotice(
+			void createInfoNotice(
 				__(
 					"The files you've attached to this dispute as evidence will exceed the limit for a " +
 						"dispute's total size. Try using smaller files as evidence. Hint: if you've attached " +
@@ -1052,7 +1052,7 @@ export default ( { query }: { query: { id: string } } ) => {
 			// The plugin's own upload messages already say what went wrong. Others,
 			// from Stripe or apiFetch, get a prefix saying the upload failed.
 			const errorCode = ( err as { code?: unknown } | null )?.code;
-			createErrorNotice(
+			void createErrorNotice(
 				typeof errorCode === 'string' &&
 					ownUploadErrorCodes.includes( errorCode )
 					? getErrorMessage( err )
@@ -1486,7 +1486,7 @@ export default ( { query }: { query: { id: string } } ) => {
 									);
 
 									if ( confirmed ) {
-										doSave( true );
+										void doSave( true );
 									}
 								} }
 								data-testid="submit-evidence-button"
@@ -1621,7 +1621,7 @@ export default ( { query }: { query: { id: string } } ) => {
 								);
 
 								if ( confirmed ) {
-									doSave( true );
+									void doSave( true );
 								}
 							} }
 							data-testid="submit-evidence-button"

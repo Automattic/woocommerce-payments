@@ -14,6 +14,8 @@ use WCPay\Core\Server\Request;
 use WCPay\Database_Cache;
 use WCPay\Inline_Script_Payloads\Woo_Payments_Payment_Method_Definitions;
 use WCPay\Inline_Script_Payloads\Woo_Payments_Payment_Methods_Config;
+use WCPay\Internal\PluginManagement\AssetLocator;
+use WCPay\Internal\PluginManagement\PluginsScreen;
 use WCPay\Internal\Service\KlarnaAutoEnablementService;
 use WCPay\Logger;
 use WCPay\PaymentMethods\Configs\Definitions\LinkDefinition;
@@ -665,7 +667,7 @@ class WC_Payments_Admin {
 
 		WC_Payments_Utils::enqueue_style(
 			'wcpay-admin-css',
-			plugins_url( 'assets/css/admin.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'assets/css/admin.css' ),
 			[],
 			WC_Payments::get_file_version( 'assets/css/admin.css' ),
 			'all'
@@ -703,7 +705,7 @@ class WC_Payments_Admin {
 
 		WC_Payments_Utils::register_style(
 			'WCPAY_DASH_APP',
-			plugins_url( 'dist/index.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'dist/index.css' ),
 			[ 'wc-components' ],
 			WC_Payments::get_file_version( 'dist/index.css' ),
 			'all'
@@ -714,7 +716,7 @@ class WC_Payments_Admin {
 
 		WC_Payments_Utils::register_style(
 			'WCPAY_TOS',
-			plugins_url( 'dist/tos.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'dist/tos.css' ),
 			[],
 			WC_Payments::get_file_version( 'dist/tos.css' ),
 			'all'
@@ -724,7 +726,7 @@ class WC_Payments_Admin {
 
 		WC_Payments_Utils::register_style(
 			'WCPAY_ADMIN_ORDER_ACTIONS',
-			plugins_url( 'dist/order.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'dist/order.css' ),
 			[],
 			WC_Payments::get_file_version( 'dist/order.css' ),
 			'all'
@@ -744,20 +746,9 @@ class WC_Payments_Admin {
 
 		WC_Payments_Utils::register_style(
 			'WCPAY_ADMIN_SETTINGS',
-			plugins_url( 'dist/settings.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'dist/settings.css' ),
 			[ 'wc-components' ],
 			WC_Payments::get_file_version( 'dist/settings.css' ),
-			'all'
-		);
-
-		WC_Payments::register_script_with_dependencies( 'WCPAY_PLUGINS_PAGE', 'dist/plugins-page', [ 'wp-api-request', 'wp-components' ] );
-		wp_set_script_translations( 'WCPAY_PLUGINS_PAGE', 'woocommerce-payments' );
-
-		WC_Payments_Utils::register_style(
-			'WCPAY_PLUGINS_PAGE',
-			plugins_url( 'dist/plugins-page.css', WCPAY_PLUGIN_FILE ),
-			[ 'wp-components', 'wc-components' ],
-			WC_Payments::get_file_version( 'dist/plugins-page.css' ),
 			'all'
 		);
 
@@ -766,7 +757,7 @@ class WC_Payments_Admin {
 
 		WC_Payments_Utils::register_style(
 			'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT',
-			plugins_url( 'dist/wc-payments-settings-spotlight.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'dist/wc-payments-settings-spotlight.css' ),
 			[],
 			WC_Payments::get_file_version( 'dist/wc-payments-settings-spotlight.css' ),
 			'all'
@@ -858,22 +849,6 @@ class WC_Payments_Admin {
 
 		$screen = get_current_screen();
 
-		// Only enqueue the scripts on the plugins page.
-		if ( in_array( $screen->id, [ 'plugins' ], true ) ) {
-			// Localize before actually enqueuing to avoid unnecessary settings generation.
-			// Most importantly, the destructive error transient handling.
-			wp_localize_script(
-				'WCPAY_PLUGINS_PAGE',
-				'wcpayPluginsSettings',
-				$this->get_plugins_page_js_settings()
-			);
-
-			wp_enqueue_script( 'WCPAY_PLUGINS_PAGE' );
-			wp_enqueue_style( 'WCPAY_PLUGINS_PAGE' );
-
-			add_action( 'admin_footer', [ $this, 'load_plugins_page_wrapper' ] );
-		}
-
 		if ( in_array( $screen->id, [ 'shop_order', 'woocommerce_page_wc-orders' ], true ) ) {
 			$order = wc_get_order();
 
@@ -936,24 +911,9 @@ class WC_Payments_Admin {
 		}
 	}
 
-	/**
-	 * Outputs the wrapper for the plugin modal
-	 * Contents are loaded by React script
-	 *
-	 * @return void
-	 */
-	public function load_plugins_page_wrapper() {
-		wc_get_template(
-			'plugins-page/plugins-page-wrapper.php',
-			[],
-			'',
-			WCPAY_ABSPATH . 'templates/'
-		);
-	}
-
 
 	/**
-	 * Adds the account data and styles the existing settings controls need to the settings screen's script.
+	 * Adds the account data the existing settings controls need to the settings screen's script.
 	 *
 	 * @param mixed $handle The settings screen's script handle.
 	 */
@@ -964,7 +924,6 @@ class WC_Payments_Admin {
 		wp_add_inline_script( $handle, new Woo_Payments_Payment_Method_Definitions(), 'before' );
 		wp_localize_script( $handle, 'wcpaySettings', $this->get_js_settings() );
 		wp_localize_script( $handle, 'wcpayExpressCheckoutParams', $this->get_express_checkout_preview_params() );
-		wp_enqueue_style( 'WCPAY_ADMIN_SETTINGS' );
 	}
 
 	/**
@@ -980,6 +939,19 @@ class WC_Payments_Admin {
 				'locale'         => WC_Payments_Utils::convert_to_stripe_locale( get_locale() ),
 			],
 		];
+	}
+
+	/**
+	 * Outputs the element that the deactivation survey renders into.
+	 *
+	 * @deprecated 11.5.0 Use PluginsScreen::render_survey_container() instead.
+	 *
+	 * @return void
+	 */
+	public function load_plugins_page_wrapper() {
+		wc_deprecated_function( __METHOD__, '11.5.0', 'PluginsScreen::render_survey_container' );
+
+		wcpay_get_container()->get( PluginsScreen::class )->render_survey_container();
 	}
 
 	/**
@@ -1159,24 +1131,6 @@ class WC_Payments_Admin {
 		 * @since 6.1.0
 		 */
 		return apply_filters( 'wcpay_js_settings', $this->wcpay_js_settings );
-	}
-
-	/**
-	 * Get the WCPay plugins page settings to be sent to JS.
-	 *
-	 * @return array
-	 */
-	private function get_plugins_page_js_settings(): array {
-		$plugins_page_settings = [
-			'exitSurveyLastShown' => get_option( 'wcpay_exit_survey_last_shown', null ),
-		];
-
-		/**
-		 * Filter the plugins page settings.
-		 *
-		 * @since 7.8.0
-		 */
-		return apply_filters( 'wcpay_plugins_page_js_settings', $plugins_page_settings );
 	}
 
 	/**
@@ -1392,7 +1346,7 @@ class WC_Payments_Admin {
 		?>
 		<div class="wc-payment-gateway-method-name-woopay-wrapper">
 			<?php echo esc_html_e( 'Paid with', 'woocommerce-payments' ) . ' '; ?>
-			<img alt="WooPay" src="<?php echo esc_url_raw( plugins_url( 'assets/images/payment-methods/woo-short.svg', WCPAY_PLUGIN_FILE ) ); ?>">
+			<img alt="WooPay" src="<?php echo esc_url_raw( AssetLocator::get_url( 'assets/images/payment-methods/woo-short.svg' ) ); ?>">
 			<?php
 			if ( $order->get_meta( 'last4' ) ) {
 				echo esc_html_e( 'Card ending in', 'woocommerce-payments' ) . ' ';

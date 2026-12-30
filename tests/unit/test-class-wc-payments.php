@@ -108,6 +108,32 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( [ 'card', 'bancontact' ], $unselected_settings['upe_enabled_payment_method_ids'] ?? null );
 	}
 
+	public function test_upgrades_follow_the_code_version_and_not_the_reported_one() {
+		$this->restore_captured_option_cache_on_tear_down();
+		$headers = new ReflectionProperty( WC_Payments::class, 'plugin_headers' );
+		$headers->setAccessible( true );
+		$original_headers = WC_Payments::get_plugin_headers();
+		$headers->setValue( null, array_merge( $original_headers, [ 'Version' => '99.0.0-beta.1' ] ) );
+		update_option( 'woocommerce_woocommerce_payments_version', '98.0.0' );
+
+		try {
+			WC_Payments::install_actions();
+		} finally {
+			$headers->setValue( null, $original_headers );
+		}
+
+		$this->assertSame( '99.0.0-beta.1', get_option( 'woocommerce_woocommerce_payments_version' ) );
+	}
+
+	public function test_a_second_start_adds_no_hooks() {
+		global $wp_filter;
+		$callback_count = count( $wp_filter['init']->callbacks, COUNT_RECURSIVE );
+
+		WC_Payments::init();
+
+		$this->assertSame( $callback_count, count( $wp_filter['init']->callbacks, COUNT_RECURSIVE ) );
+	}
+
 	/**
 	 * @dataProvider cart_block_bnpl_capability_statuses
 	 *
@@ -521,5 +547,16 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 			}
 			$previous_position = $position;
 		}
+	}
+
+	public function test_init_starts_the_sessions_even_when_it_stops_early() {
+		remove_all_filters( 'woocommerce_session_handler' );
+
+		// It already ran in the test setup, so everything else stays as it is.
+		WC_Payments::init();
+
+		$callbacks = array_column( $GLOBALS['wp_filter']['woocommerce_session_handler']->callbacks[20], 'function' );
+		$this->assertSame( [ WooPay_Session::class, 'add_woopay_store_api_session_handler' ], $callbacks[0] );
+		$this->assertInstanceOf( WC_Payments_Payment_Request_Session::class, $callbacks[1][0] );
 	}
 }

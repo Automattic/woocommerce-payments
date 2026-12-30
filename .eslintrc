@@ -115,6 +115,7 @@
 		"@wordpress/valid-sprintf": "off",
 		"@woocommerce/dependency-group": "off",
 		"@wordpress/i18n-text-domain": [ "error", { "allowedTextDomain": "woocommerce-payments" } ],
+		"@wordpress/i18n-hyphenated-range": "error",
 		"valid-jsdoc": "off",
 		"@typescript-eslint/no-unused-vars": [ "error", { "varsIgnorePattern": "^(React|createElement)$", "ignoreRestSiblings": true, "argsIgnorePattern": "^_" } ],
 		"react-hooks/exhaustive-deps": [ "error", { "additionalHooks": "(^useSelect$|^useSuspenseSelect$)" } ],
@@ -209,6 +210,21 @@
 				"jsdoc/require-param-type": 0,
 				"jsdoc/require-returns-type": 0,
 				"valid-jsdoc": "off"
+			}
+		},
+		// Needs type information, so it only covers the files in tsconfig.json.
+		{
+			"files": [
+				"client/**/*.ts",
+				"client/**/*.tsx",
+				"includes/multi-currency/client/**/*.ts",
+				"includes/multi-currency/client/**/*.tsx"
+			],
+			"parserOptions": {
+				"project": "./tsconfig.json"
+			},
+			"rules": {
+				"@typescript-eslint/no-floating-promises": "error"
 			}
 		},
 		// PR E2E jobs install only tests/e2e/package.json, so an import of a

@@ -9,10 +9,6 @@ import { render, screen } from '@testing-library/react';
  */
 import ResetAccountModal from '..';
 
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: jest.fn().mockReturnValue( { updateOptions: jest.fn() } ),
-} ) );
-
 const onSubmit = jest.fn();
 const onDismiss = jest.fn();
 

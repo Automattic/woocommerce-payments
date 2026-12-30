@@ -25,23 +25,15 @@ jest.mock( '@woocommerce/navigation', () => ( {
 } ) );
 
 const mockCreateInfoNotice = jest.fn();
-jest.mock( '@wordpress/data', () => ( {
-	createReduxStore: jest.fn( ( name ) => name ),
-	register: jest.fn(),
-	combineReducers: jest.fn(),
-	select: jest.fn(),
-	dispatch: jest.fn(),
-	useSelect: jest.fn(),
-	useDispatch: jest.fn( ( storeName ) =>
-		storeName === 'core/notices'
-			? { createInfoNotice: mockCreateInfoNotice }
-			: {}
-	),
-	withDispatch: jest.fn( () => jest.fn() ),
-	withSelect: jest.fn( () => jest.fn() ),
-	createRegistryControl: jest.fn(),
-	registerStore: jest.fn(),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: jest.fn( ( storeName ) =>
+			storeName === 'core/notices'
+				? { createInfoNotice: mockCreateInfoNotice }
+				: {}
+		),
+	} )
+);
 
 const mockUseDispute = useDispute as jest.MockedFunction< typeof useDispute >;
 

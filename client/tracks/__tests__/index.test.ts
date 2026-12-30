@@ -6,7 +6,7 @@ import {
 	installScopedBrowserClock,
 	overrideProperty,
 } from 'jest-utils/browser-state';
-import { recordUserEvent } from '..';
+import { recordEvent, recordUserEvent } from '..';
 
 // The tracks module is mocked globally in `tests/js/jest-test-file-setup.js`.
 jest.unmock( '..' );
@@ -81,6 +81,32 @@ const captureListenerCleanup = ( target: EventTarget, name: string ) => {
 		restoreProperty( target, 'addEventListener', descriptor );
 	};
 };
+
+describe( 'recordEvent', () => {
+	it( 'marks events with the runtime on pages without the WooPayments settings', () => {
+		const record = jest.fn();
+		const restores = [
+			overrideProperty( window, 'wcpaySettings', undefined ),
+			overrideProperty( window, 'wcpayTracksRuntime', 'extension' ),
+			overrideProperty( window, 'wc', {
+				tracks: { recordEvent: record },
+			} ),
+		];
+
+		try {
+			recordEvent( 'wcpay_view_submitted_evidence_clicked', {
+				source: 'test',
+			} );
+		} finally {
+			restores.forEach( ( restore ) => restore() );
+		}
+
+		expect( record ).toHaveBeenCalledWith(
+			'wcpay_view_submitted_evidence_clicked',
+			{ source: 'test', wcpay_runtime: 'extension' }
+		);
+	} );
+} );
 
 describe( 'recordUserEvent', () => {
 	let fetchMock: jest.Mock;

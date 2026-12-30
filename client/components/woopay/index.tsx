@@ -45,7 +45,7 @@ const WooPay = ( { isStatic, api }: woopayButtonProps ) => {
 		}
 
 		setIsLoading( true );
-		promise.then( ( response ) => {
+		void promise.then( ( response ) => {
 			redirectTo( response.url );
 			setIsLoading( false );
 		} );

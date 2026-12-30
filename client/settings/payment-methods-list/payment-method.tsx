@@ -4,7 +4,6 @@
  */
 import clsx from 'clsx';
 import React, { useContext } from 'react';
-import { Icon as WPIcon, info } from '@wordpress/icons';
 
 /**
  * Internal dependencies
@@ -42,6 +41,7 @@ import PaymentMethodItem, {
 } from 'wcpay/components/payment-method-item';
 import KlarnaAutoEnablementMethodNotice from 'promotions/klarna-auto-enablement/method-notice';
 import { dismissKlarnaAutoEnablementNotices } from 'promotions/klarna-auto-enablement/hooks';
+import PaymentMethodFeesContext from './payment-method-fees-context';
 import usePaymentMethodAvailability from './use-payment-method-availability';
 import DuplicatedPaymentMethodsContext from '../settings-manager/duplicated-payment-methods-context';
 import WCPaySettingsContext from '../wcpay-settings-context';
@@ -158,6 +158,7 @@ const PaymentMethod = ( {
 	} = usePaymentMethodAvailability( id );
 	const [ enabledMethodIds ] = useEnabledPaymentMethodIds();
 	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
+	const renderFees = useContext( PaymentMethodFeesContext );
 
 	const { accountFees }: { accountFees?: Record< string, FeeStructure > } =
 		useContext( WCPaySettingsContext );
@@ -232,33 +233,37 @@ const PaymentMethod = ( {
 				</PaymentMethodItem.Subgroup>
 				{ accountFees && accountFees[ id ] && (
 					<PaymentMethodItem.Action className="payment-method__fees">
-						<HoverTooltip
-							maxWidth={ '300px' }
-							content={ formatMethodFeesTooltip(
-								accountFees[ id ]
-							) }
-						>
-							<Pill
-								aria-label={ sprintf(
-									__(
-										'Base transaction fees: %s',
-										'woocommerce-payments'
-									),
-									formatMethodFeesDescription(
-										accountFees[ id ]
-									)
+						{ renderFees ? (
+							renderFees( {
+								fees: accountFees[ id ],
+								methodLabel: label,
+							} )
+						) : (
+							<HoverTooltip
+								maxWidth={ '300px' }
+								content={ formatMethodFeesTooltip(
+									accountFees[ id ]
 								) }
 							>
-								<span>
-									{ formatMethodFeesDescription(
-										accountFees[ id ]
+								<Pill
+									aria-label={ sprintf(
+										__(
+											'Base transaction fees: %s',
+											'woocommerce-payments'
+										),
+										formatMethodFeesDescription(
+											accountFees[ id ]
+										)
 									) }
-								</span>
-								{ isSettingsScreen && (
-									<WPIcon icon={ info } size={ 20 } />
-								) }
-							</Pill>
-						</HoverTooltip>
+								>
+									<span>
+										{ formatMethodFeesDescription(
+											accountFees[ id ]
+										) }
+									</span>
+								</Pill>
+							</HoverTooltip>
+						) }
 					</PaymentMethodItem.Action>
 				) }
 			</PaymentMethodItem.Body>

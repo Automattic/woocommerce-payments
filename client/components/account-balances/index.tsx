@@ -37,7 +37,7 @@ const useInstantDepositNoticeState = () => {
 	const setInstantDepositNoticeDismissed = () => {
 		setIsDismissed( true );
 		wcpaySettings.isInstantDepositNoticeDismissed = true;
-		saveOption( 'wcpay_instant_deposit_notice_dismissed', true );
+		void saveOption( 'wcpay_instant_deposit_notice_dismissed', true );
 	};
 
 	return {

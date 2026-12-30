@@ -23,8 +23,7 @@ declare module '@woocommerce/components' {
 			status: string;
 		};
 		className?: string;
-		// eslint-disable-next-line @typescript-eslint/ban-types
-		orderStatusMap: Object;
+		orderStatusMap: object;
 		labelPositionToLeft?: boolean;
 	} ) => JSX.Element;
 

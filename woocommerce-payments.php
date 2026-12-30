@@ -19,6 +19,9 @@
  * @package WooCommerce\Payments
  */
 
+use WCPay\Internal\PluginManagement\JetpackSettings;
+use WCPay\Internal\PluginManagement\StoreLifecycle;
+
 defined( 'ABSPATH' ) || exit;
 
 define( 'WCPAY_PLUGIN_FILE', __FILE__ );
@@ -27,6 +30,8 @@ define( 'WCPAY_MIN_WC_ADMIN_VERSION', '0.23.2' );
 define( 'WCPAY_SUBSCRIPTIONS_ABSPATH', __DIR__ . '/vendor/woocommerce/subscriptions-core/' );
 
 require_once __DIR__ . '/vendor/autoload_packages.php';
+// WC_Payments loads the classes it uses. These two are also here because they are used before it starts:
+// both by other plugins, and WC_Payments_Features by wcpay_init_subscriptions_core() below.
 require_once __DIR__ . '/includes/class-wc-payments-features.php';
 require_once __DIR__ . '/includes/woopay/class-woopay-session.php';
 
@@ -34,9 +39,9 @@ require_once __DIR__ . '/includes/woopay/class-woopay-session.php';
  * Plugin activation hook.
  */
 function wcpay_activated() {
-	// Clear the WC-shared incentives cache.
-	// This way we don't end up with stale incentives that were caller-bound.
-	delete_transient( 'woocommerce_admin_pes_incentive_woopayments_cache' );
+	// The autoloader might not be ready yet during activation.
+	require_once WCPAY_ABSPATH . 'src/Internal/PluginManagement/StoreLifecycle.php';
+	StoreLifecycle::come_back();
 
 	// When WooCommerce Payments is installed and activated from the WooCommerce onboarding wizard (via wc-admin REST request), check if the site is eligible for subscriptions.
 	if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
@@ -58,12 +63,7 @@ function wcpay_activated() {
  * Plugin deactivation hook.
  */
 function wcpay_deactivated() {
-	// Clear the WC-shared incentives cache.
-	// This way we don't end up with stale incentives that were caller-bound.
-	delete_transient( 'woocommerce_admin_pes_incentive_woopayments_cache' );
-
-	require_once WCPAY_ABSPATH . '/includes/class-wc-payments.php';
-	WC_Payments::remove_woo_admin_notes();
+	StoreLifecycle::leave();
 }
 
 register_activation_hook( __FILE__, 'wcpay_activated' );
@@ -83,68 +83,8 @@ function wcpay_jetpack_init() {
 	if ( ! wcpay_check_old_jetpack_version() ) {
 		return;
 	}
-	$connection_version = Automattic\Jetpack\Connection\Package_Version::PACKAGE_VERSION;
 
-	$custom_content = version_compare( $connection_version, '6.1.0', '>' ) ?
-		'wcpay_get_jetpack_idc_custom_content' :
-		wcpay_get_jetpack_idc_custom_content();
-
-	$jetpack_config = new Automattic\Jetpack\Config();
-	$jetpack_config->ensure(
-		'connection',
-		[
-			'slug' => 'woocommerce-payments',
-			'name' => 'WooPayments',
-		]
-	);
-	$jetpack_config->ensure(
-		'identity_crisis',
-		[
-			'slug'          => 'woocommerce-payments',
-			'customContent' => $custom_content,
-			'logo'          => plugins_url( 'assets/images/logo.svg', WCPAY_PLUGIN_FILE ),
-			'admin_page'    => '/wp-admin/admin.php?page=wc-admin',
-			'priority'      => 5,
-		]
-	);
-
-	// When only WooPayments is active, minimize the data to send back to WPCOM, tied to merchant's privacy settings.
-	$jetpack_config->ensure(
-		'sync',
-		array_merge_recursive(
-			\Automattic\Jetpack\Sync\Data_Settings::MUST_SYNC_DATA_SETTINGS,
-			[
-				'jetpack_sync_modules'           =>
-					[
-						'Automattic\Jetpack\Sync\Modules\Full_Sync_Immediately',
-						'Automattic\Jetpack\Sync\Modules\Options',
-						'Automattic\Jetpack\Sync\Modules\Posts',
-						'Automattic\Jetpack\Sync\Modules\Meta',
-					],
-				'jetpack_sync_options_whitelist' =>
-					[
-						'active_plugins',
-						'blogdescription',
-						'blogname',
-						'timezone_string',
-						'gmt_offset',
-					],
-			]
-		)
-	);
-
-	// Trigger the first Jetpack full-sync when updating from old WCPay versions,
-	// which do not have Jetpack Sync package.
-	add_action(
-		'woocommerce_woocommerce_payments_updated',
-		function () {
-			$version_check = version_compare( '3.8.0', get_option( 'woocommerce_woocommerce_payments_version' ), '>' );
-			$method_check  = class_exists( '\Automattic\Jetpack\Sync\Actions' ) && method_exists( \Automattic\Jetpack\Sync\Actions::class, 'do_only_first_initial_sync' );
-			if ( $version_check && $method_check ) {
-				\Automattic\Jetpack\Sync\Actions::do_only_first_initial_sync();
-			}
-		}
-	);
+	JetpackSettings::init();
 }
 // Jetpack's Rest_Authentication needs to be initialized even before plugins_loaded.
 Automattic\Jetpack\Connection\Rest_Authentication::init();
@@ -158,17 +98,14 @@ add_action( 'plugins_loaded', 'wcpay_jetpack_init', 1 );
  */
 function wcpay_init() {
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments.php';
-	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-payment-request-session.php';
-	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-vat-redirect-service.php';
+	require_once WCPAY_ABSPATH . '/includes/plugin-functions.php';
+	require_once WCPAY_ABSPATH . '/includes/plugin-functions-wcpay.php';
 	WC_Payments::init();
-	/**
-	 * Needs to be loaded as soon as possible
-	 * Check https://github.com/Automattic/woocommerce-payments/issues/4759
-	 */
-	\WCPay\WooPay\WooPay_Session::init();
 
-	// init() only acts on product-page express checkout requests: Store API calls with its session nonce header, and its marked receipt URL.
-	( new WC_Payments_Payment_Request_Session() )->init();
+	// The settings class is missing when WooPayments could not start, for example without WooCommerce.
+	if ( is_admin() && current_user_can( 'manage_woocommerce' ) && class_exists( WC_Payments_Admin_Settings::class ) ) {
+		wcpay_get_container()->get( WCPay\Internal\PluginManagement\PluginsScreen::class )->init_hooks();
+	}
 }
 
 // Make sure this is run *after* WooCommerce has a chance to initialize its packages (wc-admin, etc). That is run with priority 10.
@@ -345,116 +282,12 @@ function wcpay_show_old_jetpack_notice() {
 }
 
 /**
- * Get custom texts for Jetpack Identity Crisis (IDC) module.
+ * Get custom texts for Jetpack Identity Crisis (IDC) module. Kept for outside code: WooPayments uses JetpackSettings.
  *
  * @return array
  */
 function wcpay_get_jetpack_idc_custom_content(): array {
-	$custom_content = [
-		'headerText'                => __( 'Safe Mode', 'woocommerce-payments' ),
-		'mainTitle'                 => __( 'Safe Mode activated', 'woocommerce-payments' ),
-		'mainBodyText'              => sprintf(
-			/* translators: %s: WooPayments. */
-			__( 'We’ve detected that you have duplicate sites connected to %s. When Safe Mode is active, payments will not be interrupted. However, some features may not be available until you’ve resolved this issue below. Safe Mode is most frequently activated when you’re transferring your site from one domain to another, or creating a staging site for testing. <safeModeLink>Learn more</safeModeLink>', 'woocommerce-payments' ),
-			'WooPayments'
-		),
-		'migratedTitle'             => sprintf(
-			/* translators: %s: WooPayments. */
-			__( '%s connection successfully transferred', 'woocommerce-payments' ),
-			'WooPayments'
-		),
-		'migratedBodyText'          => sprintf(
-			/* translators: %s: WooPayments. */
-			__( 'Safe Mode has been deactivated and %s is fully functional.', 'woocommerce-payments' ),
-			'WooPayments'
-		),
-		'migrateCardTitle'          => __( 'Transfer connection', 'woocommerce-payments' ),
-		'migrateButtonLabel'        => __( 'Transfer your connection', 'woocommerce-payments' ),
-		'startFreshCardTitle'       => __( 'Create a new connection', 'woocommerce-payments' ),
-		'startFreshButtonLabel'     => __( 'Create a new connection', 'woocommerce-payments' ),
-		'nonAdminTitle'             => __( 'Safe Mode activated', 'woocommerce-payments' ),
-		'nonAdminBodyText'          => sprintf(
-			/* translators: %s: WooPayments. */
-			__( 'We’ve detected that you have duplicate sites connected to %s. When Safe Mode is active, payments will not be interrupted. However, some features may not be available until you’ve resolved this issue below. Safe Mode is most frequently activated when you’re transferring your site from one domain to another, or creating a staging site for testing. A site administrator can resolve this issue. <safeModeLink>Learn more</safeModeLink>', 'woocommerce-payments' ),
-			'WooPayments'
-		),
-		'supportURL'                => 'https://woocommerce.com/document/woopayments/testing-and-troubleshooting/safe-mode/',
-		'adminBarSafeModeLabel'     => sprintf(
-			/* translators: %s: WooPayments. */
-			__( '%s Safe Mode', 'woocommerce-payments' ),
-			'WooPayments'
-		),
-		'stayInSafeModeButtonLabel' => __( 'Stay in Safe Mode', 'woocommerce-payments' ),
-		'dynamicSiteUrlText'        => sprintf(
-			/* translators: %s: WooPayments. */
-			__( "<strong>Notice:</strong> It appears that your 'wp-config.php' file might be using dynamic site URL values. Dynamic site URLs could cause %s to enter Safe Mode. <dynamicSiteUrlSupportLink>Learn how to set a static site URL.</dynamicSiteUrlSupportLink>", 'woocommerce-payments' ),
-			'WooPayments'
-		),
-		'dynamicSiteUrlSupportLink' => 'https://woocommerce.com/document/woopayments/testing-and-troubleshooting/safe-mode/#dynamic-site-urls',
-	];
-
-	$urls = Automattic\Jetpack\Identity_Crisis::get_mismatched_urls();
-	if ( false !== $urls ) {
-		$current_url = untrailingslashit( $urls['current_url'] );
-		$wpcom_url   = untrailingslashit( $urls['wpcom_url'] );
-
-		$custom_content['migrateCardBodyText'] = sprintf(
-			/* translators: %1$s: The current site domain name. %2$s: The original site domain name. Please keep hostname tags in your translation so that they can be formatted properly. %3$s: WooPayments. */
-			__(
-				'Transfer your %3$s connection from <hostname>%2$s</hostname> to this site <hostname>%1$s</hostname>. <hostname>%2$s</hostname> will be disconnected from %3$s.',
-				'woocommerce-payments'
-			),
-			$current_url,
-			$wpcom_url,
-			'WooPayments'
-		);
-
-		// Regular "Start Fresh" card body text - used for non-development sites.
-		$custom_content['startFreshCardBodyText'] = sprintf(
-			/* translators: %1$s: The current site domain name. %2$s: The original site domain name. Please keep hostname tags in your translation so that they can be formatted properly. %3$s: WooPayments. */
-			__(
-				'Create a new connection to %3$s for <hostname>%1$s</hostname>. You’ll have to re-verify your business details to begin accepting payments. Your <hostname>%2$s</hostname> connection will remain as is.',
-				'woocommerce-payments'
-			),
-			$current_url,
-			$wpcom_url,
-			'WooPayments'
-		);
-
-		// Start Fresh card body text when in the development mode.
-		$custom_content['startFreshCardBodyTextDev'] = sprintf(
-			/* translators: %1$s: The current site domain name. %2$s: The original site domain name. %3$s: WooPayments. */
-			__(
-				'<p><strong>Recommended for</strong></p><list><item>development sites</item><item>sites that need access to all %3$s features</item></list><p><strong>Please note</strong> that creating a fresh connection for <hostname>%1$s</hostname> would require restoring the connection on <hostname>%2$s</hostname> if that site is cloned back to production. <safeModeLink>Learn more</safeModeLink>.</p>',
-				'woocommerce-payments'
-			),
-			$current_url,
-			$wpcom_url,
-			'WooPayments'
-		);
-
-		// Safe Mode card body text when in the development mode.
-		$custom_content['safeModeCardBodyText'] = sprintf(
-			/* translators: %s: WooPayments. */
-			__(
-				'<p><strong>Recommended for</strong></p><list><item>short-lived test sites</item><item>sites that will be cloned back to production after testing</item></list><p><strong>Please note</strong> that staying in Safe Mode will cause issues for some %s features such as dispute and refund updates, payment confirmations for local payment methods. <safeModeLink>Learn more</safeModeLink>.</p>',
-				'woocommerce-payments'
-			),
-			'WooPayments'
-		);
-
-		$custom_content['mainBodyTextDev'] = sprintf(
-			/* translators: %1$s: The current site domain name. %2$s: The original site domain name. */
-			__(
-				'<span>Your site is in Safe Mode because <hostname>%1$s</hostname> appears to be a staging or development copy of <hostname>%2$s</hostname>.</span> Two sites that are telling WooPayments they’re the same site. <safeModeLink>Learn more about Safe Mode issues</safeModeLink>.',
-				'woocommerce-payments'
-			),
-			$current_url,
-			$wpcom_url,
-		);
-	}
-
-	return $custom_content;
+	return JetpackSettings::get_safe_mode_text();
 }
 
 /**

@@ -33,7 +33,7 @@ const useNextDepositNoticeState = () => {
 	const setNextDepositNoticeDismissed = () => {
 		setIsDismissed( true );
 		wcpaySettings.isNextDepositNoticeDismissed = true;
-		saveOption( 'wcpay_next_deposit_notice_dismissed', true );
+		void saveOption( 'wcpay_next_deposit_notice_dismissed', true );
 	};
 
 	return {

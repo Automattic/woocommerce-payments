@@ -59,10 +59,10 @@ class WCPay_Multi_Currency_User_Settings_Tests extends WCPAY_UnitTestCase {
 		$this->expectOutputRegex(
 			'/' .
 			'<p class="woocommerce-form-row woocommerce-form-row--first form-row form-row-first">' .
-			'.+<label for="wcpay_selected_currency">Default currency<\/label>' .
-			'.+<select.+name="wcpay_selected_currency"' .
-			'.+<span><em>Select your preferred currency for shopping and payments.<\/em><\/span>' .
-			'.+<div class="clear"><\/div>' .
+			'.*<label for="wcpay_selected_currency">Default currency<\/label>' .
+			'.*<select.*name="wcpay_selected_currency"' .
+			'.*<span><em>Select your preferred currency for shopping and payments.<\/em><\/span>' .
+			'.*<div class="clear"><\/div>' .
 			'/s'
 		);
 	}

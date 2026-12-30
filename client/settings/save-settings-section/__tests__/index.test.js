@@ -6,7 +6,7 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { dispatch, register, select } from '@wordpress/data';
-import { rest } from 'msw';
+import { http, HttpResponse } from 'msw';
 
 /**
  * Internal dependencies
@@ -91,13 +91,12 @@ describe( 'SaveSettingsSection', () => {
 	it( 'focuses the rejected phone field and saves the corrected setting on retry', async () => {
 		const submissions = [];
 		server.use(
-			rest.post( ENDPOINT, async ( request, response, context ) => {
+			http.post( ENDPOINT, async ( { request } ) => {
 				const body = await request.json();
 				submissions.push( body );
 				if ( body.account_business_support_phone === INVALID_PHONE ) {
-					return response(
-						context.status( 400 ),
-						context.json( {
+					return HttpResponse.json(
+						{
 							code: 'wcpay_server_error',
 							message:
 								'Invalid parameter(s): account_business_support_phone',
@@ -115,12 +114,13 @@ describe( 'SaveSettingsSection', () => {
 									},
 								},
 							},
-						} )
+						},
+						{ status: 400 }
 					);
 				}
-				return response(
-					context.json( { data: { payment_method_statuses: {} } } )
-				);
+				return HttpResponse.json( {
+					data: { payment_method_statuses: {} },
+				} );
 			} )
 		);
 		settings.updateAccountBusinessSupportPhone( INVALID_PHONE );

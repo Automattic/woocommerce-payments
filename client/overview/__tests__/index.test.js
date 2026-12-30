@@ -15,11 +15,6 @@ import { overrideProperty } from 'jest-utils/browser-state';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 import OverviewPage from '../';
 
-const settingsMock = {
-	enabled_payment_method_ids: [ 'foo', 'bar' ],
-	is_wcpay_enabled: true,
-};
-
 jest.mock( 'wcpay/embedded-components', () => {
 	return {
 		EmbeddedConnectNotificationBanner: () => (
@@ -36,23 +31,12 @@ jest.mock( '@woocommerce/navigation', () => ( {
 	getHistory: () => mockInputs.history,
 } ) );
 
-jest.mock( '@wordpress/data', () => ( {
-	// Slice stores self-register on import; stub the registration APIs.
-	createReduxStore: jest.fn(),
-	register: jest.fn(),
-	registerStore: jest.fn(),
-	combineReducers: jest.fn(),
-	useDispatch: jest.fn( () => ( { updateOptions: jest.fn() } ) ),
-	dispatch: jest.fn( () => ( {
-		setIsMatching: jest.fn(),
-		onLoad: jest.fn(),
-	} ) ),
-	withDispatch: jest.fn( () => jest.fn() ),
-	createRegistryControl: jest.fn(),
-	select: () => ( { getSettings: () => settingsMock } ),
-	withSelect: jest.fn( () => jest.fn() ),
-	useSelect: jest.fn( () => ( { getNotices: jest.fn() } ) ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: jest.fn( () => ( { updateOptions: jest.fn() } ) ),
+		useSelect: jest.fn( () => ( { getNotices: jest.fn() } ) ),
+	} )
+);
 jest.mock( '@wordpress/data-controls' );
 jest.mock( 'wcpay/data/capital', () => ( {
 	useActiveLoanSummary: jest.fn().mockReturnValue( { isLoading: true } ),

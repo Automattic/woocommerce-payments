@@ -18,7 +18,7 @@ import type {
 } from 'wcpay/types/deposits';
 import type { Transaction } from 'wcpay/data/transactions';
 import type * as AccountOverview from 'wcpay/types/account-overview';
-import { STORE_NAME } from './store';
+import { store } from './store';
 
 export const useDeposit = (
 	id: string
@@ -26,7 +26,7 @@ export const useDeposit = (
 	useSelect(
 		( select ) => {
 			const { getDeposit, isResolving, hasFinishedResolution } =
-				select( STORE_NAME );
+				select( store );
 
 			return {
 				deposit: getDeposit( id ),
@@ -56,7 +56,7 @@ export const useDepositIncludesLoan = (
 				};
 			}
 
-			const { getTransactions, isResolving } = select( STORE_NAME );
+			const { getTransactions, isResolving } = select( store );
 			const query = {
 				depositId,
 				page: '1',
@@ -86,7 +86,7 @@ export const useAllDepositsOverviews = (): AccountOverview.OverviewsResponse =>
 			getAllDepositsOverviewsError,
 			isResolving,
 			hasFinishedResolution,
-		} = select( STORE_NAME );
+		} = select( store );
 
 		return {
 			overviews: getAllDepositsOverviews(),
@@ -117,7 +117,7 @@ export const useDeposits = ( {
 				getDepositsCount,
 				getDepositQueryError,
 				isResolving,
-			} = select( STORE_NAME );
+			} = select( store );
 
 			const query = {
 				paged: Number.isNaN( parseInt( paged ?? '', 10 ) )
@@ -174,7 +174,7 @@ export const useDepositsSummary = ( {
 }: Query ): DepositsSummaryCache => {
 	return useSelect(
 		( select ) => {
-			const { getDepositsSummary, isResolving } = select( STORE_NAME );
+			const { getDepositsSummary, isResolving } = select( store );
 
 			const query = {
 				match,
@@ -207,14 +207,14 @@ export const useInstantDeposit = (
 	currency: string
 ): { inProgress: boolean; submit: () => void; deposit: unknown } => {
 	const { deposit, inProgress } = useSelect( ( select ) => {
-		const { getInstantDeposit, isResolving } = select( STORE_NAME );
+		const { getInstantDeposit, isResolving } = select( store );
 
 		return {
 			deposit: getInstantDeposit( [ currency ] ),
 			inProgress: isResolving( 'getInstantDeposit', [ currency ] ),
 		};
 	} );
-	const { submitInstantDeposit } = useDispatch( STORE_NAME );
+	const { submitInstantDeposit } = useDispatch( store );
 	const submit = () => submitInstantDeposit( currency );
 
 	return { deposit, inProgress, submit };

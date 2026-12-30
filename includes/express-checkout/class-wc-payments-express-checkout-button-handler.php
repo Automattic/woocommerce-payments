@@ -14,6 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\Assets\AssetDataRegistry;
 use WCPay\Fraud_Prevention\Fraud_Prevention_Service;
+use WCPay\Internal\PluginManagement\AssetLocator;
 
 /**
  * WC_Payments_Express_Checkout_Button_Handler class.
@@ -322,7 +323,7 @@ class WC_Payments_Express_Checkout_Button_Handler {
 
 		WC_Payments_Utils::register_style(
 			'WCPAY_EXPRESS_CHECKOUT_ECE',
-			plugins_url( 'dist/express-checkout.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'dist/express-checkout.css' ),
 			[],
 			WC_Payments::get_file_version( 'dist/express-checkout.css' )
 		);
