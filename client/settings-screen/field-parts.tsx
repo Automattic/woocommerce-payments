@@ -23,7 +23,6 @@ import {
 import {
 	BorderRadiusControl,
 	isWooPayGlobalThemeSupportEligible,
-	StoreLogoControl,
 	WooPayCheckoutPreview,
 	WooPayGlobalThemeSupportControl,
 } from './express-checkout-controls';
@@ -35,6 +34,7 @@ import {
 	StripeBillingField,
 } from './main-page-controls';
 import { EditProps, Settings, isTestAccount, isTestModeLocked } from './shared';
+import { StoreLogoControl } from './store-logo-control';
 import TestAccountNotice from './test-account-notice';
 import { CardDescription } from './card-description';
 import { FraudRules, getRulesError, ShopperIPSource } from './fraud-rules';
