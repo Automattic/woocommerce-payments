@@ -29,18 +29,68 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 		remove_all_filters( self::WRITE_FILTER );
 		remove_filter( 'woocommerce_ability_definition_classes', [ AbilitiesRegistrar::class, 'append_classes' ] );
 		AbilitiesRegistrar::init();
+		$GLOBALS['wp_rest_server'] = null;
 		wp_set_current_user( 0 );
 		parent::tear_down();
 	}
 
 	public function test_registers_only_read_abilities_by_default(): void {
 		$names = $this->get_enabled_ability_names();
-		$this->assertCount( 18, $names );
+		$this->assertCount( 17, $names );
 		$this->assertContains( 'woocommerce-payments/get-transactions', $names );
+		$this->assertContains( 'woocommerce-payments/get-fees-summary', $names );
+		$this->assertNotContains( 'woocommerce-payments/get-balance', $names, 'The balance belongs to the Reports area, which is off by default.' );
 		$this->assertNotContains( 'woocommerce-payments/refund-charge', $names );
 		$this->assertNotContains( 'woocommerce-payments/submit-dispute-evidence', $names );
 		$this->assertNotContains( 'woocommerce-payments/accept-dispute', $names );
 		$this->assertNotContains( 'woocommerce-payments/upload-dispute-evidence-file', $names );
+	}
+
+	/**
+	 * Some REST routes exist only while a feature is on. An ability that is offered without its route answers every call with an error.
+	 *
+	 * @dataProvider provider_reports_area
+	 */
+	public function test_every_offered_ability_reaches_its_route( string $reports_area_flag ): void {
+		update_option( \WC_Payments_Features::REPORTS_AREA_FLAG_NAME, $reports_area_flag );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$GLOBALS['wp_rest_server'] = null;
+
+		// Stands in for the callback of a route, after the route was found and has accepted the request.
+		add_filter(
+			'rest_dispatch_request',
+			static function () {
+				return new \WP_REST_Response( [ 'data' => [] ], 200 );
+			}
+		);
+
+		$errors = [];
+		foreach ( AbilitiesRegistrar::append_classes( [] ) as $ability_class ) {
+			$result = $ability_class::execute(
+				[
+					'dispute_id'        => 'dp_123',
+					'charge_id'         => 'ch_123',
+					'payment_intent_id' => 'pi_123',
+					'intention_id'      => 'pi_123',
+					'status'            => 'review',
+					'date_start'        => '2026-12-01T00:00:00',
+					'date_end'          => '2026-12-28T23:59:59',
+					'currency'          => 'usd',
+				]
+			);
+			if ( is_wp_error( $result ) ) {
+				$errors[ $ability_class::get_name() ] = $result->get_error_code();
+			}
+		}
+
+		$this->assertSame( [], $errors );
+	}
+
+	public function provider_reports_area(): array {
+		return [
+			'the Reports area is off' => [ '0' ],
+			'the Reports area is on'  => [ '1' ],
+		];
 	}
 
 	public function test_init_wires_filter_by_default_when_loader_present(): void {
@@ -122,14 +172,14 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_append_classes_ignores_non_array_input(): void {
-		$this->assertCount( 18, AbilitiesRegistrar::append_classes( null ) );
+		$this->assertCount( 17, AbilitiesRegistrar::append_classes( null ) );
 	}
 
 	public function test_write_filter_adds_write_abilities(): void {
 		add_filter( self::WRITE_FILTER, '__return_true' );
 
 		$names = $this->get_enabled_ability_names();
-		$this->assertCount( 22, $names );
+		$this->assertCount( 21, $names );
 		$this->assertContains( 'woocommerce-payments/get-transactions', $names );
 		$this->assertContains( 'woocommerce-payments/refund-charge', $names );
 		$this->assertContains( 'woocommerce-payments/submit-dispute-evidence', $names );
@@ -151,7 +201,7 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 		add_filter( self::READ_FILTER, '__return_true' );
 
 		$names = $this->get_enabled_ability_names();
-		$this->assertCount( 18, $names );
+		$this->assertCount( 17, $names );
 		$this->assertNotContains( 'woocommerce-payments/refund-charge', $names );
 	}
 
@@ -161,7 +211,7 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 	public function test_read_filter_non_false_value_keeps_read_abilities(): void {
 		add_filter( self::READ_FILTER, '__return_zero' );
 
-		$this->assertCount( 18, $this->get_enabled_ability_names() );
+		$this->assertCount( 17, $this->get_enabled_ability_names() );
 	}
 
 	/**
@@ -173,7 +223,7 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 		add_filter( self::WRITE_FILTER, '__return_true' );
 
 		$names = $this->get_enabled_ability_names();
-		$this->assertCount( 22, $names );
+		$this->assertCount( 21, $names );
 		$this->assertContains( 'woocommerce-payments/get-transactions', $names );
 		$this->assertContains( 'woocommerce-payments/refund-charge', $names );
 	}
@@ -383,6 +433,7 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 
 	public function test_append_classes_returns_all_ability_classes_when_writes_enabled(): void {
 		add_filter( self::WRITE_FILTER, '__return_true' );
+		update_option( \WC_Payments_Features::REPORTS_AREA_FLAG_NAME, '1' );
 
 		$expected = $this->get_all_ability_classes();
 		$this->assertCount( 22, $expected, 'READ_ABILITY_CLASSES and WRITE_ABILITY_CLASSES should contain all registered abilities.' );

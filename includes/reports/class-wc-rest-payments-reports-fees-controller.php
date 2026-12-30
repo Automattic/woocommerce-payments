@@ -44,6 +44,20 @@ class WC_REST_Payments_Reports_Fees_Controller extends WC_REST_Payments_Reports_
 	 * Configure REST API routes.
 	 */
 	public function register_routes() {
+		// The `get-fees-summary` ability is offered on every store. Its totals are those of the transactions summary, which no flag guards.
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/summary',
+			[
+				[
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => [ $this, 'get_fees_summary' ],
+					'permission_callback' => [ $this, 'check_permission' ],
+					'args'                => $this->get_collection_params(),
+				],
+			]
+		);
+
 		if ( ! WC_Payments_Features::is_reports_area_enabled() ) {
 			return;
 		}
@@ -59,19 +73,6 @@ class WC_REST_Payments_Reports_Fees_Controller extends WC_REST_Payments_Reports_
 					'args'                => $this->get_collection_params(),
 				],
 				'schema' => [ $this, 'get_item_schema' ],
-			]
-		);
-
-		register_rest_route(
-			$this->namespace,
-			'/' . $this->rest_base . '/summary',
-			[
-				[
-					'methods'             => WP_REST_Server::READABLE,
-					'callback'            => [ $this, 'get_fees_summary' ],
-					'permission_callback' => [ $this, 'check_permission' ],
-					'args'                => $this->get_collection_params(),
-				],
 			]
 		);
 

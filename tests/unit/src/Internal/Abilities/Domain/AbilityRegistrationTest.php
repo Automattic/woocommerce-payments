@@ -34,6 +34,7 @@ class AbilityRegistrationTest extends WCPAY_UnitTestCase {
 
 	public function test_append_classes_preserves_existing_entries_and_adds_every_ability(): void {
 		add_filter( 'woocommerce_payments_write_abilities_enabled', '__return_true' );
+		update_option( \WC_Payments_Features::REPORTS_AREA_FLAG_NAME, '1' );
 
 		$caller   = [ '\\Some\\Other\\Class', '\\Another\\Extension\\Class' ];
 		$appended = AbilitiesRegistrar::append_classes( $caller );
@@ -50,6 +51,7 @@ class AbilityRegistrationTest extends WCPAY_UnitTestCase {
 
 		$caller = [ '\\Some\\Other\\Class', '\\Another\\Extension\\Class' ];
 		add_filter( 'woocommerce_payments_write_abilities_enabled', '__return_true' );
+		update_option( \WC_Payments_Features::REPORTS_AREA_FLAG_NAME, '1' );
 		AbilitiesRegistrar::init();
 
 		// WooCommerce consumes the class list returned by this filter.
