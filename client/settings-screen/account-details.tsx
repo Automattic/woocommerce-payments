@@ -54,7 +54,6 @@ const DetailRow = ( {
  */
 export const AccountDetails = () => {
 	const [ copied, setCopied ] = useState( false );
-	// Each copy restarts the time the check icon shows.
 	const resetCopied = useDebounce( setCopied, 2000 );
 	const accountStatus = wcpaySettings.accountStatus as
 		| ( typeof wcpaySettings.accountStatus & {

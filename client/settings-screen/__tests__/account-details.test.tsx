@@ -15,7 +15,6 @@ jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 
 const accountId = 'acct_123456';
 
-/** The path of an icon from `@wordpress/icons`, to tell which one a button shows. */
 const iconPath = ( icon: React.ReactElement ) =>
 	( icon.props as { children: React.ReactElement< { d: string } > } ).children
 		.props.d;

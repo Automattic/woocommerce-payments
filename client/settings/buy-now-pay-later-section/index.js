@@ -34,13 +34,11 @@ export const BuyNowPayLaterMethodsDescription = () => (
 	</>
 );
 
-/** The IDs of the available buy now, pay later payment methods. */
 export const useBuyNowPayLaterMethodIds = () =>
 	useGetAvailablePaymentMethodIds().filter(
 		( id ) => methodsConfiguration[ id ]?.allows_pay_later
 	);
 
-/** The list of buy now, pay later methods. Callers render it only when there are methods. */
 export const BuyNowPayLaterControl = ( { methodIds } ) => {
 	return (
 		<LoadableSettingsSection numLines={ 30 }>

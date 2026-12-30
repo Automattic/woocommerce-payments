@@ -36,7 +36,6 @@ import {
 } from './main-page-controls';
 import { EditProps, Settings, isTestAccount, isTestModeLocked } from './shared';
 import TestAccountNotice from './test-account-notice';
-// Shown by read-only fields, since DataForm card descriptions can only be text.
 import { CardDescription } from './card-description';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { FraudRules, getRulesError, ShopperIPSource } from './fraud-rules';
@@ -266,24 +265,22 @@ const AccountStatusNotice = () => {
 	const overviewUrl = wcpaySettingsScreenConfig.overviewUrl;
 	return (
 		<InlineNotice status={ notice.status } isDismissible={ false } icon>
-			<Stack direction="column" gap="md">
+			<Stack direction="column" gap="md" align="start">
 				<Stack direction="column" gap="xs">
 					<strong>{ notice.title }</strong>
 					<Text render={ <p /> }>{ notice.message }</Text>
 				</Stack>
 				{ overviewUrl && (
-					<Stack direction="row" gap="md" align="center" wrap="wrap">
-						<Button
-							variant="secondary"
-							size="compact"
-							href={ overviewUrl }
-						>
-							{ __(
-								'View payments overview',
-								'woocommerce-payments'
-							) }
-						</Button>
-					</Stack>
+					<Button
+						variant="secondary"
+						size="compact"
+						href={ overviewUrl }
+					>
+						{ __(
+							'View payments overview',
+							'woocommerce-payments'
+						) }
+					</Button>
 				) }
 			</Stack>
 		</InlineNotice>
@@ -380,7 +377,7 @@ const PayoutBankAccount = () => {
 
 	return (
 		<Stack direction="column" gap="xs">
-			<Text variant="body-md" render={ <p /> }>
+			<Text variant="heading-md" render={ <p /> }>
 				{ __( 'Manage your bank account', 'woocommerce-payments' ) }
 			</Text>
 			{ hasErroredExternalAccount ? (
@@ -407,6 +404,7 @@ const PayoutBankAccount = () => {
 		</Stack>
 	);
 };
+
 const getCardDescriptions = (): Record< string, FieldParts > => ( {
 	fraud_protection_description: {
 		render: () => (
@@ -658,7 +656,6 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 	...getExpressCheckoutParts(),
 	...getExpressCheckoutLocations(),
 	is_test_mode_enabled: {
-		// Test accounts and development mode set the mode, so merchants can't switch it.
 		isDisabled: ( { item } ) => isTestModeLocked( item ),
 		render: ConnectionStatusBadge,
 		Edit: ConnectionDetails,

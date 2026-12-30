@@ -5,7 +5,6 @@ import React from 'react';
 import { ExternalLink } from '@wordpress/components';
 import { Text } from '@wordpress/ui';
 
-/** A card or tab description in muted text, with an optional link to the documentation. */
 export const CardDescription = ( {
 	text,
 	link,

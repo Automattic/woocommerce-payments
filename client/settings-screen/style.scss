@@ -43,7 +43,6 @@
 		display: contents;
 	}
 
-	// The rows keep their desktop layout at every width, so the desktop label shows instead of the mobile one.
 	.payment-method-item__label--mobile {
 		display: none;
 	}
@@ -198,7 +197,6 @@
 			margin-block: 0;
 		}
 
-		// Styled like the screen's other card titles, which use `Text` `heading-lg`.
 		> h4 {
 			order: -2;
 			margin-block-end: var( --wpds-dimension-gap-sm );
@@ -250,7 +248,7 @@
 
 .wcpay-settings-screen__item-group-row {
 	margin: 0;
-	padding-block: var( --wpds-dimension-padding-lg );
+	padding-block: var( --wpds-dimension-padding-md, 12px );
 
 	&:first-child {
 		padding-block-start: 0;
@@ -275,6 +273,11 @@
 	max-width: 100%;
 	min-width: 0;
 	overflow-wrap: anywhere;
+}
+
+.wcpay-settings-screen__connection-action {
+	flex-shrink: 0;
+	white-space: normal;
 }
 
 .wcpay-settings-screen__email-confirm,

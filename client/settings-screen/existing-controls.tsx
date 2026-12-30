@@ -126,7 +126,6 @@ const getMethodTabs = ( hasBuyNowPayLater: boolean ) => [
 
 const learnMore = () => __( 'Learn more', 'woocommerce-payments' );
 
-/** The method lists, in tabs. The buy now, pay later tab shows only when one of those methods is available. */
 const MethodTabs = ( {
 	handleLinkClick,
 }: {
@@ -214,7 +213,6 @@ const MethodTabs = ( {
 	);
 };
 
-/** The payment method, buy now pay later and express checkout lists, in tabs inside the Payment methods card. */
 export const PaymentMethods = ( { onChange }: EditProps ) => {
 	const { handleLinkClick, dialog } = useMainPageNavigation();
 	return (
