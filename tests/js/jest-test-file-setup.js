@@ -6,6 +6,11 @@
 import { setLocaleData } from '@wordpress/i18n';
 import { TextDecoder, TextEncoder } from 'util';
 
+/**
+ * Internal dependencies
+ */
+import { createSiteTimezoneSetter } from './utilities/site-timezone';
+
 // Set up `wp.*` aliases.  Doing this because any tests importing wp stuff will
 // likely run into this.
 global.wp = {
@@ -129,6 +134,10 @@ global.ResizeObserver = jest.fn().mockImplementation( () => ( {
 	unobserve: jest.fn(),
 	disconnect: jest.fn(),
 } ) );
+
+// Expected dates in the tests are for a site in New York, like the process timezone in jest-global-setup.js.
+// With no site timezone set, @wordpress/date uses the process timezone or UTC, depending on its version.
+createSiteTimezoneSetter()( { offset: -5, string: 'America/New_York' } );
 
 // Mock the tracks module to avoid the need to mock wcpaySettings in every test.
 jest.mock( 'tracks', () => ( {

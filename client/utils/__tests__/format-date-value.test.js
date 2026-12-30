@@ -113,7 +113,8 @@ describe( 'formatDateValue', () => {
 			const isolatedMoment = jest.requireActual( 'moment-timezone' );
 			const {
 				dateI18n,
-				__experimentalGetSettings: getLocalizedSettings,
+				getSettings,
+				__experimentalGetSettings,
 				setSettings: setLocalizedSettings,
 			} = jest.requireActual( '@wordpress/date' );
 			const { formatDateValue: formatLocalizedDateValue } =
@@ -121,7 +122,7 @@ describe( 'formatDateValue', () => {
 			jest.requireActual( 'moment/locale/ar' );
 			isolatedMoment.locale( 'en' );
 
-			const settings = getLocalizedSettings();
+			const settings = ( getSettings || __experimentalGetSettings )();
 			setLocalizedSettings( {
 				...settings,
 				l10n: { ...settings.l10n, locale: 'ar' },

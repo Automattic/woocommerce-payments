@@ -594,7 +594,7 @@ class SettingsScreenService {
 			wp_enqueue_script( self::SCRIPT_HANDLE );
 
 			/**
-			 * Adds the account data and styles the existing settings controls need.
+			 * Adds the account data the existing settings controls need.
 			 *
 			 * @since 11.4.0
 			 *
@@ -607,7 +607,8 @@ class SettingsScreenService {
 			WC_Payments_Utils::enqueue_style(
 				self::SCRIPT_HANDLE,
 				AssetLocator::get_url( 'dist/settings-screen.css' ),
-				[ 'WCPAY_ADMIN_SETTINGS' ],
+				// The reused classic controls include WooCommerce components, such as the fraud rules' amount inputs.
+				[ 'wc-components' ],
 				WC_Payments::get_file_version( 'dist/settings-screen.css' ),
 				'all'
 			);
