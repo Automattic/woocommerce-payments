@@ -33,6 +33,11 @@ class GetDeposits extends AbstractWCPayAbility implements AbilityDefinition {
 	private const MAX_PER_PAGE     = 100;
 
 	/**
+	 * Same as DepositStatus in client/types/deposits.d.ts.
+	 */
+	public const STATUSES = [ 'paid', 'pending', 'in_transit', 'canceled', 'failed' ];
+
+	/**
 	 * Return the ability name.
 	 *
 	 * @return string
@@ -51,10 +56,13 @@ class GetDeposits extends AbstractWCPayAbility implements AbilityDefinition {
 			'match'             => [ 'type' => 'string' ],
 			'store_currency_is' => [ 'type' => 'string' ],
 			'status_is'         => [
-				'type'        => 'string',
-				'description' => 'Payout status (paid|pending|in_transit|canceled|failed).',
+				'type' => 'string',
+				'enum' => self::STATUSES,
 			],
-			'status_is_not'     => [ 'type' => 'string' ],
+			'status_is_not'     => [
+				'type' => 'string',
+				'enum' => self::STATUSES,
+			],
 			'orderby'           => [ 'type' => 'string' ],
 			'order'             => [
 				'type' => 'string',

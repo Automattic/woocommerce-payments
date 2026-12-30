@@ -54,10 +54,13 @@ class GetDepositsSummary extends AbstractWCPayAbility implements AbilityDefiniti
 					'match'             => [ 'type' => 'string' ],
 					'store_currency_is' => [ 'type' => 'string' ],
 					'status_is'         => [
-						'type'        => 'string',
-						'description' => 'Payout status (paid|pending|in_transit|canceled|failed).',
+						'type' => 'string',
+						'enum' => GetDeposits::STATUSES,
 					],
-					'status_is_not'     => [ 'type' => 'string' ],
+					'status_is_not'     => [
+						'type' => 'string',
+						'enum' => GetDeposits::STATUSES,
+					],
 				],
 				'additionalProperties' => false,
 			],

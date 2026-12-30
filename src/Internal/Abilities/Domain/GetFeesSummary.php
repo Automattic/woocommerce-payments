@@ -47,9 +47,16 @@ class GetFeesSummary extends AbstractWCPayAbility implements AbilityDefinition {
 				'type'                 => 'object',
 				'default'              => (object) [],
 				'properties'           => self::get_date_filter_properties() + [
-					'match'               => [ 'type' => 'string' ],
+					// With "any", the fixed filter by fee type would let every payment in.
+					'match'               => [
+						'type' => 'string',
+						'enum' => [ 'all' ],
+					],
 					'deposit_id'          => [ 'type' => 'string' ],
-					'payment_method_type' => [ 'type' => 'string' ],
+					'payment_method_type' => [
+						'type'        => 'string',
+						'description' => __( 'Card network or payment method, for example visa or sepa_debit, or several with commas. "card" finds nothing. The sources in get-transactions-summary are the ones this store has.', 'woocommerce-payments' ),
+					],
 				],
 				'additionalProperties' => false,
 			],

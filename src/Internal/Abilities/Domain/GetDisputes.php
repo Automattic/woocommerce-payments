@@ -28,6 +28,11 @@ class GetDisputes extends AbstractWCPayAbility implements AbilityDefinition {
 	private const MAX_PER_PAGE     = 100;
 
 	/**
+	 * Same as DisputeStatus in client/types/disputes.d.ts.
+	 */
+	public const STATUSES = [ 'warning_needs_response', 'warning_under_review', 'warning_closed', 'needs_response', 'under_review', 'charge_refunded', 'won', 'lost' ];
+
+	/**
 	 * Return the ability name.
 	 *
 	 * @return string
@@ -46,14 +51,21 @@ class GetDisputes extends AbstractWCPayAbility implements AbilityDefinition {
 			'match'             => [ 'type' => 'string' ],
 			'store_currency_is' => [ 'type' => 'string' ],
 			'search'            => [
-				'type'  => 'array',
-				'items' => [ 'type' => 'string' ],
+				'type'        => 'array',
+				'items'       => [
+					'type' => 'string',
+					'enum' => self::STATUSES,
+				],
+				'description' => __( 'Finds disputes with any of these statuses. It takes no customer and no order; the list of disputes names both.', 'woocommerce-payments' ),
 			],
 			'status_is'         => [
-				'type'        => 'string',
-				'description' => 'Dispute status (warning_needs_response|needs_response|under_review|won|lost|warning_under_review|warning_closed).',
+				'type' => 'string',
+				'enum' => self::STATUSES,
 			],
-			'status_is_not'     => [ 'type' => 'string' ],
+			'status_is_not'     => [
+				'type' => 'string',
+				'enum' => self::STATUSES,
+			],
 			'orderby'           => [ 'type' => 'string' ],
 			'order'             => [
 				'type' => 'string',
