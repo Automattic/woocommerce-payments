@@ -1,9 +1,4 @@
 /**
- * External dependencies
- */
-import 'whatwg-fetch';
-
-/**
  * Internal dependencies
  */
 import { server } from './utilities/msw-server';
