@@ -2,9 +2,9 @@ export default {
 	arzte_und_apotheker_bank: 'Ärzte- und Apothekerbank',
 	austrian_anadi_bank_ag: 'Austrian Anadi Bank AG',
 	bank_austria: 'Bank Austria',
-	bankhaus_carl_spangler: 'Bankhaus Carl Spängler &amp; Co.AG',
+	bankhaus_carl_spangler: 'Bankhaus Carl Spängler & Co.AG',
 	bankhaus_schelhammer_und_schattera_ag:
-		'Bankhaus Schelhammer &amp; Schattera AG',
+		'Bankhaus Schelhammer & Schattera AG',
 	bawag_psk_ag: 'BAWAG P.S.K. AG',
 	bks_bank_ag: 'BKS Bank AG',
 	brull_kallmus_bank_ag: 'Brüll Kallmus Bank AG',
