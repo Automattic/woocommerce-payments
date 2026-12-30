@@ -16,6 +16,7 @@ Please be mindful of adding packages to `lib`, as they will both live in git, re
 - Navigate to this directory `lib`.
 - Modify `extra.mozart.packages` within `composer.json`, adding the new package.
 - Require the package through Composer (ex. `composer require --dev provider/package`).
+- Add the package's license text to `THIRD-PARTY-NOTICES.txt`.
 - Open a PR, and commit the result.
 
 ## Updating packages
