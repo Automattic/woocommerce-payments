@@ -32,6 +32,9 @@ export const recordEvent = (
 	eventName: MerchantEvent,
 	eventProperties: Record< string, unknown > = {}
 ): void => {
+	if ( window.wcpayTracksRuntime ) {
+		eventProperties.wcpay_runtime = window.wcpayTracksRuntime;
+	}
 	// TODO: Load these properties in a new script to ensure it's available everywhere.
 	// wcpaySettings is not available outside of WCPay pages.
 	if ( window.wcpaySettings ) {

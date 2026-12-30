@@ -12,6 +12,7 @@ use Jetpack_Tracks_Event;
 use WC_Payments;
 use WC_Payments_Features;
 use WCPay\Constants\Country_Code;
+use WCPay\Internal\Service\TracksRuntimeService;
 use WP_Error;
 
 defined( 'ABSPATH' ) || exit; // block direct access.
@@ -308,7 +309,7 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 		 *
 		 * @param bool $enabled Whether shopper tracking is enabled.
 		 */
-		if ( ! apply_filters( 'wcpay_shopper_tracking_enabled', 'no' !== get_option( 'woocommerce_allow_tracking', '' ) ) ) {
+		if ( ! apply_filters( 'wcpay_shopper_tracking_enabled', 'yes' === get_option( 'woocommerce_allow_tracking' ) ) ) {
 			return false;
 		}
 
@@ -451,6 +452,8 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 		// Add event property for test mode vs. live mode events.
 		$properties['test_mode']     = WC_Payments::mode()->is_test() ? 1 : 0;
 		$properties['wcpay_version'] = WCPAY_VERSION_NUMBER;
+
+		$properties[ TracksRuntimeService::PROPERTY ] = TracksRuntimeService::RUNTIME;
 
 		// Add client's user agent to the event properties.
 		if ( ! empty( $_SERVER['HTTP_USER_AGENT'] ) ) {
