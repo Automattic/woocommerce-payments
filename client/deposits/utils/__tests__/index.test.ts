@@ -14,15 +14,6 @@ declare const global: {
 	};
 };
 
-// Mock dateI18n
-jest.mock( '@wordpress/date', () => ( {
-	dateI18n: jest.fn( ( format, date ) => {
-		return jest
-			.requireActual( '@wordpress/date' )
-			.dateI18n( format, date, 'UTC' ); // Ensure UTC is used
-	} ),
-} ) );
-
 describe( 'Deposits Overview Utils / getDepositDate', () => {
 	let incomingSettings: typeof global.wcpaySettings;
 

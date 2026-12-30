@@ -28,7 +28,6 @@ const currencyNames = {
 export const formatCurrencyName = ( currencyCode ) =>
 	currencyNames[ currencyCode.toLowerCase() ] || currencyCode.toUpperCase();
 
-/* eslint-disable valid-jsdoc */
 /**
  * Gets wc-admin Currency for the given currency code
  *
@@ -66,7 +65,6 @@ export const getCurrency = ( currencyCode, baseCurrencyCode = null ) => {
 	}
 	return null;
 };
-/* eslint-enable valid-jsdoc */
 
 /**
  * Gets wc-admin currency for the given currency code. Unlike `getCurrency`, this function

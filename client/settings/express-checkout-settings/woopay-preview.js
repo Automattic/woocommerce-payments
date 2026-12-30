@@ -16,6 +16,7 @@ import WoopayLogoImage from 'assets/images/woopay-preview-logo.svg?asset';
 import PaymentCardsImage from 'assets/images/woopay-preview-payment-cards.svg?asset';
 
 import { getCardBorderColor } from './color-utils';
+import './woopay-preview.scss';
 
 /**
  * Derives inline style objects from a WooPay appearance object.
