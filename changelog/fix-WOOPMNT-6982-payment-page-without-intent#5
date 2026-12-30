@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show the amount, date, status, customer and order of a payment that has no charge yet, such as a voucher that waits for its payment.
