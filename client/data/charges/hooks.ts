@@ -3,7 +3,7 @@
  * External dependencies
  */
 import { SelectorMap, useSelect } from '@wordpress/data';
-import { STORE_NAME } from './store';
+import { store } from './store';
 import { ChargeResponse } from './types';
 
 export const getChargeData = (
@@ -25,7 +25,7 @@ export const getChargeData = (
 export const useCharge = ( chargeId: string ): ChargeResponse =>
 	useSelect(
 		( select ) => {
-			const selectors = select( STORE_NAME );
+			const selectors = select( store );
 
 			return getChargeData( chargeId, selectors );
 		},
@@ -40,7 +40,7 @@ export const useChargeFromOrder = ( orderId: string ): ChargeResponse =>
 				isResolving,
 				getChargeFromOrderError,
 				hasFinishedResolution,
-			} = select( STORE_NAME );
+			} = select( store );
 
 			return {
 				data: getChargeFromOrder( orderId ),

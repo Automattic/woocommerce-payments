@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Record usage events only when the store has allowed WooCommerce usage tracking.

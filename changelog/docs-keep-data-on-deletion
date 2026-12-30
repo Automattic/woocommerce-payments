@@ -1,0 +1,5 @@
+Significance: patch
+Type: dev
+Comment: Add a rule for agents and contributors that the plugin keeps its data when it is deleted.
+
+
