@@ -154,6 +154,8 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		add_action( 'updated_option', [ $this, 'possibly_update_wcpay_account_locale' ], 10, 3 );
 		// If the fetch fails, the store keeps its saved account data and stays connected.
 		add_action( 'woocommerce_woocommerce_payments_updated', [ $this, 'refresh_cache' ] );
+		// That action doesn't fire on a downgrade. Run after it (`init`, priority 10), so an update fetches the account only once.
+		add_action( 'init', [ $this, 'maybe_refresh_cache_after_version_change' ], 11 );
 		// Hook into the recurring store setup sync action and do the store setup sync.
 		add_action( self::STORE_SETUP_SYNC_ACTION, [ $this, 'store_setup_sync' ] );
 		// Also do a store setup sync when the client is updated to a new version.
@@ -172,6 +174,22 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	 */
 	public function refresh_cache(): void {
 		$this->refresh_account_data();
+	}
+
+	/**
+	 * Refreshes the saved account data if another plugin version saved it, as after a downgrade.
+	 */
+	public function maybe_refresh_cache_after_version_change(): void {
+		$cache_contents = get_option( Database_Cache::ACCOUNT_KEY );
+		if ( ! is_array( $cache_contents ) || WCPAY_VERSION_NUMBER === ( $cache_contents['version'] ?? null ) ) {
+			return;
+		}
+
+		// Save the version first, and fetch only if that worked. Otherwise every request would fetch the account.
+		$cache_contents['version'] = WCPAY_VERSION_NUMBER;
+		if ( update_option( Database_Cache::ACCOUNT_KEY, $cache_contents, false ) ) {
+			$this->refresh_cache();
+		}
 	}
 
 	/**

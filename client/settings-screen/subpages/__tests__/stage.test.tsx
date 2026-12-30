@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { speak } from '@wordpress/a11y';
 
@@ -684,5 +684,41 @@ describe( 'SubPageStage', () => {
 					( region ) => region.textContent === 'Loading settings…'
 				)
 		).toBe( true );
+	} );
+
+	it( 'disables Save while a field is busy and remounts the form on Discard', async () => {
+		const originalScreen = window.wcpaySettingsScreen;
+		window.wcpaySettingsScreen = { fieldParts: {} };
+		makeReady( true );
+
+		try {
+			render( <Stage /> );
+			const saveButton = await screen.findByRole( 'button', {
+				name: 'Save changes',
+			} );
+			const initialForm = screen.getByTestId( 'subpage-dataform' );
+			expect( saveButton ).not.toHaveAttribute( 'aria-disabled', 'true' );
+
+			act( () => {
+				window.wcpaySettingsScreen?.setSubpageBusy?.( true );
+			} );
+			expect( saveButton ).toHaveAttribute( 'aria-disabled', 'true' );
+			await userEvent.click( saveButton );
+			expect( entityRecordState.save ).not.toHaveBeenCalled();
+
+			act( () => {
+				window.wcpaySettingsScreen?.setSubpageBusy?.( false );
+			} );
+			expect( saveButton ).not.toHaveAttribute( 'aria-disabled', 'true' );
+
+			await userEvent.click(
+				screen.getByRole( 'button', { name: 'Discard changes' } )
+			);
+			expect( screen.getByTestId( 'subpage-dataform' ) ).not.toBe(
+				initialForm
+			);
+		} finally {
+			window.wcpaySettingsScreen = originalScreen;
+		}
 	} );
 } );
