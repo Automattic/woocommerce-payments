@@ -40,7 +40,7 @@ class GetTransactionsSummary extends AbstractWCPayAbility implements AbilityDefi
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get transactions summary', 'woocommerce-payments' ),
-			'description'         => __( 'Return aggregate counts and totals for a transactions filter. Answers \'how many transactions / how much volume in this window?\' without paging the list.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
+			'description'         => __( 'Return aggregate counts and totals for a transactions filter. Answers \'how many transactions / how much volume in this window?\' without paging the list. With several currencies, the totals and currency are null; use totals_by_currency.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',
@@ -85,6 +85,6 @@ class GetTransactionsSummary extends AbstractWCPayAbility implements AbilityDefi
 	 * @return array|\WP_Error
 	 */
 	public static function execute( $input = null ) {
-		return AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/transactions/summary', self::read_date_filters( $input ) );
+		return self::match_totals_to_currency( AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/transactions/summary', self::read_date_filters( $input ) ) );
 	}
 }

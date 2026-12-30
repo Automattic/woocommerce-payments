@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop adding up different currencies in the summaries of transactions, fees and payouts for AI agents, and give the totals of each currency.

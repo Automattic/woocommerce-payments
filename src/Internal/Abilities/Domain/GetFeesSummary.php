@@ -41,7 +41,7 @@ class GetFeesSummary extends AbstractWCPayAbility implements AbilityDefinition {
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get processing-fee summary', 'woocommerce-payments' ),
-			'description'         => __( 'Return aggregate processing-fee totals (count, fees, net) over a date range. Answers \'how much did I pay in fees this period?\'.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
+			'description'         => __( 'Return aggregate processing-fee totals (count, fees, net) over a date range. Answers \'how much did I pay in fees this period?\'. With several currencies, the totals and currency are null; use totals_by_currency.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',
@@ -87,10 +87,12 @@ class GetFeesSummary extends AbstractWCPayAbility implements AbilityDefinition {
 	public static function execute( $input = null ) {
 		$input = self::read_date_filters( $input );
 
-		return AbilitiesRegistrar::delegate_to_rest_controller(
-			'GET',
-			'/wc/v3/payments/reports/fees/summary',
-			$input
+		return self::match_totals_to_currency(
+			AbilitiesRegistrar::delegate_to_rest_controller(
+				'GET',
+				'/wc/v3/payments/reports/fees/summary',
+				$input
+			)
 		);
 	}
 }
