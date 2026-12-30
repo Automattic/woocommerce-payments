@@ -32,6 +32,17 @@ class PHPUnit_Utils {
 	}
 
 	/**
+	 * The same for a file in tests/fixtures/child-processes, which reads its arguments from `$argv[1]` on.
+	 *
+	 * @param string $file The name of the PHP file to run.
+	 * @param string ...$arguments Arguments for the file.
+	 * @return string Output from the child.
+	 */
+	public static function run_file_in_fresh_process( string $file, string ...$arguments ): string {
+		return self::run_in_fresh_process( 'array_shift( $argv ); require $argv[0];', dirname( __DIR__, 2 ) . '/fixtures/child-processes/' . $file, ...$arguments );
+	}
+
+	/**
 	 * Utility function to call a protected/private class method.
 	 *
 	 * @see https://stackoverflow.com/a/8702347

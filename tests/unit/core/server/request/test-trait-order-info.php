@@ -14,6 +14,7 @@ class Trait_Order_Info_Test extends WCPAY_UnitTestCase {
 	use Order_Info;
 
 	public function test_build_order_info() {
+		$this->set_order_storage( false );
 		$order = new WC_Order();
 		$order->set_customer_id( 1 );
 		$order_id = $order->save();
@@ -33,6 +34,7 @@ class Trait_Order_Info_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_build_order_info_with_subscriptions() {
+		$this->set_order_storage( false );
 		$order = new WC_Order();
 		$order->set_customer_id( 1 );
 		$order_id              = $order->save();

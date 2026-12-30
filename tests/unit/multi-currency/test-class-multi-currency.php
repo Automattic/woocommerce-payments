@@ -4194,11 +4194,9 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	public function test_get_all_customer_currencies() {
 		delete_option( MultiCurrency::CUSTOMER_CURRENCIES_KEY );
 
-		$mock_orders = [];
-
-		$mock_orders[] = $this->add_mock_order_with_currency_meta( 'GBP' );
-		$mock_orders[] = $this->add_mock_order_with_currency_meta( 'EUR' );
-		$mock_orders[] = $this->add_mock_order_with_currency_meta( 'USD' );
+		$this->create_order_with_currency( 'GBP' );
+		$this->create_order_with_currency( 'EUR' );
+		$this->create_order_with_currency( 'USD' );
 
 		$mock_cache = $this->createMock( MultiCurrencyCacheInterface::class );
 		$mock_cache
@@ -4212,10 +4210,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$result = $this->multi_currency->get_all_customer_currencies();
 
 		$this->assertEquals( [ 'EUR', 'GBP', 'USD' ], $result );
-
-		foreach ( $mock_orders as $order_id ) {
-			wp_delete_post( $order_id, true );
-		}
 	}
 
 	public function test_get_all_customer_currencies_with_option_data() {
@@ -4246,11 +4240,9 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	public function test_get_all_customer_currencies_with_invalid_option_data( $option_data ) {
 		update_option( MultiCurrency::CUSTOMER_CURRENCIES_KEY, $option_data );
 
-		$mock_orders = [];
-
-		$mock_orders[] = $this->add_mock_order_with_currency_meta( 'GBP' );
-		$mock_orders[] = $this->add_mock_order_with_currency_meta( 'EUR' );
-		$mock_orders[] = $this->add_mock_order_with_currency_meta( 'USD' );
+		$this->create_order_with_currency( 'GBP' );
+		$this->create_order_with_currency( 'EUR' );
+		$this->create_order_with_currency( 'USD' );
 
 		$mock_cache = $this->createMock( MultiCurrencyCacheInterface::class );
 		$mock_cache
@@ -4264,10 +4256,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$result = $this->multi_currency->get_all_customer_currencies();
 
 		$this->assertEquals( [ 'EUR', 'GBP', 'USD' ], $result );
-
-		foreach ( $mock_orders as $order_id ) {
-			wp_delete_post( $order_id, true );
-		}
 
 		delete_option( MultiCurrency::CUSTOMER_CURRENCIES_KEY );
 	}
@@ -5024,18 +5012,10 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		return apply_filters( 'rest_request_before_callbacks', null, [], new WP_REST_Request( 'POST', $route ) );
 	}
 
-	private function add_mock_order_with_currency_meta( $currency ) {
-		// Insert a couple of orders into the database to verify the customer currencies get fetched correctly.
-		$order_id = wp_insert_post(
-			[
-				'post_type'   => 'shop_order',
-				'post_status' => 'wc-processing',
-			]
-		);
-
-		update_post_meta( $order_id, '_order_currency', $currency );
-
-		return $order_id;
+	private function create_order_with_currency( $currency ) {
+		$order = new WC_Order();
+		$order->set_currency( $currency );
+		$order->save();
 	}
 
 	public function test_init_invalidates_cache_when_store_currency_changes() {

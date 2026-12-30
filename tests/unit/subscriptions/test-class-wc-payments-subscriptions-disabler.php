@@ -1236,36 +1236,8 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	 * Verify that the Related Orders meta box is removed from order edit screens.
 	 */
 	public function test_remove_related_orders_meta_box_removes_subscription_meta_box() {
-		$result = PHPUnit_Utils::run_in_fresh_process(
-			<<<'PHP'
-			define( 'ABSPATH', $argv[1] );
-			define( 'WPINC', 'wp-includes' );
-
-			require ABSPATH . 'wp-includes/compat.php';
-			require ABSPATH . 'wp-includes/plugin.php';
-			require ABSPATH . 'wp-includes/formatting.php';
-			require ABSPATH . 'wp-includes/post.php';
-			require ABSPATH . 'wp-includes/class-wp-walker.php';
-			require ABSPATH . 'wp-admin/includes/class-wp-screen.php';
-			require ABSPATH . 'wp-admin/includes/screen.php';
-			require ABSPATH . 'wp-admin/includes/template.php';
-			require $argv[2];
-
-			function wcs_get_page_screen_id( $type ) {
-				return 'wc-orders--' . $type;
-			}
-
-			$screen_id = 'wc-orders--shop_order';
-			add_meta_box( 'subscription_renewal_orders', 'Related Orders', '__return_true', $screen_id, 'normal', 'low' );
-			$was_added = isset( $wp_meta_boxes[ $screen_id ]['normal']['low']['subscription_renewal_orders'] );
-
-			( new WC_Payments_Subscriptions_Disabler() )->remove_related_orders_meta_box( 'shop_order', null );
-
-			echo json_encode( [
-				$was_added,
-				$wp_meta_boxes[ $screen_id ]['normal']['low']['subscription_renewal_orders'],
-			], JSON_THROW_ON_ERROR );
-			PHP,
+		$result = PHPUnit_Utils::run_file_in_fresh_process(
+			'subscriptions-disabler-meta-box.php',
 			ABSPATH,
 			( new ReflectionClass( WC_Payments_Subscriptions_Disabler::class ) )->getFileName()
 		);

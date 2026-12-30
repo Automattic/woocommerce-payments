@@ -66,6 +66,8 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 		$this->original_context = [ $_GET, $screen_globals ];
 		unset( $_GET['currency'], $_GET['currency_is'], $_GET['currency_is_not'] );
 		set_current_screen( 'dashboard' );
+		// The expected SQL joins the posts tables.
+		$this->set_order_storage( false );
 
 		$mock_settings             = $this->createMock( MultiCurrencySettingsInterface::class );
 		$this->mock_multi_currency = $this->getMockBuilder( MultiCurrency::class )->disableOriginalConstructor()->getMock();

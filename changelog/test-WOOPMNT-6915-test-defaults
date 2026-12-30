@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Make the PHPUnit tests independent of the order storage, session handler and output filters in use.
