@@ -38,29 +38,25 @@ const PaymentChargeDetails: React.FC< PaymentChargeDetailsProps > = ( {
 		: ( {} as PaymentIntent );
 
 	const isChargeId = getIsChargeId( id );
-	const isLoading = isChargeId || isLoadingData;
+	const redirectId =
+		isChargeId && isCharge( data ) ? data.payment_intent : null;
+	const isLoading = isLoadingData || !! redirectId;
 
 	const charge =
 		( isPaymentIntent( data ) ? data.charge : data ) || ( {} as Charge );
 	const metadata = isPaymentIntent( data ) ? data.metadata : {};
 
 	useEffect( () => {
-		if ( ! isCharge( data ) ) {
-			return;
-		}
-
-		const shouldRedirect = !! ( isChargeId && data.payment_intent );
-
-		if ( shouldRedirect ) {
+		if ( redirectId ) {
 			const url = getAdminUrl( {
 				page: 'wc-admin',
 				path: '/payments/transactions/details',
-				id: data.payment_intent,
+				id: redirectId,
 			} );
 
 			getHistory().replace( url );
 		}
-	}, [ data, isChargeId ] );
+	}, [ redirectId ] );
 
 	return (
 		<PaymentDetails

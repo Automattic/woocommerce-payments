@@ -3,6 +3,7 @@
  */
 import React, { useCallback, useRef } from 'react';
 import { __ } from '@wordpress/i18n';
+import { isEmpty } from 'lodash';
 
 /**
  * Internal dependencies
@@ -52,8 +53,12 @@ const PaymentDetails: React.FC< PaymentDetailsProps > = ( {
 		refundModalOpener.current = open;
 	}, [] );
 
-	// Check instance of error because its default value is empty object
-	if ( ! isLoading && error instanceof Error ) {
+	// Without an error the stores give an empty object, and they keep an old error beside newer data. Lodash takes an
+	// instance of Error for empty.
+	const hasFailed =
+		isEmpty( charge ) && ( error instanceof Error || ! isEmpty( error ) );
+
+	if ( ! isLoading && hasFailed ) {
 		return (
 			<Page maxWidth={ 1032 } className="wcpay-payment-details">
 				<TestModeNotice currentPage="payments" isDetailsView={ true } />
@@ -109,9 +114,11 @@ const PaymentDetails: React.FC< PaymentDetailsProps > = ( {
 				</ErrorBoundary>
 			) }
 
-			<ErrorBoundary>
-				<PaymentTransactionBreakdown paymentIntentId={ id } />
-			</ErrorBoundary>
+			{ showTimeline && (
+				<ErrorBoundary>
+					<PaymentTransactionBreakdown paymentIntentId={ id } />
+				</ErrorBoundary>
+			) }
 
 			<ErrorBoundary>
 				<PaymentDetailsPaymentMethod

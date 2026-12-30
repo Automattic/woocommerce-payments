@@ -17,8 +17,11 @@ interface PaymentOrderDetailsProps {
 const PaymentOrderDetails: React.FC< PaymentOrderDetailsProps > = ( {
 	id: orderId,
 } ) => {
-	const { data: charge, isLoading: isLoadingCharge } =
-		useChargeFromOrder( orderId );
+	const {
+		data: charge,
+		error,
+		isLoading: isLoadingCharge,
+	} = useChargeFromOrder( orderId );
 
 	const shouldRedirect = !! charge.payment_intent;
 	const isLoading = isLoadingCharge || shouldRedirect;
@@ -40,6 +43,7 @@ const PaymentOrderDetails: React.FC< PaymentOrderDetailsProps > = ( {
 	return (
 		<PaymentDetails
 			id={ orderId }
+			error={ error }
 			charge={ charge }
 			isLoading={ isLoading }
 			showTimeline={ ! shouldRedirect }

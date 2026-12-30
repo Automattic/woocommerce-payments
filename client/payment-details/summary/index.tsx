@@ -167,17 +167,23 @@ const composePaymentSummaryItems = ( {
 }: {
 	charge: Charge;
 	metadata: Record< string, any >;
-} ): HorizontalListItem[] =>
-	[
-		{
-			title: __( 'Date', 'woocommerce-payments' ),
-			content: charge.created
-				? formatDateTimeFromTimestamp( charge.created, {
-						separator: ', ',
-						includeTime: true,
-					} )
-				: '–',
-		},
+} ): HorizontalListItem[] => {
+	const date = {
+		title: __( 'Date', 'woocommerce-payments' ),
+		content: charge.created
+			? formatDateTimeFromTimestamp( charge.created, {
+					separator: ', ',
+					includeTime: true,
+				} )
+			: '–',
+	};
+	// Money that the platform transferred to the merchant has no shopper and no order.
+	if ( charge.payment_method_details?.type === 'stripe_account' ) {
+		return [ date ];
+	}
+
+	return [
+		date,
 		{
 			title: __( 'Sales channel', 'woocommerce-payments' ),
 			content: (
@@ -230,6 +236,7 @@ const composePaymentSummaryItems = ( {
 				: '–',
 		},
 	].filter( isValueTruthy );
+};
 
 const composePaymentSummaryItemsForDispute = ( {
 	charge = {} as Charge,
@@ -390,8 +397,12 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 	const isPartiallyRefunded = isChargeRefunded( charge );
 
 	// Control menu only shows refund actions for now. In the future, it may show other actions.
+	// The refund needs the payment intent. Without one, the money is a transfer from the platform, and would go back there.
 	const showControlMenu =
-		charge.captured && ! charge.refunded && isDisputeRefundable;
+		!! charge.payment_intent &&
+		charge.captured &&
+		! charge.refunded &&
+		isDisputeRefundable;
 
 	// FEE_BREAKDOWN_FORK_PATCH: remove when envelope is the only path.
 	// The tooltip's three lines must reconcile: Transaction fee + Dispute fee
