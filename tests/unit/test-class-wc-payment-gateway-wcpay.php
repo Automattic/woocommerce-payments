@@ -3611,6 +3611,40 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( Order_Status::FAILED, $order->get_status() );
 	}
 
+	public function test_capture_charge_records_a_capture_whose_answer_was_lost() {
+		$order = $this->create_capture_order();
+		$this->lose_capture_answer();
+
+		$result = $this->card_gateway->capture_charge( $order );
+
+		$this->assert_successful_capture( $order, $result, 'pi_mock', '/(?<![+\x{2212}0-9-])\$50\.00(?![.,]?[0-9])/u' );
+	}
+
+	public function test_capture_charge_does_not_complete_an_order_the_webhook_completed_meanwhile() {
+		$order       = $this->create_capture_order();
+		$completions = 0;
+		add_action(
+			'woocommerce_payment_complete',
+			static function () use ( &$completions ) {
+				++$completions;
+			}
+		);
+		$this->lose_capture_answer(
+			function ( $intent ) use ( $order ) {
+				// The webhook runs in its own request, so it loads the order itself and can format prices differently.
+				update_option( 'woocommerce_currency_pos', 'right' );
+				$this->order_service->update_order_status_from_intent( wc_get_order( $order->get_id() ), $intent );
+				update_option( 'woocommerce_currency_pos', 'left' );
+			}
+		);
+
+		$result = $this->card_gateway->capture_charge( $order );
+
+		$this->assertSame( 'succeeded', $result['status'] );
+		$this->assertSame( 1, $completions );
+		$this->assertCount( 1, preg_grep( '/successfully captured/', wp_list_pluck( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ), 'content' ) ) );
+	}
+
 	public function test_capture_charge_without_level3() {
 		$order = $this->create_capture_order();
 		$sent  = [];
@@ -3801,6 +3835,29 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 			10,
 			3
 		);
+	}
+
+	/**
+	 * Fail the capture request after the processor captured the payment, so only reading the intent again shows it.
+	 *
+	 * @param callable|null $before_read Runs with the captured intent before it is read again.
+	 */
+	private function lose_capture_answer( ?callable $before_read = null ): void {
+		$intent = WC_Helper_Intention::create_intention( [ 'status' => Intent_Status::SUCCEEDED ] );
+
+		$this->mock_wcpay_request( Capture_Intention::class, 1, 'pi_mock' )
+			->method( 'format_response' )
+			->willThrowException( new API_Exception( 'Server error. Please try again.', 'wcpay_client_error_code_missing', 500 ) );
+		$this->mock_wcpay_request( Get_Intention::class, 1, 'pi_mock' )
+			->method( 'format_response' )
+			->willReturnCallback(
+				static function () use ( $intent, $before_read ) {
+					if ( $before_read ) {
+						$before_read( $intent );
+					}
+					return $intent;
+				}
+			);
 	}
 
 	public function test_capture_cancelling_order_cancels_authorization() {

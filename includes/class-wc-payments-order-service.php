@@ -3056,7 +3056,8 @@ class WC_Payments_Order_Service {
 		$intent_id = $intent->get_id();
 		$charge_id = $intent->get_charge()->get_id();
 
-		if ( $this->is_order_completed_by_intent( $order, $intent_id ) ) {
+		// The webhook can complete the stored order while the capture request is still running.
+		if ( $this->is_order_completed_by_intent( $this->get_stored_order( $order ), $intent_id ) ) {
 			return;
 		}
 
