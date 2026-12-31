@@ -67,14 +67,21 @@ const getColumns = (): Column[] =>
 		},
 	].filter( Boolean ) as Column[]; // We explicitly define the type because TypeScript can't infer the type post-filtering.
 
+/**
+ * Formats a day of an invoice as the invoice prints it, which is in UTC whatever
+ * the site timezone.
+ */
+const formatInvoiceDay = ( date: string ): string =>
+	formatDateTimeFromString( date, { timezone: 'UTC' } );
+
 const getDocumentDescription = ( document: Document ) => {
 	switch ( document.type ) {
 		case 'vat_invoice':
 			if ( document.period_from && document.period_to ) {
 				return sprintf(
 					__( 'Tax invoice for %s to %s', 'woocommerce-payments' ),
-					formatDateTimeFromString( document.period_from ),
-					formatDateTimeFromString( document.period_to )
+					formatInvoiceDay( document.period_from ),
+					formatInvoiceDay( document.period_to )
 				);
 			}
 			return __(
@@ -223,7 +230,7 @@ export const DocumentsList = (): JSX.Element => {
 		const data = {
 			date: {
 				value: document.date,
-				display: formatDateTimeFromString( document.date ),
+				display: formatInvoiceDay( document.date ),
 			},
 			type: {
 				value: documentType,

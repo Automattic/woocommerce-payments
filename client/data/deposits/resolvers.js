@@ -7,12 +7,12 @@ import { apiFetch } from '@wordpress/data-controls';
 import { controls } from '@wordpress/data';
 import { addQueryArgs } from '@wordpress/url';
 import { __ } from '@wordpress/i18n';
-import moment from 'moment';
 
 /**
  * Internal dependencies
  */
 import { NAMESPACE } from '../constants';
+import { formatUtcDayBound } from 'utils';
 import { encodePathSegment } from 'utils/path-segment';
 import { DEPOSITS_STORE_NAME as STORE_NAME } from '../store-names';
 import {
@@ -68,37 +68,15 @@ export function* getAllDepositsOverviews() {
 	}
 }
 
-/**
- * Converts a date filter value to the bound of a whole UTC day.
- *
- * A bank payout's date is a calendar day at midnight UTC, so the bounds of a
- * day in the site timezone would select the payouts of a neighbouring day.
- *
- * @param {string}  date       Date to bound, as YYYY-MM-DD; only the date part of a date-time counts.
- * @param {boolean} upperBound Whether to return the day's last second instead of its first.
- *
- * @return {string} UTC date-time as YYYY-MM-DD HH:MM:SS, or the value as given when it is empty or not a date.
- */
-const formatPayoutDayBound = ( date, upperBound = false ) => {
-	const day = moment.utc( date );
-	if ( ! date || ! day.isValid() ) {
-		return date;
-	}
-
-	return `${ day.locale( 'en' ).format( 'YYYY-MM-DD' ) } ${
-		upperBound ? '23:59:59' : '00:00:00'
-	}`;
-};
-
 const formatQueryFilters = ( query ) => ( {
 	user_email: query.userEmail,
 	match: query.match,
 	store_currency_is: query.storeCurrencyIs,
-	date_before: formatPayoutDayBound( query.dateBefore, true ),
-	date_after: formatPayoutDayBound( query.dateAfter ),
+	date_before: formatUtcDayBound( query.dateBefore, true ),
+	date_after: formatUtcDayBound( query.dateAfter ),
 	date_between: query.dateBetween && [
-		formatPayoutDayBound( query.dateBetween[ 0 ] ),
-		formatPayoutDayBound( query.dateBetween[ 1 ], true ),
+		formatUtcDayBound( query.dateBetween[ 0 ] ),
+		formatUtcDayBound( query.dateBetween[ 1 ], true ),
 	],
 	status_is: query.statusIs,
 	status_is_not: query.statusIsNot,

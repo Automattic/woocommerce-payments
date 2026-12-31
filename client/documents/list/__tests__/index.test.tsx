@@ -21,6 +21,7 @@ import { useDocuments, useDocumentsSummary } from 'wcpay/data/documents';
 import type { Document } from 'wcpay/data/documents/hooks';
 import VatForm from 'wcpay/vat/form';
 import { overrideWindowMethod } from 'jest-utils/browser-state';
+import { createSiteTimezoneSetter } from 'jest-utils/site-timezone';
 
 jest.mock( 'wcpay/data/documents', () => ( {
 	useDocuments: jest.fn(),
@@ -128,6 +129,49 @@ async function sortBy(
 }
 
 describe( 'Documents list', () => {
+	describe( 'days', () => {
+		const setSiteTimezone = createSiteTimezoneSetter();
+
+		afterEach( () => {
+			setSiteTimezone( { string: '', offset: '0' } );
+		} );
+
+		test.each( [
+			[ 'America/Los_Angeles', '-8' ],
+			[ 'Europe/Berlin', '1' ],
+			[ 'Pacific/Auckland', '13' ],
+		] )(
+			'are those that the invoice prints, for a site in %s',
+			( string, offset ) => {
+				setSiteTimezone( { string, offset } );
+				mockUseDocuments.mockReturnValue( {
+					documents: [
+						{
+							document_id: 'vat_invoice_123456',
+							date: '2026-12-10 12:00:00',
+							type: 'vat_invoice',
+							period_from: '2026-11-01 00:00:00',
+							period_to: '2026-11-30 23:59:59',
+						},
+					],
+					isLoading: false,
+					documentsError: undefined,
+				} );
+
+				render( <DocumentsList /> );
+
+				expect(
+					screen.getByRole( 'rowheader', { name: 'Dec 10, 2026' } )
+				).toBeVisible();
+				expect(
+					screen.getByRole( 'cell', {
+						name: 'Tax invoice for Nov 1, 2026 to Nov 30, 2026',
+					} )
+				).toBeVisible();
+			}
+		);
+	} );
+
 	function expectSortingToBe( field: string, direction: string ) {
 		expect( getQuery().orderby ).toEqual( field );
 		expect( getQuery().order ).toEqual( direction );
@@ -179,7 +223,7 @@ describe( 'Documents list', () => {
 			rows.map(
 				( row ) => within( row ).getByRole( 'rowheader' ).textContent
 			)
-		).toStrictEqual( [ 'Jan 2, 2020', 'Jan 4, 2020' ] );
+		).toStrictEqual( [ 'Jan 2, 2020', 'Jan 5, 2020' ] );
 		for ( const row of rows ) {
 			const invoiceType = within( row ).getByRole( 'cell', {
 				name: 'Tax Invoice',
@@ -319,7 +363,7 @@ describe( 'Document download button', () => {
 			} );
 			render( <DocumentsList /> );
 
-			const row = screen.getByRole( 'row', { name: /Jan 4, 2020/ } );
+			const row = screen.getByRole( 'row', { name: /Jan 5, 2020/ } );
 			await user.click(
 				within( row ).getByRole( 'button', { name: 'Download' } )
 			);

@@ -18,16 +18,16 @@ import {
 	updateDocumentsSummary,
 	updateErrorForDocumentsSummary,
 } from './actions';
-import { formatDateValue } from 'utils';
+import { formatUtcDayBound } from 'utils';
 
 export const formatQueryFilters = ( query ) => ( {
 	user_email: query.userEmail,
 	match: query.match,
-	date_before: formatDateValue( query.dateBefore, true ),
-	date_after: formatDateValue( query.dateAfter ),
+	date_before: formatUtcDayBound( query.dateBefore, true ),
+	date_after: formatUtcDayBound( query.dateAfter ),
 	date_between: query.dateBetween && [
-		formatDateValue( query.dateBetween[ 0 ] ),
-		formatDateValue( query.dateBetween[ 1 ], true ),
+		formatUtcDayBound( query.dateBetween[ 0 ] ),
+		formatUtcDayBound( query.dateBetween[ 1 ], true ),
 	],
 	type_is: query.typeIs,
 	type_is_not: query.typeIsNot,

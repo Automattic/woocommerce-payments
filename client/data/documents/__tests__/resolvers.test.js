@@ -16,6 +16,7 @@ import {
 	updateDocumentsSummary,
 } from '../actions';
 import { getDocuments, getDocumentsSummary } from '../resolvers';
+import { createSiteTimezoneSetter } from 'jest-utils/site-timezone';
 
 const errorResponse = { code: 'error' };
 
@@ -39,8 +40,8 @@ describe( 'getDocuments resolver', () => {
 	const query = { ...paginationQuery, ...filterQuery };
 	const expectedQueryString =
 		'page=1&pagesize=25&sort=date&direction=desc' +
-		'&match=all&date_before=2020-04-29%2003%3A59%3A59&date_after=2020-04-29%2004%3A00%3A00' +
-		'&date_between%5B0%5D=2020-04-28%2004%3A00%3A00&date_between%5B1%5D=2020-04-30%2003%3A59%3A59' +
+		'&match=all&date_before=2020-04-28%2023%3A59%3A59&date_after=2020-04-29%2000%3A00%3A00' +
+		'&date_between%5B0%5D=2020-04-28%2000%3A00%3A00&date_between%5B1%5D=2020-04-29%2023%3A59%3A59' +
 		'&type_is=test_doc&type_is_not=doc_brown';
 	let generator = null;
 
@@ -81,12 +82,30 @@ describe( 'getDocuments resolver', () => {
 	} );
 } );
 
+// An invoice is dated at noon UTC, which is the next day in Auckland. The page shows it on its UTC day.
+test( 'the filter asks for whole UTC days, for a site far east of UTC too', () => {
+	const setSiteTimezone = createSiteTimezoneSetter();
+	setSiteTimezone( { string: 'Pacific/Auckland', offset: '13' } );
+	const { value } = getDocuments( {
+		dateBetween: [ '2026-12-10', '2026-12-10' ],
+	} ).next();
+	setSiteTimezone( { string: '', offset: '0' } );
+
+	expect( value ).toEqual(
+		apiFetch( {
+			path:
+				'/wc/v3/payments/documents?' +
+				'date_between%5B0%5D=2026-12-10%2000%3A00%3A00&date_between%5B1%5D=2026-12-10%2023%3A59%3A59',
+		} )
+	);
+} );
+
 describe( 'getDocumentsSummary resolver', () => {
 	const successfulResponse = {};
 	const query = filterQuery;
 	const expectedQueryString =
-		'match=all&date_before=2020-04-29%2003%3A59%3A59&date_after=2020-04-29%2004%3A00%3A00' +
-		'&date_between%5B0%5D=2020-04-28%2004%3A00%3A00&date_between%5B1%5D=2020-04-30%2003%3A59%3A59' +
+		'match=all&date_before=2020-04-28%2023%3A59%3A59&date_after=2020-04-29%2000%3A00%3A00' +
+		'&date_between%5B0%5D=2020-04-28%2000%3A00%3A00&date_between%5B1%5D=2020-04-29%2023%3A59%3A59' +
 		'&type_is=test_doc&type_is_not=doc_brown';
 	let generator = null;
 
