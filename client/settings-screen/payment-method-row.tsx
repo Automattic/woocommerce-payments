@@ -114,6 +114,7 @@ export const PaymentMethodRow = ( {
 			<Stack
 				direction="column"
 				gap="md"
+				align="start"
 				className="wcpay-settings-screen__payment-method-main"
 			>
 				{ items.map( ( subItem ) => {
@@ -156,17 +157,13 @@ export const PaymentMethodRow = ( {
 						</div>
 					);
 				} ) }
-				{ action && (
-					<div className="wcpay-settings-screen__payment-method-action">
-						{ action }
-					</div>
-				) }
+				{ action }
 			</Stack>
+			{ notices && (
+				<div className="wcpay-settings-screen__payment-method-notices">
+					{ notices }
+				</div>
+			) }
 		</div>
-		{ notices && (
-			<div className="wcpay-settings-screen__payment-method-notices">
-				{ notices }
-			</div>
-		) }
 	</li>
 );

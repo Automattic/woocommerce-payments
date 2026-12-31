@@ -28,6 +28,7 @@
 	display: grid;
 	grid-template-columns: auto minmax( 0, 1fr );
 	column-gap: var( --wpds-dimension-gap-lg );
+	row-gap: var( --wpds-dimension-gap-md );
 	align-items: start;
 }
 
@@ -41,11 +42,11 @@
 	column-gap: var( --wpds-dimension-gap-lg );
 	row-gap: var( --wpds-dimension-gap-xs );
 	align-items: start;
+	width: 100%;
 }
 
 .wcpay-settings-screen__payment-method-title {
 	grid-column: 1;
-	grid-row: 1;
 	align-self: center;
 }
 
@@ -60,7 +61,6 @@
 
 .wcpay-settings-screen__payment-method-description {
 	grid-column: 1 / 3;
-	grid-row: 2;
 }
 
 .wcpay-settings-screen__payment-method-icon {
@@ -69,13 +69,11 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	width: 40px;
 
 	img,
 	svg {
 		width: 40px;
 		height: auto;
-		max-width: 100%;
 	}
 
 	// Match the 40x40 icons' baked rx=4 rounded corners.
@@ -84,16 +82,8 @@
 	}
 }
 
-.wcpay-settings-screen__payment-method-action {
-	align-self: flex-start;
-}
-
 .wcpay-settings-screen__payment-method-notices {
-	margin-block-start: var( --wpds-dimension-gap-md );
-	padding-inline-start: calc(
-		var( --wpds-dimension-size-2xs, 16px ) * 2 +
-			var( --wpds-dimension-gap-lg )
-	);
+	grid-column: 2;
 }
 
 .wcpay-settings-screen__payment-method-skeleton {
@@ -127,7 +117,7 @@
 	}
 
 	.wcpay-settings-screen__payment-method-notices {
-		padding-inline-start: 0;
+		grid-column: 1 / -1;
 	}
 }
 
