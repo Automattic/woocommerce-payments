@@ -48,8 +48,12 @@ class UnpaidOrderPaymentCheckServiceTest extends WCPAY_UnitTestCase {
 	public function test_records_the_payment_and_keeps_the_order( string $intent_status, string $expected_order_status, string $expected_note ) {
 		$order = $this->create_unpaid_order();
 		$this->mock_payment( $order, $intent_status );
+		// The plugin's own instance of the service is on the filter too.
+		remove_all_filters( 'woocommerce_cancel_unpaid_order' );
+		$this->sut->init_hooks();
 
-		$this->assertFalse( $this->sut->keep_order_with_payment( true, $order ) );
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Asks as WooCommerce's timer does.
+		$this->assertFalse( apply_filters( 'woocommerce_cancel_unpaid_order', true, $order ) );
 
 		$order = wc_get_order( $order->get_id() );
 		$this->assertSame( $expected_order_status, $order->get_status() );
@@ -159,6 +163,29 @@ class UnpaidOrderPaymentCheckServiceTest extends WCPAY_UnitTestCase {
 		$this->mock_gateway->expects( $this->once() )->method( 'ensure_payment_method_token_for_order' )->with( $order, 'pm_unpaid_order' );
 
 		$this->sut->keep_order_with_payment( true, $order );
+	}
+
+	public function test_records_the_payment_when_the_card_cannot_be_saved() {
+		$order = $this->create_unpaid_order();
+		$this->mock_payment( $order, 'succeeded' );
+		$this->mock_gateway->method( 'is_payment_recurring' )->willReturn( true );
+		$this->mock_gateway->method( 'ensure_payment_method_token_for_order' )->willThrowException( new \Exception( 'No customer' ) );
+
+		$this->assertFalse( $this->sut->keep_order_with_payment( true, $order ) );
+
+		$this->assertSame( 'processing', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertStringContainsString( 'Unable to save payment method for subscription', $this->get_notes( $order ) );
+	}
+
+	/**
+	 * An uncaught error would stop the timer before the next order.
+	 */
+	public function test_keeps_a_paid_order_that_cannot_be_recorded() {
+		$order = $this->create_unpaid_order();
+		$this->mock_payment( $order, 'succeeded' );
+		$this->mock_gateway->method( 'is_payment_recurring' )->willThrowException( new \Error( 'Broken by another plugin' ) );
+
+		$this->assertFalse( $this->sut->keep_order_with_payment( true, $order ) );
 	}
 
 	private function create_unpaid_order( string $gateway_id = 'woocommerce_payments_ideal', string $intent_id = self::INTENT_ID ): WC_Order {
