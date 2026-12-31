@@ -3,6 +3,7 @@
  */
 import {
 	getPaymentMethodsOverride,
+	splitAmazonPayFromWallets,
 	adjustButtonHeights,
 } from '../payment-method-overrides';
 
@@ -103,5 +104,134 @@ describe( 'adjustButtonHeights', () => {
 		const original = baseOptions();
 		adjustButtonHeights( original, 'applePay' );
 		expect( original.buttonHeight ).toBe( 48 );
+	} );
+} );
+
+describe( 'splitAmazonPayFromWallets', () => {
+	const neverShown = {
+		link: 'never',
+		paypal: 'never',
+		klarna: 'never',
+	} as const;
+
+	test.each( [
+		{
+			name: 'gives Amazon Pay its own group next to Apple Pay and Google Pay',
+			wallets: {
+				applePay: 'always',
+				googlePay: 'always',
+				amazonPay: 'auto',
+			},
+			expected: [
+				{
+					applePay: 'always',
+					googlePay: 'always',
+					amazonPay: 'never',
+					link: 'never',
+					paypal: 'never',
+					klarna: 'never',
+				},
+				{
+					applePay: 'never',
+					googlePay: 'never',
+					amazonPay: 'auto',
+					link: 'never',
+					paypal: 'never',
+					klarna: 'never',
+				},
+			],
+		},
+		{
+			name: 'gives Amazon Pay its own group next to Apple Pay alone',
+			wallets: {
+				applePay: 'always',
+				googlePay: 'never',
+				amazonPay: 'auto',
+			},
+			expected: [
+				{
+					applePay: 'always',
+					googlePay: 'never',
+					amazonPay: 'never',
+					link: 'never',
+					paypal: 'never',
+					klarna: 'never',
+				},
+				{
+					applePay: 'never',
+					googlePay: 'never',
+					amazonPay: 'auto',
+					link: 'never',
+					paypal: 'never',
+					klarna: 'never',
+				},
+			],
+		},
+		{
+			name: 'gives Amazon Pay its own group next to Google Pay alone',
+			wallets: {
+				applePay: 'never',
+				googlePay: 'always',
+				amazonPay: 'auto',
+			},
+			expected: [
+				{
+					applePay: 'never',
+					googlePay: 'always',
+					amazonPay: 'never',
+					link: 'never',
+					paypal: 'never',
+					klarna: 'never',
+				},
+				{
+					applePay: 'never',
+					googlePay: 'never',
+					amazonPay: 'auto',
+					link: 'never',
+					paypal: 'never',
+					klarna: 'never',
+				},
+			],
+		},
+		{
+			name: 'keeps Apple Pay and Google Pay in one group without Amazon Pay',
+			wallets: {
+				applePay: 'always',
+				googlePay: 'always',
+				amazonPay: 'never',
+			},
+			expected: [
+				{
+					applePay: 'always',
+					googlePay: 'always',
+					amazonPay: 'never',
+					link: 'never',
+					paypal: 'never',
+					klarna: 'never',
+				},
+			],
+		},
+		{
+			name: 'keeps Amazon Pay in one group when it is the only wallet',
+			wallets: {
+				applePay: 'never',
+				googlePay: 'never',
+				amazonPay: 'auto',
+			},
+			expected: [
+				{
+					applePay: 'never',
+					googlePay: 'never',
+					amazonPay: 'auto',
+					link: 'never',
+					paypal: 'never',
+					klarna: 'never',
+				},
+			],
+		},
+	] as const )( '$name', ( { wallets, expected } ) => {
+		expect(
+			splitAmazonPayFromWallets( { ...wallets, ...neverShown } )
+		).toEqual( expected );
 	} );
 } );
