@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+After a WooPayments update, account data is refreshed in the background, so the first page no longer waits for the server.
