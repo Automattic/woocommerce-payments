@@ -5,6 +5,9 @@
  */
 import { getResourceId } from 'utils/data';
 
+const EMPTY_OBJECT = {};
+const EMPTY_ARRAY = [];
+
 /**
  * Retrieves the documents state from the wp.data store if the state
  * has been initialized, otherwise returns an empty state.
@@ -36,11 +39,11 @@ const getDocumentsForQuery = ( state, query ) => {
 };
 
 export const getDocuments = ( state, query ) => {
-	return getDocumentsForQuery( state, query ).data || [];
+	return getDocumentsForQuery( state, query ).data || EMPTY_ARRAY;
 };
 
 export const getDocumentsError = ( state, query ) => {
-	return getDocumentsForQuery( state, query ).error || {};
+	return getDocumentsForQuery( state, query ).error || EMPTY_OBJECT;
 };
 
 /**
@@ -57,9 +60,9 @@ const getDocumentsSummaryForQuery = ( state, query ) => {
 };
 
 export const getDocumentsSummary = ( state, query ) => {
-	return getDocumentsSummaryForQuery( state, query ).data || {};
+	return getDocumentsSummaryForQuery( state, query ).data || EMPTY_OBJECT;
 };
 
 export const getDocumentsSummaryError = ( state, query ) => {
-	return getDocumentsSummaryForQuery( state, query ).error || {};
+	return getDocumentsSummaryForQuery( state, query ).error || EMPTY_OBJECT;
 };

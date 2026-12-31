@@ -7,6 +7,8 @@ import { ApiError } from '../../types/errors';
 import { State } from '../types';
 import { CapitalLoan, CapitalState, Summary } from './types';
 
+const emptyLoans: CapitalLoan[] = [];
+
 /**
  * Retrieves the Capital loans state from the wp.data store if the state
  * has been initialized, otherwise returns an empty state.
@@ -34,7 +36,7 @@ export const getActiveLoanSummaryError = (
 };
 
 export const getLoans = ( state: State ): CapitalLoan[] => {
-	return getCapitalState( state ).loans || [];
+	return getCapitalState( state ).loans || emptyLoans;
 };
 
 export const getLoansError = ( state: State ): ApiError | undefined => {
