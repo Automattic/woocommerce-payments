@@ -3,6 +3,7 @@
  */
 import { __ } from '@wordpress/i18n';
 import moment from 'moment';
+import type { Account } from 'wcpay/types/account-overview';
 import { formatPayoutDate } from 'wcpay/utils/date-time';
 
 interface DepositObject {
@@ -54,3 +55,8 @@ export const hasAutomaticScheduledDeposits = (
 		depositsScheduleInterval
 	);
 };
+
+/** Whether no payout goes out: WooPayments can block payouts, and Stripe can disable them. */
+export const arePayoutsPaused = ( account: Account | null ): boolean =>
+	!! account?.deposits_blocked ||
+	wcpaySettings.accountStatus?.deposits?.status === 'disabled';
