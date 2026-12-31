@@ -48,14 +48,21 @@ class GetDisputesSummary extends AbstractWCPayAbility implements AbilityDefiniti
 					'match'             => [ 'type' => 'string' ],
 					'store_currency_is' => [ 'type' => 'string' ],
 					'search'            => [
-						'type'  => 'array',
-						'items' => [ 'type' => 'string' ],
+						'type'        => 'array',
+						'items'       => [
+							'type' => 'string',
+							'enum' => GetDisputes::STATUSES,
+						],
+						'description' => __( 'Finds disputes with any of these statuses. It takes no customer and no order; the list of disputes names both.', 'woocommerce-payments' ),
 					],
 					'status_is'         => [
-						'type'        => 'string',
-						'description' => 'Dispute status (warning_needs_response|needs_response|under_review|won|lost|warning_under_review|warning_closed).',
+						'type' => 'string',
+						'enum' => GetDisputes::STATUSES,
 					],
-					'status_is_not'     => [ 'type' => 'string' ],
+					'status_is_not'     => [
+						'type' => 'string',
+						'enum' => GetDisputes::STATUSES,
+					],
 				],
 				'additionalProperties' => false,
 			],

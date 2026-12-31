@@ -32,6 +32,38 @@ class AbilityRegistrationTest extends WCPAY_UnitTestCase {
 		$this->assertSame( $registered, $tested );
 	}
 
+	/**
+	 * Without a fixed list, an unknown value gives a wrong answer and no error: payments of normal risk for "high", every dispute for "not won,lost".
+	 *
+	 * @dataProvider provider_filter_values
+	 */
+	public function test_filters_refuse_unknown_values( array $ability_classes, string $filter, $known, $unknown ): void {
+		foreach ( $ability_classes as $ability_class ) {
+			$schema = $ability_class::get_registration_args()['input_schema']['properties'][ $filter ];
+
+			$this->assertTrue( rest_validate_value_from_schema( $known, $schema ), $ability_class );
+			$this->assertWPError( rest_validate_value_from_schema( $unknown, $schema ), $ability_class );
+		}
+	}
+
+	public function provider_filter_values(): array {
+		$transactions = [ Domain\GetTransactions::class, Domain\GetTransactionsSummary::class ];
+		$disputes     = [ Domain\GetDisputes::class, Domain\GetDisputesSummary::class ];
+		$payouts      = [ Domain\GetDeposits::class, Domain\GetDepositsSummary::class ];
+
+		return [
+			'risk level'                 => [ $transactions, 'risk_level_is', '0', 'high' ],
+			'channel'                    => [ $transactions, 'channel_is', 'online', 'in-person' ],
+			'dispute status'             => [ $disputes, 'status_is', 'charge_refunded', 'closed' ],
+			'excluded dispute status'    => [ $disputes, 'status_is_not', 'lost', 'won,lost' ],
+			'dispute search'             => [ $disputes, 'search', [ 'won', 'lost' ], [ 'Jane' ] ],
+			'payout status'              => [ $payouts, 'status_is', 'in_transit', 'sent' ],
+			'excluded payout status'     => [ $payouts, 'status_is_not', 'canceled', 'cancelled' ],
+			'fees that match any filter' => [ [ Domain\GetFeesSummary::class ], 'match', 'all', 'any' ],
+			'sorting of fraud outcomes'  => [ [ Domain\GetFraudOutcomes::class ], 'orderby', 'created', 'total' ],
+		];
+	}
+
 	public function test_append_classes_preserves_existing_entries_and_adds_every_ability(): void {
 		add_filter( 'woocommerce_payments_write_abilities_enabled', '__return_true' );
 		update_option( \WC_Payments_Features::REPORTS_AREA_FLAG_NAME, '1' );
