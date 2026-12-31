@@ -115,6 +115,8 @@ class GetDisputes extends AbstractWCPayAbility implements AbilityDefinition {
 			$input
 		);
 
+		$response = self::add_total_count( $response, '/wc/v3/payments/disputes/summary', $input );
+
 		return self::wrap_paginated_response( $response, 'disputes', $input['page'], $input['per_page'] );
 	}
 }

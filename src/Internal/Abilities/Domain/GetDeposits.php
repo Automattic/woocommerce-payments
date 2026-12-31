@@ -116,6 +116,8 @@ class GetDeposits extends AbstractWCPayAbility implements AbilityDefinition {
 			$input
 		);
 
+		$response = self::add_total_count( $response, '/wc/v3/payments/deposits/summary', $input );
+
 		return self::wrap_paginated_response( $response, 'deposits', $input['page'], $input['per_page'] );
 	}
 }

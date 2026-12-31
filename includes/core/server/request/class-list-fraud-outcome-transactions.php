@@ -98,7 +98,7 @@ class List_Fraud_Outcome_Transactions extends Paginated {
 	public static function from_rest_request( $request ) {
 		$wcpay_request = parent::from_rest_request( $request );
 
-		$search            = $request->get_param( 'search' ) ?? [];
+		$search            = (array) $request->get_param( 'search' );
 		$status            = $request->get_param( 'status' );
 		$search_term       = $request->get_param( 'search_term' ) ?? '';
 		$additional_status = $request->get_param( 'additional_status' ) ?? '';

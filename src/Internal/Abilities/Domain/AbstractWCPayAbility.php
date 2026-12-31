@@ -195,12 +195,49 @@ abstract class AbstractWCPayAbility {
 	}
 
 	/**
+	 * Set `total_count` to the length of the whole list, from which `wrap_paginated_response()` takes the number of pages.
+	 *
+	 * Most list routes send no total, and the one for payouts counts only the rows of the page. A page that is not full
+	 * shows where the list ends. Only the others cost a second request.
+	 *
+	 * @param array|\WP_Error $response      Response of the list route.
+	 * @param string          $summary_route Route that counts the same list.
+	 * @param array           $input         Input of the ability, with `page` and `per_page`.
+	 * @return array|\WP_Error The response with its total, or the error of either route.
+	 */
+	protected static function add_total_count( $response, string $summary_route, array $input ) {
+		if ( is_wp_error( $response ) || ! is_array( $response['data'] ?? null ) ) {
+			return $response;
+		}
+
+		$rows = count( $response['data'] );
+		$seen = $rows > 0 ? ( $input['page'] - 1 ) * $input['per_page'] + $rows : 0;
+		if ( $rows < $input['per_page'] && ( $rows > 0 || 1 === $input['page'] ) ) {
+			$response['total_count'] = $seen;
+			return $response;
+		}
+
+		$summary = \WCPay\Internal\Abilities\AbilitiesRegistrar::delegate_to_rest_controller( 'GET', $summary_route, $input );
+		if ( is_wp_error( $summary ) ) {
+			return $summary;
+		}
+		if ( ! isset( $summary['count'] ) ) {
+			return new \WP_Error( 'wcpay_missing_total', __( 'The number of pages is not known. Try again.', 'woocommerce-payments' ) );
+		}
+
+		// A row can leave the list between the two requests.
+		$response['total_count'] = max( $seen, (int) $summary['count'] );
+		return $response;
+	}
+
+	/**
 	 * Wrap a controller's raw list response in the WC 10.9 paginated envelope.
 	 *
 	 * The WCPay REST controllers return either:
 	 *  (a) a flat list `[ item, item, ... ]` (older controllers), or
 	 *  (b) `{ data: [ item, ... ], total_count: N }` (modern controllers
-	 *      using the `Paginated` request class).
+	 *      using the `Paginated` request class, whose total comes from
+	 *      `add_total_count()`).
 	 *
 	 * This helper normalizes both shapes into:
 	 *   `{ <collection_key>: [...], total_pages, page, per_page }`.

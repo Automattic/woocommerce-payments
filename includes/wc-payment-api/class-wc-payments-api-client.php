@@ -312,7 +312,7 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 	public function get_transactions_summary( $filters = [], $deposit_id = null ) {
 		// Map Order # terms to the actual charge id to be used in the server.
 		if ( ! empty( $filters['search'] ) ) {
-			$filters['search'] = WC_Payments_Utils::map_search_orders_to_charge_ids( $filters['search'] );
+			$filters['search'] = WC_Payments_Utils::map_search_orders_to_charge_ids( (array) $filters['search'] );
 		}
 
 		$query = array_merge(
@@ -341,10 +341,9 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		$page_size = $request->get_param( 'pagesize' );
 
 		// Handles the pagination.
-		$fraud_outcomes = array_slice( $fraud_outcomes, ( max( $page, 1 ) - 1 ) * $page_size, $page_size );
-
 		return [
-			'data' => $fraud_outcomes,
+			'data'        => array_slice( $fraud_outcomes, ( max( $page, 1 ) - 1 ) * $page_size, $page_size ),
+			'total_count' => count( $fraud_outcomes ),
 		];
 	}
 
