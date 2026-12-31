@@ -45,7 +45,7 @@ class GetDepositsSummary extends AbstractWCPayAbility implements AbilityDefiniti
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get payouts summary', 'woocommerce-payments' ),
-			'description'         => __( 'Return aggregate counts and totals of payouts by status and currency. Answers \'how many payouts have I received this month?\'.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
+			'description'         => __( 'Return aggregate counts and totals of payouts by status and currency. Answers \'how many payouts have I received this month?\'. With several currencies, the totals and currency are null; use totals_by_currency.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',
@@ -90,6 +90,6 @@ class GetDepositsSummary extends AbstractWCPayAbility implements AbilityDefiniti
 	 * @return array|\WP_Error
 	 */
 	public static function execute( $input = null ) {
-		return AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/deposits/summary', self::read_date_filters( $input ) );
+		return self::match_totals_to_currency( AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/deposits/summary', self::read_date_filters( $input ) ) );
 	}
 }

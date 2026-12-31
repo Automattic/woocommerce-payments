@@ -231,6 +231,38 @@ abstract class AbstractWCPayAbility {
 	}
 
 	/**
+	 * Make the totals of a summary belong to the currency beside them, or null when there are several currencies.
+	 *
+	 * The server names one currency, also when the rows are in another one or in several. `totals_by_currency` has the
+	 * totals of the currencies that the rows are in.
+	 *
+	 * @param array|\WP_Error $summary Response of a summary route.
+	 * @return array|\WP_Error
+	 */
+	protected static function match_totals_to_currency( $summary ) {
+		if ( is_wp_error( $summary ) || empty( $summary['totals_by_currency'] ) ) {
+			return $summary;
+		}
+
+		$by_currency = $summary['totals_by_currency'];
+		$totals      = reset( $by_currency );
+		if ( 1 === count( $by_currency ) ) {
+			return array_merge( $summary, $totals, [ 'currency' => key( $by_currency ) ] );
+		}
+
+		// Only the number of rows can be added up over currencies.
+		return array_merge(
+			$summary,
+			array_fill_keys( array_keys( $totals ), null ),
+			[
+				'count'    => $summary['count'],
+				'currency' => null,
+				'note'     => __( 'There is no single total because the amounts are in several currencies. The totals of each currency are in totals_by_currency.', 'woocommerce-payments' ),
+			]
+		);
+	}
+
+	/**
 	 * Wrap a controller's raw list response in the WC 10.9 paginated envelope.
 	 *
 	 * The WCPay REST controllers return either:
