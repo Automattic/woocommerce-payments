@@ -1,0 +1,5 @@
+Significance: patch
+Type: dev
+Comment: Move agent docs and skills out of .claude/ into docs/ and .agents/skills/ and trim duplicated content.
+
+

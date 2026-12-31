@@ -23,7 +23,7 @@ jobs:
       - name: Check the lockfile has no registry tarball URLs
         run: |
           if grep -n 'tarball: https://registry.npmjs.org/' pnpm-lock.yaml; then
-            echo "::error file=pnpm-lock.yaml::Remove the registry.npmjs.org tarball URLs listed above and keep their integrity hashes. See 'Dependencies & supply-chain cooldown' in .claude/docs/agent-development.md."
+            echo "::error file=pnpm-lock.yaml::Remove the registry.npmjs.org tarball URLs listed above and keep their integrity hashes. See 'Dependencies & supply-chain cooldown' in docs/contributing/development.md."
             exit 1
           fi
       # corepack (bundled with Node) provisions pnpm; pnpm/action-setup is
