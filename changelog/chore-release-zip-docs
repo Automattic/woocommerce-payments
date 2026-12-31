@@ -1,0 +1,5 @@
+Significance: patch
+Type: dev
+Comment: Leave developer documentation out of the release zip and include license.txt.
+
+

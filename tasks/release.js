@@ -26,6 +26,7 @@ const filesToCopy = [
 	'vendor',
 	'woocommerce-payments.php',
 	'changelog.txt',
+	'license.txt',
 	'readme.txt',
 	'SECURITY.md',
 ];
@@ -62,6 +63,13 @@ rm(
 	'-f',
 	targetFolder + '/dist/**/*.map',
 	targetFolder + '/dist/i18n-chunk-entries.json'
+);
+
+// Documentation for developers, not used by the plugin. The other Markdown files in `vendor` stay: some carry license notices.
+rm(
+	'-f',
+	targetFolder + '/{includes,languages,src}/**/*.md',
+	targetFolder + '/vendor/automattic/jetpack-*/{CHANGELOG,SECURITY}.md'
 );
 
 // The '/includes/multi-currency/client' directory is removed because '/includes/multi-currency/*' should contain only server-side files.
