@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Return stable empty results from the card reader data selectors.
