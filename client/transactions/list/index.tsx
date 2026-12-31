@@ -636,6 +636,8 @@ export const TransactionsList = (
 			customer_currency_is_not: customerCurrencyIsNot,
 			source_is: sourceIs,
 			source_is_not: sourceIsNot,
+			store_currency_is: storeCurrencyIs,
+			loan_id_is: loanIdIs,
 		} = getQuery();
 
 		const exportRequestURL = getTransactionsCSVRequestURL( {
@@ -660,6 +662,8 @@ export const TransactionsList = (
 			customerCountryIsNot,
 			riskLevelIs,
 			riskLevelIsNot,
+			storeCurrencyIs,
+			loanIdIs,
 			depositId,
 		} );
 
@@ -679,7 +683,9 @@ export const TransactionsList = (
 			!! riskLevelIs ||
 			!! riskLevelIsNot ||
 			!! sourceDeviceIs ||
-			!! sourceDeviceIsNot;
+			!! sourceDeviceIsNot ||
+			!! storeCurrencyIs ||
+			!! loanIdIs;
 
 		const confirmThreshold = 10000;
 		const confirmMessage = sprintf(

@@ -366,6 +366,7 @@ export const DisputesList = (): JSX.Element => {
 			filter,
 			status_is: statusIs,
 			status_is_not: statusIsNot,
+			store_currency_is: storeCurrencyIs,
 		} = getQuery();
 
 		const exportRequestURL = getDisputesCSVRequestURL( {
@@ -378,6 +379,7 @@ export const DisputesList = (): JSX.Element => {
 			filter,
 			statusIs,
 			statusIsNot,
+			storeCurrencyIs,
 		} );
 
 		const isFiltered =
@@ -385,7 +387,8 @@ export const DisputesList = (): JSX.Element => {
 			!! dateAfter ||
 			!! dateBetween ||
 			!! statusIs ||
-			!! statusIsNot;
+			!! statusIsNot ||
+			!! storeCurrencyIs;
 
 		const confirmThreshold = 1000;
 		const confirmMessage = sprintf(
