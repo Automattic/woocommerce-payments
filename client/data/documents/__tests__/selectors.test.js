@@ -85,6 +85,24 @@ describe( 'Documents selectors', () => {
 		expect( getDocuments( emptyState, mockQuery ) ).toStrictEqual( [] );
 	} );
 
+	test.each( [
+		[ 'getDocuments', getDocuments, mockQuery ],
+		[ 'getDocumentsError', getDocumentsError, mockQuery ],
+		[ 'getDocumentsSummary', getDocumentsSummary, mockSummaryQuery ],
+		[
+			'getDocumentsSummaryError',
+			getDocumentsSummaryError,
+			mockSummaryQuery,
+		],
+	] )(
+		'%s returns the same empty value on every call before data arrives',
+		( name, selector, query ) => {
+			expect( selector( emptyState, query ) ).toBe(
+				selector( emptyState, query )
+			);
+		}
+	);
+
 	test( 'Returns documents list from state', () => {
 		const expected = mockDocuments;
 		expect( getDocuments( filledSuccessState, mockQuery ) ).toBe(
