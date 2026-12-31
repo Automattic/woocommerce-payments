@@ -181,7 +181,7 @@ class AbilitiesRegistrar {
 	}
 
 	/**
-	 * Ability classes enabled by the read and write filters.
+	 * Ability classes enabled by the read and write filters and by the features they need.
 	 *
 	 * @return class-string<AbilityDefinition>[]
 	 */
@@ -214,10 +214,15 @@ class AbilitiesRegistrar {
 		$write_enabled = true === apply_filters( 'woocommerce_payments_write_abilities_enabled', false );
 		$read_enabled  = $read_enabled || $write_enabled;
 
-		return array_merge(
+		$classes = array_merge(
 			$read_enabled ? self::READ_ABILITY_CLASSES : [],
 			$write_enabled ? self::WRITE_ABILITY_CLASSES : []
 		);
+
+		// The balance has its data and its REST route from the Reports area, which can be off for the store or the account.
+		return \WC_Payments_Features::is_reports_area_enabled()
+			? $classes
+			: array_diff( $classes, [ \WCPay\Internal\Abilities\Domain\GetBalance::class ] );
 	}
 
 	/**
