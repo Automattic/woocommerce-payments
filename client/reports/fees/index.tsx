@@ -21,6 +21,11 @@ import { recordEvent } from 'tracks';
 /**
  * Internal dependencies
  */
+import {
+	isIncompleteRange,
+	type DateFilterValue,
+} from 'wcpay/reports/date-filter';
+import { DataViewsDateRangePresetPortal } from 'wcpay/reports/date-filter/dataviews-date-range-preset-portal';
 import { useFeesView } from './use-fees-view';
 import { useFeesData } from './use-fees-data';
 import { getFeesFields } from './fields';
@@ -29,11 +34,6 @@ import {
 	getFeesDateFilterValue,
 } from './date-filter-values';
 import { ReportState } from '../report-state';
-import {
-	isIncompleteRange,
-	type DateFilterValue,
-} from 'wcpay/reports/date-filter';
-import { DataViewsDateRangePresetPortal } from 'wcpay/reports/date-filter/dataviews-date-range-preset-portal';
 import './style.scss';
 
 interface FeesReportProps {

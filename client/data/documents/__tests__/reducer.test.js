@@ -3,9 +3,9 @@
 /**
  * Internal dependencies
  */
+import { getResourceId } from 'utils/data';
 import reducer from '../reducer';
 import types from '../action-types';
-import { getResourceId } from 'utils/data';
 
 describe( 'Documents reducer tests', () => {
 	const mockQuery = { paged: '2', perPage: '50' };

@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
+import { overrideProperty } from 'jest-utils/browser-state';
 import {
 	BorderRadiusControl,
 	isWooPayGlobalThemeSupportEligible,
@@ -17,7 +18,6 @@ import {
 } from '../express-checkout-controls';
 import { ButtonPreview, ButtonStyleNotices } from '../existing-controls';
 import { SETTINGS_STORE_NAME } from '../../data/store-names';
-import { overrideProperty } from 'jest-utils/browser-state';
 
 const mockWooPayPreview = jest.fn();
 const mockExpressButtonsPreview = jest.fn();

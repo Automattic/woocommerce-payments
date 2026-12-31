@@ -10,11 +10,11 @@ import { getHistory } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import PaymentCardReaderChargeDetails from '../';
 import {
 	installScopedBrowserClock,
 	overrideProperty,
 } from 'jest-utils/browser-state';
+import PaymentCardReaderChargeDetails from '../';
 
 jest.mock( 'wcpay/data/card-readers', () => ( {
 	useCardReaderStats: jest.fn(),

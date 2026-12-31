@@ -9,8 +9,8 @@ import { render } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import PaymentConfirmIllustration from '..';
 import WooCardIcon from 'assets/images/cards/woo-card.svg?asset';
+import PaymentConfirmIllustration from '..';
 
 describe( 'PaymentConfirmIllustration', () => {
 	test( 'renders without props', () => {

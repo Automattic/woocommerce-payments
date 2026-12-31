@@ -3,10 +3,10 @@
 /**
  * Internal dependencies
  */
-import { getDisputeRecommendations } from '../utils';
 import { getRecommendations } from 'wcpay/disputes/new-evidence/recommendations';
 import { RECOMMENDATIONS_CATALOG } from 'wcpay/disputes/new-evidence/recommendation-catalog';
 import type { ChargeDispute } from 'wcpay/types/charges';
+import { getDisputeRecommendations } from '../utils';
 
 const buildDispute = (
 	overrides: Partial< ChargeDispute > = {}

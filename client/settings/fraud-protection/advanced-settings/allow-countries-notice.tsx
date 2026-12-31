@@ -8,10 +8,10 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import { decodeEntities } from '@wordpress/html-entities';
 import FraudPreventionSettingsContext from './context';
 import FraudProtectionRuleCardNotice from './rule-card-notice';
 import { getSettingCountries, getSupportedCountriesType } from './utils';
-import { decodeEntities } from '@wordpress/html-entities';
 
 const getNoticeText = ( filterType: string, blocking: boolean ) => {
 	if ( filterType === 'all_except' ) {

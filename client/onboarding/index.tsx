@@ -7,15 +7,15 @@ import React, { useEffect } from 'react';
  * Internal dependencies
  */
 import Page from 'components/page';
-import { OnboardingContextProvider } from './context';
 import { Stepper } from 'components/stepper';
 import { getMccFromIndustry } from 'onboarding/utils';
+import { getAdminUrl } from 'wcpay/utils';
+import { OnboardingContextProvider } from './context';
 import { OnboardingForm } from './form';
 import Step from './step';
 import BusinessDetails from './steps/business-details';
 import EmbeddedKyc from './steps/embedded-kyc';
 import { trackStarted } from './tracking';
-import { getAdminUrl } from 'wcpay/utils';
 import './style.scss';
 
 const OnboardingStepper = () => {

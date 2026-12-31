@@ -17,8 +17,8 @@ import {
 	ChargeDispute,
 	ChargeRefund,
 } from 'types/charges';
-import { PaymentIntent } from '../../types/payment-intents';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
+import { PaymentIntent } from '../../types/payment-intents';
 
 export const getCaptureDeadline = (
 	created: string,

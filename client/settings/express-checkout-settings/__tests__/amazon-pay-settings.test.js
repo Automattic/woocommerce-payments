@@ -8,13 +8,13 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import AmazonPaySettings from '../amazon-pay-settings';
 import {
 	useAmazonPayEnabledSettings,
 	useAmazonPayLocations,
 	useExpressCheckoutInPaymentMethodsEnabledSettings,
 } from 'wcpay/data/settings';
 import WCPaySettingsContext from 'wcpay/settings/wcpay-settings-context';
+import AmazonPaySettings from '../amazon-pay-settings';
 
 jest.mock( '../express-checkout-buttons-preview', () => () => (
 	<div>Express checkout buttons preview</div>

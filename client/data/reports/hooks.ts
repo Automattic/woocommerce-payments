@@ -11,8 +11,8 @@ import type { Query } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import { store } from './store';
 import type { ReportsPeriodRange } from 'wcpay/reports/period-selector';
+import { store } from './store';
 
 export type ReportsFeeType =
 	| 'charge'

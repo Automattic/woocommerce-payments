@@ -1,6 +1,8 @@
 /**
  * Internal dependencies
  */
+import type { Dispute } from 'wcpay/types/disputes';
+import type { Charge } from 'wcpay/types/charges';
 import {
 	getDisputeFeeAmount,
 	getKlarnaLossReason,
@@ -9,8 +11,6 @@ import {
 	isInquiry,
 	isVisaComplianceDispute,
 } from '../utils';
-import type { Dispute } from 'wcpay/types/disputes';
-import type { Charge } from 'wcpay/types/charges';
 
 describe( 'isDueWithin', () => {
 	// 2021-01-01T00:00:00.000Z

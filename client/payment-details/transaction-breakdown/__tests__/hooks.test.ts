@@ -6,8 +6,8 @@ import { renderHook } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import { useTransactionAmounts } from '../hooks';
 import { overrideProperty } from 'jest-utils/browser-state';
+import { useTransactionAmounts } from '../hooks';
 
 describe( 'useTransactionAmounts', () => {
 	let restoreSettings: () => void;

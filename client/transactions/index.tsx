@@ -12,16 +12,16 @@ import { __, sprintf } from '@wordpress/i18n';
  */
 import { TabPanel } from '@wordpress/components';
 import Page from 'components/page';
-import TransactionsList from './list';
 import { TestModeNotice } from 'components/test-mode-notice';
-import Authorizations from './uncaptured';
 import './style.scss';
 import { useAuthorizationsSummary } from 'wcpay/data/authorizations';
 import { useManualCapture, useSettings } from 'wcpay/data/settings';
-import WCPaySettingsContext from '../settings/wcpay-settings-context';
-import BlockedList from './blocked';
 import ErrorBoundary from 'components/error-boundary';
 import SpotlightPromotion from 'promotions/spotlight';
+import WCPaySettingsContext from '../settings/wcpay-settings-context';
+import BlockedList from './blocked';
+import Authorizations from './uncaptured';
+import TransactionsList from './list';
 
 declare const window: any;
 

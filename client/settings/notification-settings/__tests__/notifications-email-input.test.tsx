@@ -9,12 +9,12 @@ import { fireEvent, render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import NotificationsEmailInput from '../notifications-email-input';
 import {
 	useGetSavingError,
 	useAccountCommunicationsEmail,
 	useSettings,
 } from 'wcpay/data/settings';
+import NotificationsEmailInput from '../notifications-email-input';
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	useAccountCommunicationsEmail: jest.fn(),

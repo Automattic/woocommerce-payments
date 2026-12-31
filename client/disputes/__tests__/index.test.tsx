@@ -13,7 +13,6 @@ import {
 	setupUserWithFakeTimers,
 	cleanupUserWithFakeTimers,
 } from 'jest-utils/user-event-timers';
-import DisputesList from '..';
 import { useDisputes, useDisputesSummary } from 'wcpay/data/disputes';
 import { useSettings } from 'wcpay/data/settings';
 import {
@@ -26,6 +25,7 @@ import {
 	DisputeReason,
 	DisputeStatus,
 } from 'wcpay/types/disputes';
+import DisputesList from '..';
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 

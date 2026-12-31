@@ -13,15 +13,15 @@ import { snakeCase } from 'lodash';
 /**
  * Internal dependencies
  */
-import { NAMESPACE } from '../constants';
 import { encodePathSegment } from 'utils/path-segment';
+import { disputeAwaitingResponseStatuses } from 'wcpay/disputes/filters/config';
+import { NAMESPACE } from '../constants';
 import {
 	updateDispute,
 	updateDisputes,
 	updateDisputesSummary,
 	updateErrorForDispute,
 } from './actions';
-import { disputeAwaitingResponseStatuses } from 'wcpay/disputes/filters/config';
 
 const formatQueryFilters = ( query ) => ( {
 	user_email: query.userEmail,

@@ -8,8 +8,8 @@ import user from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import SetupLivePaymentsModal from '..';
 import { redirectTo } from 'utils/navigation';
+import SetupLivePaymentsModal from '..';
 
 jest.mock( 'utils/navigation', () => ( {
 	redirectTo: jest.fn(),

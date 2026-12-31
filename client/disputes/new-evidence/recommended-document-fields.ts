@@ -6,11 +6,11 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import { isVisaComplianceDispute } from 'wcpay/disputes/utils';
+import type { DisputeReason } from 'wcpay/types/disputes';
 import { RecommendedDocument } from './types';
 import { getMatrixFields } from './evidence-matrix';
 import { DOCUMENT_FIELD_KEYS } from './document-field-keys';
-import { isVisaComplianceDispute } from 'wcpay/disputes/utils';
-import type { DisputeReason } from 'wcpay/types/disputes';
 
 // Re-export for backward compatibility
 export { DOCUMENT_FIELD_KEYS };

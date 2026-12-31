@@ -12,10 +12,10 @@ import { createRegistry, RegistryProvider } from '@wordpress/data';
  * Internal dependencies
  */
 import { setupUserWithFakeTimers } from 'jest-utils/user-event-timers';
-import PaymentMethodsSection from '..';
 import { store } from 'wcpay/data/settings';
 import { upeCapabilityStatuses } from 'wcpay/settings/constants';
 import DuplicatedPaymentMethodsContext from 'wcpay/settings/settings-manager/duplicated-payment-methods-context';
+import PaymentMethodsSection from '..';
 
 jest.mock( 'wcpay/data/pm-promotions', () => ( {
 	usePmPromotions: jest

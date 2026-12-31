@@ -1,8 +1,8 @@
 /**
  * Internal dependencies
  */
-import { resolveEvidenceStatuses } from '../resolve-evidence-status';
 import { overrideProperty } from 'jest-utils/browser-state';
+import { resolveEvidenceStatuses } from '../resolve-evidence-status';
 
 declare const global: {
 	wcpaySettings: {

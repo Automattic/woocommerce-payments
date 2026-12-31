@@ -9,12 +9,12 @@ import { render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import SpotlightPromotion from '../index';
 import {
 	usePmPromotions,
 	usePmPromotionActions,
 } from 'wcpay/data/pm-promotions';
 import { recordEvent } from 'tracks';
+import SpotlightPromotion from '../index';
 
 interface MockSpotlightProps {
 	heading?: React.ReactNode;

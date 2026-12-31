@@ -8,11 +8,11 @@ import { getQuery } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import { getFilters, getAdvancedFilters } from './config';
 import { formatCurrencyName } from 'multi-currency/interface/functions';
 import { recordEvent } from 'tracks';
 import { Transaction } from 'wcpay/data/transactions';
 import { getTransactionPaymentMethodTitle } from 'wcpay/transactions/utils/getTransactionPaymentMethodTitle';
+import { getFilters, getAdvancedFilters } from './config';
 
 interface TransactionsFiltersProps {
 	storeCurrencies: string[];

@@ -9,12 +9,12 @@ import { Button } from '@wordpress/components';
 /**
  * Internal dependencies
  */
-import { getPaymentMethodSettingsUrl } from '../../utils';
 import { usePaymentRequestEnabledSettings } from 'wcpay/data/settings';
 import DuplicateNotice from 'wcpay/components/duplicate-notice';
+import PaymentMethodItem from 'wcpay/components/payment-method-item';
+import { getPaymentMethodSettingsUrl } from '../../utils';
 import DuplicatedPaymentMethodsContext from '../settings-manager/duplicated-payment-methods-context';
 import methodsConfiguration from '../../payment-methods-map';
-import PaymentMethodItem from 'wcpay/components/payment-method-item';
 
 const AppleGooglePayExpressCheckoutItem = (): React.ReactElement => {
 	const id = 'apple_pay_google_pay';

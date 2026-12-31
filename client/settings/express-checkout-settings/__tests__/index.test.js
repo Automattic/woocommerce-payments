@@ -8,11 +8,11 @@ import { render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import ExpressCheckoutSettings from '..';
-import ExpressCheckoutButtonsPreview from '../express-checkout-buttons-preview';
 import WCPaySettingsContext from 'wcpay/settings/wcpay-settings-context';
 import { upeCapabilityStatuses } from 'wcpay/settings/constants';
 import { useGetPaymentMethodStatuses } from 'wcpay/data/settings';
+import ExpressCheckoutButtonsPreview from '../express-checkout-buttons-preview';
+import ExpressCheckoutSettings from '..';
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	useTestMode: jest.fn().mockReturnValue( [] ),

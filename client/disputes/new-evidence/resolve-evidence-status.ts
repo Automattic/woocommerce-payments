@@ -3,9 +3,9 @@
 /**
  * Internal dependencies
  */
+import type { DisputeReason } from 'wcpay/types/disputes';
 import { getRecommendedDocumentFields } from './recommended-document-fields';
 import { DOCUMENT_FIELD_KEYS } from './document-field-keys';
-import type { DisputeReason } from 'wcpay/types/disputes';
 
 /** The first value of each list is the form's default. */
 export const refundStatuses = [

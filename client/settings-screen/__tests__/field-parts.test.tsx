@@ -11,10 +11,10 @@ import { useFormValidity } from '@wordpress/dataviews/wp';
 /**
  * Internal dependencies
  */
-import { expressCheckoutLocation, getFieldParts } from '../field-parts';
-import TestAccountNotice from '../test-account-notice';
 import { recordEvent } from 'wcpay/tracks';
 import { overrideProperty } from 'jest-utils/browser-state';
+import { expressCheckoutLocation, getFieldParts } from '../field-parts';
+import TestAccountNotice from '../test-account-notice';
 
 type RenderedPart = React.ComponentType< { item: Record< string, unknown > } >;
 

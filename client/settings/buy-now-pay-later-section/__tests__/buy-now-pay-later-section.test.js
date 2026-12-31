@@ -12,9 +12,9 @@ import { createRegistry, RegistryProvider } from '@wordpress/data';
  * Internal dependencies
  */
 import { setupUserWithFakeTimers } from 'jest-utils/user-event-timers';
-import BuyNowPayLaterSection from '..';
 import { store } from 'wcpay/data/settings';
 import { upeCapabilityStatuses } from 'wcpay/settings/constants';
+import BuyNowPayLaterSection from '..';
 
 jest.mock( 'wcpay/data/pm-promotions', () => ( {
 	usePmPromotions: jest

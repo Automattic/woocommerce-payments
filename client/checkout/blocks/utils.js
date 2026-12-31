@@ -7,8 +7,8 @@ import { useSelect } from '@wordpress/data';
  * Internal dependencies
  */
 import { WC_STORE_CART } from 'wcpay/checkout/constants';
-import { getLinkEmail, getTerms, isLinkEnabled } from '../utils/upe';
 import { getUPEConfig } from 'wcpay/utils/checkout';
+import { getLinkEmail, getTerms, isLinkEnabled } from '../utils/upe';
 
 /**
  *

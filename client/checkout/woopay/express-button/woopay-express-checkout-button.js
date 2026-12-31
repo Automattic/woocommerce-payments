@@ -8,12 +8,6 @@ import clsx from 'clsx';
 /**
  * Internal dependencies
  */
-import WoopayIcon from './woopay-icon';
-import WoopayIconLight from './woopay-icon-light';
-import { expressCheckoutIframe } from './express-checkout-iframe';
-import useExpressCheckoutProductHandler, {
-	getProductFormElement,
-} from './use-express-checkout-product-handler';
 import { recordUserEvent } from 'tracks';
 import { getConfig } from 'wcpay/utils/checkout';
 import {
@@ -31,6 +25,12 @@ import { getAddToCartButtonElement } from 'wcpay/utils/wc-product-page-selectors
 import WooPayFirstPartyAuth from 'wcpay/checkout/woopay/express-button/woopay-first-party-auth';
 import { resolveWoopayAppearance } from 'wcpay/checkout/woopay/appearance/resolve';
 import { wooPayCardBrands } from 'wcpay/utils/woopay-card-brands';
+import useExpressCheckoutProductHandler, {
+	getProductFormElement,
+} from './use-express-checkout-product-handler';
+import { expressCheckoutIframe } from './express-checkout-iframe';
+import WoopayIconLight from './woopay-icon-light';
+import WoopayIcon from './woopay-icon';
 import { isValidPreferredCard, normalizeBrand } from './preferred-card-utils';
 
 const BUTTON_WIDTH_THRESHOLD = 140;

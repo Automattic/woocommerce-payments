@@ -6,12 +6,12 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import { useViewport } from '../use-viewport';
 import {
 	installScopedBrowserClock,
 	overrideProperty,
 	overrideWindowMethod,
 } from 'jest-utils/browser-state';
+import { useViewport } from '../use-viewport';
 
 const usesCapture = ( options?: boolean | EventListenerOptions ) =>
 	typeof options === 'boolean' ? options : ( options?.capture ?? false );

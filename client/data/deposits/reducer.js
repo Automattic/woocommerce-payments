@@ -8,8 +8,8 @@ import { map, keyBy } from 'lodash';
 /**
  * Internal dependencies
  */
-import TYPES from './action-types';
 import { getResourceId } from 'utils/data';
+import TYPES from './action-types';
 
 const defaultState = { byId: {}, queries: {}, count: 0, instant: {} };
 

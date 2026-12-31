@@ -7,8 +7,8 @@ import { getDefaultNormalizer, within } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import AllowedCountriesNotice from '../allow-countries-notice';
 import { renderRule, sellingLocations } from 'jest-utils/fraud-protection';
+import AllowedCountriesNotice from '../allow-countries-notice';
 
 describe( 'Allowed countries rule card notice tests', () => {
 	const originalWcSettings = global.wcSettings;

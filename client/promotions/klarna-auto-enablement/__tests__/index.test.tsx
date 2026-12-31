@@ -9,11 +9,11 @@ import { dispatch, register, select } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import KlarnaAutoEnablementNotice from '..';
-import { dismissKlarnaAutoEnablementNotices } from '../hooks';
 import { saveOption } from 'wcpay/data/settings/actions';
 import { speak } from '@wordpress/a11y';
 import domReady from '@wordpress/dom-ready';
+import { dismissKlarnaAutoEnablementNotices } from '../hooks';
+import KlarnaAutoEnablementNotice from '..';
 
 jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 jest.mock( '@wordpress/dom-ready', () =>

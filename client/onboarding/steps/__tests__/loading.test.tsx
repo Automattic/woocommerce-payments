@@ -6,10 +6,10 @@ import { render } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import Loading from '../loading';
-import { OnboardingContextProvider } from '../../context';
 import { Stepper } from 'components/stepper';
 import { redirectTo } from 'wcpay/utils/navigation';
+import Loading from '../loading';
+import { OnboardingContextProvider } from '../../context';
 
 // Mock wcpaySettings
 declare const global: {

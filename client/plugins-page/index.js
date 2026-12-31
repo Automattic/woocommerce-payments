@@ -7,8 +7,8 @@ import { createRoot } from 'react-dom/client';
 /**
  * Internal dependencies
  */
-import PluginDisableSurvey from './deactivation-survey';
 import { saveOption } from 'wcpay/data/settings/actions';
+import PluginDisableSurvey from './deactivation-survey';
 
 const PluginsPage = () => {
 	const [ modalOpen, setModalOpen ] = useState( false );

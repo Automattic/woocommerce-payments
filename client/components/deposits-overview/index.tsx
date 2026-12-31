@@ -16,6 +16,7 @@ import { recordEvent } from 'tracks';
 import OverviewCard from 'wcpay/components/overview-card';
 import Loadable, { LoadableBlock } from 'wcpay/components/loadable';
 import { useSelectedCurrencyOverview } from 'wcpay/overview/hooks';
+import { hasAutomaticScheduledDeposits } from 'wcpay/deposits/utils';
 import RecentDepositsList from './recent-deposits-list';
 import DepositSchedule from './deposit-schedule';
 import {
@@ -26,7 +27,6 @@ import {
 	SuspendedDepositNotice,
 	DepositFailureNotice,
 } from './deposit-notices';
-import { hasAutomaticScheduledDeposits } from 'wcpay/deposits/utils';
 import useRecentDeposits from './hooks';
 import './style.scss';
 

@@ -18,13 +18,13 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { createKycAccountSession, createAccountSession } from './hooks';
-import appearance from './appearance';
 import { OnboardingFields } from 'wcpay/onboarding/types';
 import StripeSpinner from 'wcpay/components/stripe-spinner';
 import BannerNotice from 'wcpay/components/banner-notice';
 import { AccountSession } from 'wcpay/embedded-components/types';
 import { trackRedirected } from 'wcpay/onboarding/tracking';
+import appearance from './appearance';
+import { createKycAccountSession, createAccountSession } from './hooks';
 
 interface EmbeddedComponentProps {
 	onLoaderStart?: ( { elementTagName }: LoaderStart ) => void;

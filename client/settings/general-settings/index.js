@@ -15,12 +15,12 @@ import {
 	useTestMode,
 	useTestModeOnboarding,
 } from 'wcpay/data/settings';
-import CardBody from '../card-body';
 import SetupLivePaymentsModal from 'wcpay/components/sandbox-mode-switch-to-live-notice/modal';
-import TestModeConfirmationModal from './test-mode-confirm-modal';
-import EnableWooPaymentsCheckbox from './enable-woopayments-checkbox';
 import { recordEvent } from 'wcpay/tracks';
 import DevModeMessage from 'wcpay/components/dev-mode-message';
+import CardBody from '../card-body';
+import TestModeConfirmationModal from './test-mode-confirm-modal';
+import EnableWooPaymentsCheckbox from './enable-woopayments-checkbox';
 
 const GeneralSettings = () => {
 	const [ isEnabled, updateIsTestModeEnabled ] = useTestMode();

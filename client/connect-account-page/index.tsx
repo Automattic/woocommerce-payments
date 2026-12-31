@@ -9,6 +9,8 @@ import { addQueryArgs } from '@wordpress/url';
 import { Loader } from '@woocommerce/onboarding';
 import { __ } from '@wordpress/i18n';
 import { Button, Panel, PanelBody } from '@wordpress/components';
+import { decodeEntities } from '@wordpress/html-entities';
+import { createRoot } from 'react-dom/client';
 
 /**
  * Internal dependencies
@@ -17,12 +19,8 @@ import { Card, CardBody } from 'wcpay/components/card';
 import { recordEvent } from 'tracks';
 import Page from 'components/page';
 import BannerNotice from 'components/banner-notice';
-import InfoNotice from './info-notice-modal';
-import OnboardingLocationCheckModal from './modal';
 import LogoImg from 'assets/images/woopayments.svg?asset';
 import SetupImg from 'assets/images/illustrations/setup.svg?asset';
-import strings from './strings';
-import { isTestDriveSetupDone } from './test-drive-setup';
 import './style.scss';
 import InlineNotice from 'components/inline-notice';
 import { WooPaymentsMethodsLogos } from 'components/payment-method-logos';
@@ -32,8 +30,10 @@ import { isInDevMode, isInTestModeOnboarding, redirectTo } from 'wcpay/utils';
 import ResetAccountModal from 'wcpay/overview/modal/reset-account';
 import SandboxModeSwitchToLiveNotice from 'wcpay/components/sandbox-mode-switch-to-live-notice';
 import DevModeMessage from 'wcpay/components/dev-mode-message';
-import { decodeEntities } from '@wordpress/html-entities';
-import { createRoot } from 'react-dom/client';
+import InfoNotice from './info-notice-modal';
+import OnboardingLocationCheckModal from './modal';
+import strings from './strings';
+import { isTestDriveSetupDone } from './test-drive-setup';
 
 interface AccountData {
 	status: string;

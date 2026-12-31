@@ -5,12 +5,12 @@
 /**
  * Internal dependencies
  */
+import type { DisputeReason } from 'wcpay/types/disputes';
 import {
 	getRecommendedDocumentFields,
 	getRecommendedShippingDocumentFields,
 } from '../recommended-document-fields';
 import { RecommendedDocument } from '../types';
-import type { DisputeReason } from 'wcpay/types/disputes';
 
 declare const global: {
 	wcpaySettings: {

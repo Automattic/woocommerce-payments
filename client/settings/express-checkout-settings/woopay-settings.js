@@ -18,9 +18,6 @@ import {
 	ExternalLink,
 	BaseControl,
 } from '@wordpress/components';
-import CardBody from '../card-body';
-import WooPayFileUpload from './file-upload';
-import WooPayPreview from './woopay-preview';
 import {
 	useEnabledPaymentMethodIds,
 	useWooPayEnabledSettings,
@@ -32,6 +29,9 @@ import {
 } from 'wcpay/data/settings';
 import InlineNotice from 'wcpay/components/inline-notice';
 import methodsConfiguration from 'wcpay/payment-methods-map';
+import CardBody from '../card-body';
+import WooPayFileUpload from './file-upload';
+import WooPayPreview from './woopay-preview';
 import GeneralPaymentRequestButtonSettings from './general-payment-request-button-settings';
 import {
 	LinkWooPayConflictNotice,

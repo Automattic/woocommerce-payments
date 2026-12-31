@@ -14,13 +14,13 @@ import user from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import BusinessDetails from '../business-details';
-import { OnboardingContextProvider, useOnboardingContext } from '../../context';
 import {
 	getAvailableCountries,
 	getBusinessTypes,
 	getMccsFlatList,
 } from 'onboarding/utils';
+import BusinessDetails from '../business-details';
+import { OnboardingContextProvider, useOnboardingContext } from '../../context';
 
 jest.mock( 'onboarding/utils', () => ( {
 	getAvailableCountries: jest.fn(),

@@ -9,8 +9,8 @@ import { createRegistry, RegistryProvider } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import SettingsManager from '..';
 import { store } from 'wcpay/data/settings';
+import SettingsManager from '..';
 
 jest.mock( '../../express-checkout', () => () => null );
 jest.mock( '../../buy-now-pay-later-section', () => () => null );

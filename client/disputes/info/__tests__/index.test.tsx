@@ -9,10 +9,10 @@ import React from 'react';
 /**
  * Internal dependencies
  */
-import Info from '../';
 import { Dispute, Evidence } from 'wcpay/types/disputes';
 import { Charge } from 'wcpay/types/charges';
 import { overrideProperty } from 'jest-utils/browser-state';
+import Info from '../';
 
 declare const global: {
 	wcpaySettings: {

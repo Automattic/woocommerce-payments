@@ -6,8 +6,8 @@ import { render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import DisputedOrderNoticeHandler from '..';
 import { useCharge } from 'wcpay/data/charges';
+import DisputedOrderNoticeHandler from '..';
 
 jest.mock( 'wcpay/data/charges', () => ( {
 	useCharge: jest.fn(),

@@ -3,18 +3,18 @@
  */
 import React from 'react';
 import { __ } from '@wordpress/i18n';
-import { getPaymentMethodSettingsUrl } from '../../utils';
 
 /**
  * Internal dependencies
  */
 import { Button } from '@wordpress/components';
 import interpolateComponents from '@automattic/interpolate-components';
-import methodsConfiguration from '../../payment-methods-map';
 import { useAmazonPayEnabledSettings } from 'wcpay/data/settings';
 import usePaymentMethodAvailability from 'wcpay/settings/payment-methods-list/use-payment-method-availability';
 import InlineNotice from 'wcpay/components/inline-notice';
 import PaymentMethodItem from 'wcpay/components/payment-method-item';
+import methodsConfiguration from '../../payment-methods-map';
+import { getPaymentMethodSettingsUrl } from '../../utils';
 
 const AmazonPayExpressCheckoutItem = (): React.ReactElement => {
 	const [ isAmazonPayEnabled, updateIsAmazonPayEnabled ] =

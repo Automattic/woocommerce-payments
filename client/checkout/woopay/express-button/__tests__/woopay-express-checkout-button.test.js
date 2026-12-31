@@ -9,16 +9,16 @@ import userEvent from '@testing-library/user-event';
  * Internal dependencies
  */
 import { setupUserWithFakeTimers } from 'jest-utils/user-event-timers';
-import { WoopayExpressCheckoutButton } from '../woopay-express-checkout-button';
-import { expressCheckoutIframe } from '../express-checkout-iframe';
 import WCPayAPI from 'wcpay/checkout/api';
 import request from 'wcpay/checkout/utils/request';
 import { getConfig } from 'utils/checkout';
-import useExpressCheckoutProductHandler from '../use-express-checkout-product-handler';
 import { showErrorMessage } from 'wcpay/checkout/woopay/express-button/utils';
+import { redirectTo } from 'wcpay/utils/navigation';
+import { WoopayExpressCheckoutButton } from '../woopay-express-checkout-button';
+import { expressCheckoutIframe } from '../express-checkout-iframe';
+import useExpressCheckoutProductHandler from '../use-express-checkout-product-handler';
 import WooPayFirstPartyAuth from '../woopay-first-party-auth';
 import { INJECTED_STATE } from '../../connect/connect-utils';
-import { redirectTo } from 'wcpay/utils/navigation';
 
 jest.mock( 'wcpay/utils/navigation', () => ( {
 	redirectTo: jest.fn(),

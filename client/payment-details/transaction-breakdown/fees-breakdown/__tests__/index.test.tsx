@@ -5,8 +5,8 @@ import { render, screen } from '@testing-library/react';
 import React from 'react';
 
 /** Internal dependencies */
-import FeesBreakdown from '../';
 import { TimelineItem } from 'wcpay/data/timeline/types';
+import FeesBreakdown from '../';
 
 declare const global: {
 	wcpaySettings: {

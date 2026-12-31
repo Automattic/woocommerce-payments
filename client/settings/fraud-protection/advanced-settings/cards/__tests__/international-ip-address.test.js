@@ -7,8 +7,8 @@ import { getDefaultNormalizer, within } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import InternationalIPAddressRuleCard from '../international-ip-address';
 import { renderRule, sellingLocations } from 'jest-utils/fraud-protection';
+import InternationalIPAddressRuleCard from '../international-ip-address';
 
 const renderCard = ( mode, { enabled, block }, countryCodes ) => {
 	global.wcSettings = sellingLocations( mode, countryCodes );

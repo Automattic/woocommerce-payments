@@ -9,7 +9,6 @@ import userEvent from '@testing-library/user-event';
 import { downloadCSVFile } from '@woocommerce/csv-export';
 import { recordEvent } from 'tracks';
 
-import { expectPresetButtonBefore } from '../../test-helpers';
 import {
 	captureExpectedConsoleError,
 	installScopedBrowserClock,
@@ -190,6 +189,7 @@ jest.mock( 'wcpay/utils', () => ( {
  * Internal dependencies
  */
 import balanceSummaryFixture from 'wcpay/data/reports/fixtures/balance-summary';
+import { expectPresetButtonBefore } from '../../test-helpers';
 import { BalanceReport } from '../index';
 import { BalanceActions } from '../actions';
 import { BalanceDateFilterNowContext } from '../context';

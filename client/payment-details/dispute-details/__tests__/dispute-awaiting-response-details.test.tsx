@@ -13,7 +13,6 @@ import {
 	setupUserWithFakeTimers,
 	cleanupUserWithFakeTimers,
 } from 'jest-utils/user-event-timers';
-import DisputeAwaitingResponseDetails from '../dispute-awaiting-response-details';
 import { useDisputeAccept } from 'wcpay/data/disputes';
 import type { ChargeBillingDetails, ChargeDispute } from 'wcpay/types/charges';
 import WCPaySettingsContext from 'wcpay/settings/wcpay-settings-context';
@@ -23,6 +22,7 @@ import {
 	overrideProperty,
 } from 'jest-utils/browser-state';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
+import DisputeAwaitingResponseDetails from '../dispute-awaiting-response-details';
 
 const mockDisputeDoAccept = jest.fn();
 const mockOnIssueRefund = jest.fn();

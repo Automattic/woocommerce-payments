@@ -2,8 +2,8 @@
  * Internal dependencies
  */
 import { useEffect } from 'react';
-import { usePaymentCompleteHandler, usePaymentFailHandler } from './hooks';
 import { useSelect } from '@wordpress/data';
+import { usePaymentCompleteHandler, usePaymentFailHandler } from './hooks';
 import { usePlaceOrderCheck } from './use-place-order-check';
 
 export const SavedTokenHandler = ( {

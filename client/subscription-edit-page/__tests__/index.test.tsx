@@ -8,9 +8,9 @@ import type { Root } from 'react-dom/client';
 /**
  * Internal dependencies
  */
+import { overrideProperty, shareReactRuntime } from 'jest-utils/browser-state';
 import { fetchUserTokens } from '..';
 import type { Token } from '../types';
-import { overrideProperty, shareReactRuntime } from 'jest-utils/browser-state';
 
 const reactDom: typeof import( 'react-dom/client' ) = shareReactRuntime();
 const GATEWAY = 'woocommerce_payments_amazon_pay';

@@ -10,8 +10,8 @@ import { __, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { NAMESPACE } from '../constants';
 import { encodePathSegment } from 'utils/path-segment';
+import { NAMESPACE } from '../constants';
 import { DISPUTES_STORE_NAME as STORE_NAME } from '../store-names';
 import TYPES from './action-types';
 // getPaymentIntent lives in the payment-intents store; importing its name

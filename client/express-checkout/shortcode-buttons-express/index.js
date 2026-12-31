@@ -15,6 +15,11 @@ import {
 /**
  * Internal dependencies
  */
+import { getConfig } from 'wcpay/utils/checkout';
+import {
+	isAddToCartBlocked,
+	isVariationUnavailable,
+} from 'wcpay/utils/wc-product-page-selectors';
 import WCPayAPI from '../../checkout/api';
 import './express-checkout-buttons.scss';
 import './compatibility/wc-deposits';
@@ -52,7 +57,6 @@ import {
 } from '../event-handlers';
 import ExpressCheckoutOrderApi from '../order-api';
 import ExpressCheckoutCartApi from '../cart-api';
-import { getConfig } from 'wcpay/utils/checkout';
 import expressCheckoutButtonUi from './button-ui';
 import debounce from './debounce';
 import {
@@ -60,10 +64,6 @@ import {
 	transformCartDataForShippingRates,
 	transformPrice,
 } from '../transformers/wc-to-stripe';
-import {
-	isAddToCartBlocked,
-	isVariationUnavailable,
-} from 'wcpay/utils/wc-product-page-selectors';
 
 let cachedCartData = null;
 // Forced refreshes are numbered so that a slower, superseded one never publishes

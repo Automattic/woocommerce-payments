@@ -16,8 +16,9 @@ import { recordEvent } from 'tracks';
 import { useReportsBalanceSummary } from 'wcpay/data/reports';
 import type { DateFilterValue } from 'wcpay/reports/date-filter';
 import { matchPreset } from 'wcpay/reports/date-filter/presets';
-import { ReportState } from '../report-state';
 import type { ReportsPeriodRange } from 'wcpay/reports/period-selector';
+import WooPaymentsLogo from 'assets/images/woopayments.svg?asset';
+import { ReportState } from '../report-state';
 import {
 	BalanceRow,
 	getDisplayedAmount,
@@ -42,7 +43,6 @@ import {
 	isBalanceSummaryMalformed,
 	printContextClass,
 } from './utils';
-import WooPaymentsLogo from 'assets/images/woopayments.svg?asset';
 import './style.scss';
 
 interface BalanceReportProps {

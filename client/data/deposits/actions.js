@@ -11,9 +11,9 @@ import { formatCurrency } from 'multi-currency/interface/functions';
 /**
  * Internal Dependencies
  */
+import { getAdminUrl } from 'wcpay/utils';
 import TYPES from './action-types';
 import { DEPOSITS_STORE_NAME as STORE_NAME } from '../store-names';
-import { getAdminUrl } from 'wcpay/utils';
 
 export function updateDeposit( data ) {
 	return {

@@ -7,12 +7,12 @@ import { useMemo } from 'react';
 /**
  * Internal dependencies
  */
+import { WC_STORE_CART } from 'wcpay/checkout/constants';
 import {
 	shippingAddressChangeHandler,
 	shippingRateChangeHandler,
 } from '../../event-handlers';
 import { useExpressCheckout } from '../hooks/use-express-checkout';
-import { WC_STORE_CART } from 'wcpay/checkout/constants';
 import {
 	getPaymentMethodsOverride,
 	adjustButtonHeights,

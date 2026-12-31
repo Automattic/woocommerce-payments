@@ -7,10 +7,10 @@ import { render } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import RedirectToTransactionDetails from '..';
 import { useDispute } from 'wcpay/data/disputes';
 import { getAdminUrl } from 'wcpay/utils';
 import type { Dispute } from 'wcpay/types/disputes';
+import RedirectToTransactionDetails from '..';
 
 jest.mock( 'wcpay/data/disputes', () => ( {
 	useDispute: jest.fn(),

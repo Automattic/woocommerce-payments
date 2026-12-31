@@ -9,14 +9,12 @@ import HelpOutlineIcon from 'gridicons/dist/help-outline';
 /**
  * Internal dependencies
  */
-import BannerNotice from '../banner-notice';
 import interpolateComponents from '@automattic/interpolate-components';
 import { Link } from '@woocommerce/components';
 import { recordEvent } from 'wcpay/tracks';
 import { ClickTooltip } from 'wcpay/components/tooltip';
 import ErrorBoundary from 'wcpay/components/error-boundary';
 import DevModeMessage from 'wcpay/components/dev-mode-message';
-import SetupLivePaymentsModal from './modal';
 import './style.scss';
 import {
 	hasSandboxAccount,
@@ -24,6 +22,8 @@ import {
 	isInDevMode,
 	isInTestMode,
 } from 'wcpay/utils';
+import SetupLivePaymentsModal from './modal';
+import BannerNotice from '../banner-notice';
 
 interface Props {
 	from: string;

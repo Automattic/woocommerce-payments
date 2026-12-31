@@ -9,8 +9,8 @@ import { render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import AccountDetails from '../index';
 import type { AccountDetailsType } from 'wcpay/types/account/account-details';
+import AccountDetails from '../index';
 
 // Mock the components that have external dependencies
 jest.mock( '../account-tools', () => ( {

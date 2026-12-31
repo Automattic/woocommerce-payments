@@ -8,11 +8,11 @@ import React from 'react';
 /**
  * Internal dependencies
  */
-import DisputeNotice from '../dispute-notice';
 import type { Dispute } from 'wcpay/types/disputes';
 import type { Charge } from 'wcpay/types/charges';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 import { createSiteTimezoneSetter } from 'jest-utils/site-timezone';
+import DisputeNotice from '../dispute-notice';
 
 const setSiteTimezone = createSiteTimezoneSetter();
 

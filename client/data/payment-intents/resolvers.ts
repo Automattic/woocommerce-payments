@@ -6,14 +6,14 @@
 import { apiFetch } from '@wordpress/data-controls';
 import { controls } from '@wordpress/data';
 import { __ } from '@wordpress/i18n';
-import { ApiError } from '../../types/errors';
-import { PaymentIntent } from '../../types/payment-intents';
 
 /**
  * Internal dependencies
  */
-import { NAMESPACE } from '../constants';
 import { encodePathSegment } from 'utils/path-segment';
+import { ApiError } from '../../types/errors';
+import { PaymentIntent } from '../../types/payment-intents';
+import { NAMESPACE } from '../constants';
 import { updatePaymentIntent, updateErrorForPaymentIntent } from './actions';
 
 export function* getPaymentIntent( id: string ): Generator< unknown > {

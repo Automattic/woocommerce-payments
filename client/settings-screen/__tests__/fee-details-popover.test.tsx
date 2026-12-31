@@ -8,9 +8,9 @@ import user from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import FeeDetailsPopover from '../fee-details-popover';
 import type { BaseFee, FeeStructure } from 'wcpay/types/fees';
 import { overrideProperty } from 'jest-utils/browser-state';
+import FeeDetailsPopover from '../fee-details-popover';
 
 const baseFee: BaseFee = {
 	percentage_rate: 0.029,

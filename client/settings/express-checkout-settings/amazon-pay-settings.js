@@ -8,7 +8,6 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { Card } from 'wcpay/components/card';
-import CardBody from '../card-body';
 import {
 	CheckboxControl,
 	BaseControl,
@@ -21,6 +20,7 @@ import {
 	useExpressCheckoutInPaymentMethodsEnabledSettings,
 } from 'wcpay/data/settings';
 import interpolateComponents from '@automattic/interpolate-components';
+import CardBody from '../card-body';
 import ExpressCheckoutSettingsNotices from './express-checkout-settings-notices';
 import ExpressCheckoutButtonsPreview from './express-checkout-buttons-preview';
 

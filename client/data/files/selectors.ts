@@ -4,8 +4,8 @@
  * Internal dependencies
  */
 import { State } from 'wcpay/data/types';
-import { File } from './types';
 import { ApiError } from 'wcpay/types/errors';
+import { File } from './types';
 
 export const getFile = ( { files }: State, id: string ): File => {
 	const file = files?.[ id ];

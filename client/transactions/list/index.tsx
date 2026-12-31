@@ -41,24 +41,24 @@ import {
 	formatExportAmount,
 } from 'multi-currency/interface/functions';
 import { getTransactionChannel } from 'wcpay/utils/charge';
-import Deposit from './deposit';
-import ConvertedAmount from './converted-amount';
 import autocompleter from 'wcpay/transactions/autocompleter';
 import './style.scss';
-import TransactionsFilters from '../filters';
-import Page from '../../components/page';
 import { recordEvent } from 'tracks';
 import DownloadButton from 'wcpay/components/download-button';
 import {
 	getTransactionsCSVRequestURL,
 	transactionsDownloadEndpoint,
 } from 'wcpay/data/transactions/resolvers';
-import p24BankList from '../../payment-details/payment-method/p24/bank-list';
 import { HoverTooltip } from 'wcpay/components/tooltip';
 import { formatDateTimeFromString } from 'wcpay/utils/date-time';
 import { usePersistedColumnVisibility } from 'wcpay/hooks/use-persisted-table-column-visibility';
 import { useReportExport } from 'wcpay/hooks/use-report-export';
 import { getTransactionPaymentMethodTitle } from 'wcpay/transactions/utils/getTransactionPaymentMethodTitle';
+import Deposit from './deposit';
+import ConvertedAmount from './converted-amount';
+import p24BankList from '../../payment-details/payment-method/p24/bank-list';
+import Page from '../../components/page';
+import TransactionsFilters from '../filters';
 
 interface TransactionsListProps {
 	depositId?: string;

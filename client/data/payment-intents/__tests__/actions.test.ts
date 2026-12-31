@@ -8,11 +8,11 @@ import type { APIFetchOptions } from '@wordpress/api-fetch';
 /**
  * Internal dependencies
  */
+import { Charge } from 'wcpay/types/charges';
 import {
 	PAYMENT_INTENTS_STORE_NAME,
 	EARLY_FRAUD_WARNINGS_STORE_NAME,
 } from '../../store-names';
-import { Charge } from 'wcpay/types/charges';
 
 type DataRegistry = typeof import( '@wordpress/data' );
 type Notice = { status: 'success' | 'error'; content: string };

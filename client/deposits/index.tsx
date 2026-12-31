@@ -18,12 +18,12 @@ import BannerNotice from 'components/banner-notice';
 import DepositSchedule from 'components/deposits-overview/deposit-schedule';
 import { useAllDepositsOverviews } from 'wcpay/data/deposits';
 import { useSettings } from 'wcpay/data/settings';
-import DepositsList from './list';
 import { hasAutomaticScheduledDeposits } from 'wcpay/deposits/utils';
 import { recordEvent } from 'wcpay/tracks';
 import { saveOption } from 'wcpay/data/settings/actions';
 import ErrorBoundary from 'components/error-boundary';
 import SpotlightPromotion from 'promotions/spotlight';
+import DepositsList from './list';
 
 const useNextDepositNoticeState = () => {
 	const [ isDismissed, setIsDismissed ] = useState(

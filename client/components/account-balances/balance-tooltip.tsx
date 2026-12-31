@@ -11,8 +11,8 @@ import { ExternalLink } from '@wordpress/components';
  * Internal dependencies
  */
 import { ClickTooltip } from 'components/tooltip';
-import { documentationUrls, fundLabelStrings } from './strings';
 import InlineNotice from 'components/inline-notice';
+import { documentationUrls, fundLabelStrings } from './strings';
 
 type TotalBalanceTooltipProps = {
 	balance: number;

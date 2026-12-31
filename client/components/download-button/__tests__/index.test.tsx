@@ -7,8 +7,8 @@ import { render, fireEvent, getByRole } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import DownloadButton from '..';
 import React from 'react';
+import DownloadButton from '..';
 
 describe( 'DownloadButton', () => {
 	function renderDownloadButton(

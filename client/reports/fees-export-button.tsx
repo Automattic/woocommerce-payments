@@ -19,11 +19,11 @@ import {
 	feesDownloadEndpoint,
 	getFeesCSVRequestURL,
 } from 'wcpay/data/reports/resolvers';
+import { store as reportsStore } from 'wcpay/data/reports';
 import {
 	buildFeesDateQueryFromUrlQuery,
 	type FeesDateQueryParams,
 } from './fees/date-filter-values';
-import { store as reportsStore } from 'wcpay/data/reports';
 
 /**
  * Threshold above which an unfiltered export prompts the merchant for

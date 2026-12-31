@@ -8,11 +8,11 @@ import interpolateComponents from '@automattic/interpolate-components';
 /**
  * Internal dependencies
  */
+import { getAdminUrl } from 'wcpay/utils';
 import FraudProtectionRuleCard from '../rule-card';
 import FraudProtectionRuleDescription from '../rule-description';
 import FraudProtectionRuleCardNotice from '../rule-card-notice';
 import FraudProtectionRuleToggle from '../rule-toggle';
-import { getAdminUrl } from 'wcpay/utils';
 import { isSellingToAvsSupportedLocations } from '../utils';
 
 const AVSMismatchRuleCard: React.FC = () => {

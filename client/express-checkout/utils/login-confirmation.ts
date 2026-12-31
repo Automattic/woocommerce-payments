@@ -1,8 +1,8 @@
 /**
  * Internal dependencies
  */
-import { getExpressCheckoutData } from './express-checkout-data';
 import { redirectTo } from 'wcpay/utils/navigation';
+import { getExpressCheckoutData } from './express-checkout-data';
 
 export type ExpressPaymentType =
 	'apple_pay' | 'google_pay' | 'amazon_pay' | 'paypal' | 'link';

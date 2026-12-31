@@ -7,11 +7,11 @@ import { addQueryArgs } from '@wordpress/url';
 /**
  * Internal dependencies
  */
+import LoadBar from 'components/load-bar';
+import { redirectTo } from 'wcpay/utils';
 import { useOnboardingContext } from '../context';
 import { fromDotNotation } from '../utils';
 import { trackRedirected, useTrackAbandoned } from '../tracking';
-import LoadBar from 'components/load-bar';
-import { redirectTo } from 'wcpay/utils';
 import strings from '../strings';
 
 const LoadingStep: React.FC = () => {

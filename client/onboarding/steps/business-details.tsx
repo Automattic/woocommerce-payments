@@ -6,10 +6,7 @@ import React from 'react';
 /**
  * Internal dependencies
  */
-import { useOnboardingContext } from '../context';
 import { Item } from 'components/custom-select-control';
-import { OnboardingFields } from '../types';
-import { OnboardingGroupedSelectField, OnboardingSelectField } from '../form';
 import {
 	getAvailableCountries,
 	getBusinessTypes,
@@ -17,6 +14,9 @@ import {
 } from 'onboarding/utils';
 import { BusinessType } from 'onboarding/types';
 import strings from 'onboarding/strings';
+import { OnboardingGroupedSelectField, OnboardingSelectField } from '../form';
+import { OnboardingFields } from '../types';
+import { useOnboardingContext } from '../context';
 
 /**
  * Contains business and store details KYC logic.

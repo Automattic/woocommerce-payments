@@ -12,13 +12,13 @@ import { __ } from '@wordpress/i18n';
 import PhoneNumberInput from 'settings/phone-input/lazy';
 import { getConfig } from 'utils/checkout';
 import { buildAjaxURL } from 'utils/express-checkout';
+import { recordUserEvent } from 'tracks';
 import AdditionalInformation from './additional-information';
 import Agreement from './agreement';
 import Container from './container';
 import useWooPayUser from '../hooks/use-woopay-user';
 import request from '../../../checkout/utils/request';
 import useSelectedPaymentMethod from '../hooks/use-selected-payment-method';
-import { recordUserEvent } from 'tracks';
 import './style.scss';
 
 const noop = () => {};

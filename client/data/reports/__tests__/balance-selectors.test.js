@@ -3,11 +3,11 @@
 /**
  * Internal dependencies
  */
+import { getResourceId } from 'utils/data';
 import {
 	getReportsBalanceSummary,
 	getReportsBalanceSummaryError,
 } from '../selectors';
-import { getResourceId } from 'utils/data';
 import balanceSummaryFixture from '../fixtures/balance-summary';
 
 const query = {

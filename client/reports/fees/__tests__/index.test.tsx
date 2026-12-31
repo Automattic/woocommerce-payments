@@ -18,11 +18,11 @@ import {
 import userEvent from '@testing-library/user-event';
 import { recordEvent } from 'tracks';
 
-import { expectPresetButtonBefore } from '../../test-helpers';
 import {
 	installScopedBrowserClock,
 	overrideWindowMethod,
 } from 'jest-utils/browser-state';
+import { expectPresetButtonBefore } from '../../test-helpers';
 
 const mockUseReportsFees = jest.fn();
 const mockUseReportsFeesSummary = jest.fn();

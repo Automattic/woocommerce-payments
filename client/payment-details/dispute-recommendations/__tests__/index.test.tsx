@@ -16,13 +16,13 @@ import user from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import DisputeRecommendationsCard from '../index';
 import { getRecommendations } from 'wcpay/disputes/new-evidence/recommendations';
 import { RECOMMENDATIONS_CATALOG } from 'wcpay/disputes/new-evidence/recommendation-catalog';
 import { recordEvent } from 'wcpay/tracks';
-import { _resetOutcomeViewTrackingForTests } from '../../dispute-outcome/tracks';
 import type { ChargeDispute } from 'wcpay/types/charges';
 import { overrideProperty } from 'jest-utils/browser-state';
+import { _resetOutcomeViewTrackingForTests } from '../../dispute-outcome/tracks';
+import DisputeRecommendationsCard from '../index';
 
 jest.mock( 'wcpay/tracks', () => ( {
 	recordEvent: jest.fn(),

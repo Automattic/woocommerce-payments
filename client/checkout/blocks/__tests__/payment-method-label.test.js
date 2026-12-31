@@ -6,9 +6,9 @@ import { render, screen, act } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import PaymentMethodLabel from '../payment-method-label';
 import { overrideProperty } from 'jest-utils/browser-state';
 import { setCachedAppearance } from 'wcpay/utils/appearance-cache';
+import PaymentMethodLabel from '../payment-method-label';
 
 const CheckoutLabel = ( { text, icon } ) => (
 	<span>

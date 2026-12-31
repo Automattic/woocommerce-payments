@@ -8,11 +8,11 @@ import user from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import Welcome from '..';
-import { useCurrentWpUser } from '../hooks';
 import { useAllDepositsOverviews } from 'wcpay/data/deposits';
 import { useSelectedCurrency } from 'overview/hooks';
 import type { Overview } from 'types/account-overview';
+import { useCurrentWpUser } from '../hooks';
+import Welcome from '..';
 
 declare const global: {
 	wcpaySettings: {

@@ -8,13 +8,13 @@ import { __, sprintf } from '@wordpress/i18n';
  * Internal dependencies
  */
 import InlineNotice from 'wcpay/components/inline-notice';
-import WCPaySettingsContext from '../wcpay-settings-context';
 import {
 	useWooPayEnabledSettings,
 	usePaymentRequestEnabledSettings,
 	useAmazonPayEnabledSettings,
 	useGetAvailablePaymentMethodIds,
 } from 'wcpay/data/settings';
+import WCPaySettingsContext from '../wcpay-settings-context';
 
 type ExpressCheckoutMethod = 'woopay' | 'google/apple' | 'amazon_pay';
 

@@ -10,11 +10,11 @@ import React from 'react';
 /**
  * Internal dependencies
  */
-import PaymentDetailsPage from '..';
-import DisputeNotice from '../dispute-details/dispute-notice';
 import { overrideProperty } from 'jest-utils/browser-state';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 import type { Dispute } from 'wcpay/types/disputes';
+import DisputeNotice from '../dispute-details/dispute-notice';
+import PaymentDetailsPage from '..';
 
 jest.mock( '@wordpress/data', () =>
 	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {

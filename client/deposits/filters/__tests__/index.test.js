@@ -9,12 +9,12 @@ import { getHistory, getQuery } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import { DepositsFilters } from '../';
-import { filters } from '../config';
 import {
 	setupUserWithFakeTimers,
 	cleanupUserWithFakeTimers,
 } from 'jest-utils/user-event-timers';
+import { DepositsFilters } from '../';
+import { filters } from '../config';
 
 // TODO: this is a bit of a hack as we're mocking an old version of WC, we should relook at this.
 jest.mock( 'wcpay/utils/wc-settings', () => ( {

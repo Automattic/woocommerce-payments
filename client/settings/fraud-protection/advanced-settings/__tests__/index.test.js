@@ -8,6 +8,13 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
+import { sellingLocations } from 'jest-utils/fraud-protection';
+import {
+	useAdvancedFraudProtectionSettings,
+	useCurrentProtectionLevel,
+	useFraudPreventionProxySupport,
+	useSettings,
+} from 'wcpay/data/settings';
 import FraudProtectionAdvancedSettingsPage from '..';
 import {
 	CheckOperators,
@@ -16,13 +23,6 @@ import {
 	ProtectionLevel,
 	Rules,
 } from '../constants';
-import { sellingLocations } from 'jest-utils/fraud-protection';
-import {
-	useAdvancedFraudProtectionSettings,
-	useCurrentProtectionLevel,
-	useFraudPreventionProxySupport,
-	useSettings,
-} from 'wcpay/data/settings';
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	useSettings: jest.fn(),

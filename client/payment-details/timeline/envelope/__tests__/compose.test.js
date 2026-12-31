@@ -14,8 +14,8 @@ import { toBeVisible } from '@testing-library/jest-dom/matchers';
 /**
  * Internal dependencies
  */
-import { composeCapturedBodyFromBreakdown } from '../compose';
 import { overrideProperty } from 'jest-utils/browser-state';
+import { composeCapturedBodyFromBreakdown } from '../compose';
 
 const normalize = getDefaultNormalizer();
 

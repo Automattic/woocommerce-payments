@@ -10,12 +10,14 @@ import { sprintf, __ } from '@wordpress/i18n';
 /**
  * Internal Dependencies
  */
-import TYPES from './action-types';
 import {
 	AuthorizationsSummary,
 	Authorization,
 	CaptureAuthorizationApiResponse,
 } from 'wcpay/types/authorizations';
+import { ApiError } from 'wcpay/types/errors';
+import { formatCurrency } from 'multi-currency/utils/currency';
+import TYPES from './action-types';
 import { AUTHORIZATIONS_STORE_NAME as STORE_NAME } from '../store-names';
 // Capturing/cancelling an authorization invalidates cached resolutions that
 // live in other stores. Importing their names registers those stores so the
@@ -23,8 +25,6 @@ import { AUTHORIZATIONS_STORE_NAME as STORE_NAME } from '../store-names';
 import { STORE_NAME as TRANSACTIONS_STORE_NAME } from '../transactions/store';
 import { STORE_NAME as TIMELINE_STORE_NAME } from '../timeline/store';
 import { STORE_NAME as PAYMENT_INTENTS_STORE_NAME } from '../payment-intents/store';
-import { ApiError } from 'wcpay/types/errors';
-import { formatCurrency } from 'multi-currency/utils/currency';
 
 interface WCPayError {
 	code?: string;

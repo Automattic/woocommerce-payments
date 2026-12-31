@@ -5,8 +5,9 @@ import { __ } from '@wordpress/i18n';
 import { getConfig } from 'wcpay/utils/checkout';
 import { redirectTo } from 'wcpay/utils/navigation';
 import { recordUserEvent, getTracksIdentity } from 'tracks';
-import request from '../utils/request';
 import { buildAjaxURL } from 'utils/express-checkout';
+import { resolveWoopayAppearance } from 'wcpay/checkout/woopay/appearance/resolve';
+import { initWooPay } from 'wcpay/checkout/woopay/init-woopay';
 import {
 	getTargetElement,
 	validateEmail,
@@ -15,8 +16,7 @@ import {
 	shouldSkipWooPay,
 	deleteSkipWooPayCookie,
 } from './utils';
-import { resolveWoopayAppearance } from 'wcpay/checkout/woopay/appearance/resolve';
-import { initWooPay } from 'wcpay/checkout/woopay/init-woopay';
+import request from '../utils/request';
 
 export const handleWooPayEmailInput = async (
 	field,

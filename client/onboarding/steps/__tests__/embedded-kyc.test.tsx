@@ -9,9 +9,9 @@ import apiFetch from '@wordpress/api-fetch';
 /**
  * Internal dependencies
  */
-import EmbeddedKyc from '../embedded-kyc';
 import { OnboardingContextProvider } from 'wcpay/onboarding/context';
 import { redirectTo } from 'wcpay/utils/navigation';
+import EmbeddedKyc from '../embedded-kyc';
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 jest.mock( 'wcpay/utils/navigation', () => ( { redirectTo: jest.fn() } ) );

@@ -14,13 +14,13 @@
 /**
  * Internal dependencies
  */
+import type { Charge } from 'wcpay/types/charges';
+import type { DisputeReason } from 'wcpay/types/disputes';
+import { overrideProperty } from 'jest-utils/browser-state';
 import { getRecommendedDocumentFields } from '../recommended-document-fields';
 import { generateAttachments } from '../cover-letter-generator';
 import { getMatrixFields } from '../evidence-matrix';
 import { DOCUMENT_FIELD_KEYS } from '../document-field-keys';
-import type { Charge } from 'wcpay/types/charges';
-import type { DisputeReason } from 'wcpay/types/disputes';
-import { overrideProperty } from 'jest-utils/browser-state';
 
 // Mock wcpaySettings with feature flag enabled
 declare const global: {

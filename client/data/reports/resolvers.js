@@ -11,6 +11,7 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import { formatDateValue } from 'utils';
 import { NAMESPACE } from '../constants';
 import {
 	updateErrorForReportsFees,
@@ -20,7 +21,6 @@ import {
 	updateReportsFeesSummary,
 	updateReportsBalanceSummary,
 } from './actions';
-import { formatDateValue } from 'utils';
 
 // The Fees REST schema declares `type` as an array (see Reports controller).
 // URL helpers and DataViews can hand us a scalar string, so normalize at the

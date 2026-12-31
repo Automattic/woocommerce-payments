@@ -7,11 +7,11 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import { expressCheckoutIframe } from '../express-checkout-iframe';
 import WCPayAPI from 'wcpay/checkout/api';
 import { getConfig } from 'utils/checkout';
 import { showErrorMessage } from 'wcpay/checkout/woopay/express-button/utils';
 import { redirectTo } from 'wcpay/utils/navigation';
+import { expressCheckoutIframe } from '../express-checkout-iframe';
 
 jest.mock( 'utils/checkout', () => ( {
 	getConfig: jest.fn(),

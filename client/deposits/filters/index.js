@@ -7,8 +7,8 @@ import { getQuery } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import { filters, advancedFilters } from './config';
 import { formatCurrencyName } from 'multi-currency/interface/functions';
+import { filters, advancedFilters } from './config';
 
 export const DepositsFilters = ( props ) => {
 	const populateDepositCurrencies = ( filtersConfiguration ) => {

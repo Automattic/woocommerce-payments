@@ -10,9 +10,9 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import { expressCheckoutIframe } from '../express-checkout-iframe';
 import WCPayAPI from 'wcpay/checkout/api';
 import request from 'wcpay/checkout/utils/request';
+import { expressCheckoutIframe } from '../express-checkout-iframe';
 
 jest.unmock( 'tracks' );
 

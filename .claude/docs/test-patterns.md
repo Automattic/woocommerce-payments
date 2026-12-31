@@ -135,8 +135,8 @@ Co-located with source: `client/feature-area/__tests__/component-name.test.tsx`
 ```tsx
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import MyComponent from '../my-component';
 import { useMyHook } from 'wcpay/data';
+import MyComponent from '../my-component';
 
 // 1. Mock hooks/modules
 jest.mock( 'wcpay/data', () => ( {

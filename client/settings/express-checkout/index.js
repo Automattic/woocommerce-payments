@@ -9,14 +9,14 @@ import { useContext } from '@wordpress/element';
  * Internal dependencies
  */
 import { Card } from 'wcpay/components/card';
-import CardBody from '../card-body';
 import './style.scss';
+import { useGetAvailablePaymentMethodIds } from 'wcpay/data/settings';
+import CardBody from '../card-body';
 import WooPayExpressCheckoutItem from './woopay-item';
 import AppleGooglePayExpressCheckoutItem from './apple-google-pay-item';
 import LinkExpressCheckoutItem from './link-item';
 import AmazonPayExpressCheckoutItem from './amazon-pay-item';
 import WCPaySettingsContext from '../wcpay-settings-context';
-import { useGetAvailablePaymentMethodIds } from 'wcpay/data/settings';
 
 export const ExpressCheckoutControl = () => {
 	const {

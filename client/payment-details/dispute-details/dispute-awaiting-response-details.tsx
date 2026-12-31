@@ -29,6 +29,8 @@ import { recordEvent } from 'tracks';
 import { useDisputeAccept } from 'wcpay/data/disputes';
 import { getDisputeFeeFormatted, isInquiry } from 'wcpay/disputes/utils';
 import { getAdminUrl } from 'wcpay/utils';
+import InlineNotice from 'components/inline-notice';
+import WCPaySettingsContext from 'wcpay/settings/wcpay-settings-context';
 import DisputeNotice from './dispute-notice';
 import IssuerEvidenceList from './evidence-list';
 import DisputeSummaryRow from './dispute-summary-row';
@@ -38,8 +40,6 @@ import {
 	NotDefendableInquirySteps,
 	NonCompliantDisputeSteps,
 } from './dispute-steps';
-import InlineNotice from 'components/inline-notice';
-import WCPaySettingsContext from 'wcpay/settings/wcpay-settings-context';
 import './style.scss';
 
 interface Props {

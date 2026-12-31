@@ -12,13 +12,13 @@ import { useUserPreferences } from '@woocommerce/data';
 /**
  * Internal dependencies
  */
-import Authorizations, { AuthorizationsList } from '..';
 import {
 	useAuthorizations,
 	useAuthorizationsSummary,
 } from 'wcpay/data/authorizations';
 import { Authorization } from 'wcpay/types/authorizations';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
+import Authorizations, { AuthorizationsList } from '..';
 
 jest.mock( 'wcpay/data/authorizations', () => ( {
 	useAuthorizations: jest.fn(),

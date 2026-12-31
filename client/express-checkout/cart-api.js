@@ -8,13 +8,13 @@ import { addQueryArgs } from '@wordpress/url';
 /**
  * Internal dependencies
  */
-import { getExpressCheckoutData } from './utils';
-import { getResolvedCurrency } from './utils/resolved-currency-cache';
-import { getElementCurrency } from './utils/element-currency-cache';
 import {
 	getProductId,
 	getQuantity,
 } from 'wcpay/utils/wc-product-page-selectors';
+import { getExpressCheckoutData } from './utils';
+import { getResolvedCurrency } from './utils/resolved-currency-cache';
+import { getElementCurrency } from './utils/element-currency-cache';
 
 // Every Store API response carries fresh nonces for the current shopper, and they can differ from the page's:
 // the shopper may log in mid-checkout (their account gets created), or a full-page cache may serve expired ones.

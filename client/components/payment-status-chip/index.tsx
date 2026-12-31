@@ -8,9 +8,9 @@ import React from 'react';
 /**
  * Internal dependencies.
  */
+import { formatStringValue } from 'wcpay/utils';
 import displayStatus from './mappings';
 import Chip from '../chip';
-import { formatStringValue } from 'wcpay/utils';
 
 interface PaymentStatusChipProps {
 	status: string;

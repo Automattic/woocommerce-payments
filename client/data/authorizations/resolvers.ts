@@ -13,19 +13,19 @@ import { Query } from '@woocommerce/navigation';
  * Internal dependencies
  */
 import {
+	Authorization,
+	GetAuthorizationApiResponse,
+	GetAuthorizationsApiResponse,
+} from 'wcpay/types/authorizations';
+import { ApiError } from 'wcpay/types/errors';
+import {
 	updateAuthorizations,
 	updateAuthorization,
 	updateAuthorizationsSummary,
 	updateErrorForAuthorizations,
 	updateErrorForAuthorizationsSummary,
 } from './actions';
-import {
-	Authorization,
-	GetAuthorizationApiResponse,
-	GetAuthorizationsApiResponse,
-} from 'wcpay/types/authorizations';
 import { NAMESPACE } from '../constants';
-import { ApiError } from 'wcpay/types/errors';
 
 export function* getAuthorizations( query: Query ): Generator< unknown > {
 	let {

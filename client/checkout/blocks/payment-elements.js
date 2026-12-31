@@ -19,11 +19,11 @@ import {
 } from 'wcpay/utils/appearance-cache';
 import { useStripeForUPE } from 'wcpay/hooks/use-stripe-async';
 import { getUPEConfig } from 'wcpay/utils/checkout';
-import { useFingerprint, useStripeJsLoadGuard } from './hooks';
 import { getStripeJsUnavailableMessage } from 'wcpay/checkout/utils/stripe-js-load';
 import { LoadableBlock } from 'wcpay/components/loadable';
-import PaymentProcessor from './payment-processor';
 import { getPaymentMethodTypes } from 'wcpay/checkout/utils/upe';
+import PaymentProcessor from './payment-processor';
+import { useFingerprint, useStripeJsLoadGuard } from './hooks';
 
 const PaymentElements = ( { api, ...props } ) => {
 	const stripeForUPE = useStripeForUPE( api, props.paymentMethodId );

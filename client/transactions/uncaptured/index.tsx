@@ -15,7 +15,6 @@ import {
 	useAuthorizations,
 	useAuthorizationsSummary,
 } from 'wcpay/data/authorizations';
-import Page from '../../components/page';
 import { getDetailsURL } from 'components/details-link';
 import ClickableCell from 'components/clickable-cell';
 import { formatExplicitCurrency } from 'multi-currency/interface/functions';
@@ -25,6 +24,7 @@ import CaptureAuthorizationButton from 'wcpay/components/capture-authorization-b
 import { formatDateTimeFromString } from 'wcpay/utils/date-time';
 import { getCaptureDeadline } from 'wcpay/utils/charge';
 import { usePersistedColumnVisibility } from 'wcpay/hooks/use-persisted-table-column-visibility';
+import Page from '../../components/page';
 
 interface Column extends TableCardColumn {
 	key:

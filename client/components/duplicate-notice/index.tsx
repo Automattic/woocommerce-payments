@@ -2,7 +2,6 @@
  * External dependencies
  */
 import React, { useCallback } from 'react';
-import InlineNotice from '../inline-notice';
 import interpolateComponents from '@automattic/interpolate-components';
 import { __ } from '@wordpress/i18n';
 
@@ -11,6 +10,7 @@ import { __ } from '@wordpress/i18n';
  */
 import { getAdminUrl } from 'wcpay/utils';
 import { saveOption } from 'wcpay/data/settings/actions';
+import InlineNotice from '../inline-notice';
 
 export type PaymentMethodToPluginsMap = { [ key: string ]: string[] };
 interface DuplicateNoticeProps {

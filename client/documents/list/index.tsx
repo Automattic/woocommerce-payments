@@ -19,13 +19,13 @@ import {
 	useDocumentsSummary,
 } from 'wcpay/data/documents';
 import './style.scss';
-import DocumentsFilters from '../filters';
-import Page from '../../components/page';
 import { getDocumentUrl } from 'wcpay/utils';
 import { encodePathSegment } from 'utils/path-segment';
 import VatFormModal from 'wcpay/vat/form-modal';
 import { formatDateTimeFromString } from 'wcpay/utils/date-time';
 import { usePersistedColumnVisibility } from 'wcpay/hooks/use-persisted-table-column-visibility';
+import Page from '../../components/page';
+import DocumentsFilters from '../filters';
 
 interface Column extends TableCardColumn {
 	key: 'date' | 'type' | 'description' | 'download';

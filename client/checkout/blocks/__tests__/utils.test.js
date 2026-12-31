@@ -1,8 +1,8 @@
 /**
  * Internal dependencies
  */
-import { getStripeElementOptions } from '../utils';
 import { getUPEConfig } from 'wcpay/utils/checkout';
+import { getStripeElementOptions } from '../utils';
 
 jest.mock( 'wcpay/utils/checkout' );
 

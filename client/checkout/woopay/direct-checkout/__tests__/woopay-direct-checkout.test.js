@@ -1,8 +1,8 @@
 /**
  * Internal dependencies
  */
-import WooPayDirectCheckout from '../woopay-direct-checkout';
 import { redirectTo } from 'wcpay/utils/navigation';
+import WooPayDirectCheckout from '../woopay-direct-checkout';
 import { INJECTED_STATE } from '../../connect/connect-utils';
 
 // jsdom marks `window.location` unforgeable, so the redirect is asserted

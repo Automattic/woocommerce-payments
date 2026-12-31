@@ -10,13 +10,13 @@ import { addAction, removeAction } from '@wordpress/hooks';
 /**
  * Internal dependencies
  */
+import { getConfig } from 'utils/checkout';
+import { useDispatch, useSelect } from '@wordpress/data';
 import CheckoutPageSaveUser from '../checkout-page-save-user';
 import BlocksCheckoutPageSaveUser from '../blocks-checkout-page-save-user';
 import useWooPayUser from '../../hooks/use-woopay-user';
 import useSelectedPaymentMethod from '../../hooks/use-selected-payment-method';
 import request from '../../../../checkout/utils/request';
-import { getConfig } from 'utils/checkout';
-import { useDispatch, useSelect } from '@wordpress/data';
 
 const jQueryActions = new Set();
 const jQueryMock = ( selector ) => {

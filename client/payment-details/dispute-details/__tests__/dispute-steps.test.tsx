@@ -8,14 +8,14 @@ import React from 'react';
 /**
  * Internal dependencies
  */
-import {
-	NonCompliantDisputeSteps,
-	NotDefendableInquirySteps,
-} from '../dispute-steps';
 import type { Dispute } from 'wcpay/types/disputes';
 import type { Charge, ChargeBillingDetails } from 'wcpay/types/charges';
 import { overrideProperty } from 'jest-utils/browser-state';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
+import {
+	NonCompliantDisputeSteps,
+	NotDefendableInquirySteps,
+} from '../dispute-steps';
 
 // Mock date formatting utility
 jest.mock( 'wcpay/utils/date-time', () => ( {

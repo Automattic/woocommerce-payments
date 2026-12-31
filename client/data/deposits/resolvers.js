@@ -12,8 +12,8 @@ import moment from 'moment';
 /**
  * Internal dependencies
  */
-import { NAMESPACE } from '../constants';
 import { encodePathSegment } from 'utils/path-segment';
+import { NAMESPACE } from '../constants';
 import { DEPOSITS_STORE_NAME as STORE_NAME } from '../store-names';
 import {
 	updateDeposit,

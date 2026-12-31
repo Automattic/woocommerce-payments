@@ -27,9 +27,6 @@ import type { View, Field, Filter } from '@wordpress/dataviews/wp';
 /**
  * Internal dependencies
  */
-import { BalanceRow, getDisplayedAmount, getRowDepth } from './rows';
-import { formatBalanceAmount } from './format';
-import { getRowLabel } from './utils';
 import type { ReportsBalanceSummary } from 'wcpay/data/reports/hooks';
 import type { ReportsPeriodRange } from 'wcpay/reports/period-selector';
 import {
@@ -37,6 +34,9 @@ import {
 	type DateFilterValue,
 } from 'wcpay/reports/date-filter';
 import { DataViewsDateRangePresetPortal } from 'wcpay/reports/date-filter/dataviews-date-range-preset-portal';
+import { getRowLabel } from './utils';
+import { formatBalanceAmount } from './format';
+import { BalanceRow, getDisplayedAmount, getRowDepth } from './rows';
 
 // Date-filter operators for the Balance report. `between` leads so a newly
 // added (or re-added) filter defaults to it — DataViews uses operators[0] —

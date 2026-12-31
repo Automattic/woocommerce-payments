@@ -7,9 +7,9 @@ import { render, screen, fireEvent } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import ConfirmationScreen from '../confirmation-screen';
 import { redirectTo } from 'wcpay/utils';
 import { overrideWindowMethod } from 'jest-utils/browser-state';
+import ConfirmationScreen from '../confirmation-screen';
 
 // jsdom marks `window.location` unforgeable, so the button handlers' navigation
 // is asserted through the `redirectTo` helper instead.

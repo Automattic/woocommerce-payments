@@ -4,9 +4,9 @@
 /**
  * Internal dependencies
  */
-import { initializeBnplSiteMessaging } from './stripe-element';
 import request from 'wcpay/checkout/utils/request';
 import { buildAjaxURL } from 'wcpay/utils/express-checkout';
+import { initializeBnplSiteMessaging } from './stripe-element';
 
 jQuery( function ( $ ) {
 	/**

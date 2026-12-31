@@ -8,8 +8,8 @@ import { apiFetch } from '@wordpress/data-controls';
 /**
  * Internal dependencies
  */
-import { NAMESPACE } from '../constants';
 import { encodePathSegment } from 'utils/path-segment';
+import { NAMESPACE } from '../constants';
 import { updateTimeline, updateErrorForTimeline } from './actions';
 
 export function* getTimeline( intentionId ) {

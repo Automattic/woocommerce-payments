@@ -8,9 +8,9 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import { woopayPaymentMethod } from '..';
 import { initWooPay } from 'wcpay/checkout/woopay/init-woopay';
 import { redirectTo } from 'wcpay/utils/navigation';
+import { woopayPaymentMethod } from '..';
 
 jest.mock( 'utils/checkout', () => ( {
 	getConfig: jest.fn(),

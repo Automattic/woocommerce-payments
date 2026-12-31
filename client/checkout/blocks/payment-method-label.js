@@ -7,11 +7,11 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { PaymentMethodsLogos } from './payment-methods-logos';
 import { getCardBrands } from 'wcpay/utils/card-brands';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 import { getCachedTheme } from 'wcpay/utils/appearance-cache';
 import { getIconTheme } from 'wcpay/checkout/utils/icon-theme';
+import { PaymentMethodsLogos } from './payment-methods-logos';
 
 const cardBrandsBreakpointConfigs = [
 	{ breakpoint: 550, maxElements: 2 },

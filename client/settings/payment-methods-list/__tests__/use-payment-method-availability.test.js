@@ -7,12 +7,12 @@ import { render, renderHook } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import usePaymentMethodAvailability from '../use-payment-method-availability';
 import {
 	useEnabledPaymentMethodIds,
 	useGetPaymentMethodStatuses,
 	useManualCapture,
 } from 'wcpay/data/settings';
+import usePaymentMethodAvailability from '../use-payment-method-availability';
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	useEnabledPaymentMethodIds: jest.fn(),

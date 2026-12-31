@@ -11,10 +11,10 @@ import userEvent from '@testing-library/user-event';
  * Internal dependencies
  */
 import { Charge } from 'wcpay/types/charges';
-import RefundModal from '..';
 import { usePaymentIntentWithChargeFallback } from 'wcpay/data/payment-intents';
 import { ApiError } from 'wcpay/types/errors';
 import { recordEvent } from 'tracks';
+import RefundModal from '..';
 
 jest.mock( 'wcpay/data/payment-intents', () => ( {
 	usePaymentIntentWithChargeFallback: jest.fn(),

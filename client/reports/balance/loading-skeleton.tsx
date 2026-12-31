@@ -9,9 +9,9 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import type { ReportsBalanceSummary } from 'wcpay/data/reports/hooks';
 import { BalanceDataView } from './balance-dataview';
 import { getVisibleBalanceRows } from './rows';
-import type { ReportsBalanceSummary } from 'wcpay/data/reports/hooks';
 
 interface BalanceLoadingSkeletonProps {
 	headingRef?: Ref< HTMLHeadingElement >;

@@ -17,13 +17,13 @@ import {
 	usePaymentRequestEnabledSettings,
 	useWooPayEnabledSettings,
 } from 'wcpay/data/settings';
-import PaymentMethodIcon from '../settings/payment-method-icon';
-import PaymentDeleteIllustration from '../components/payment-delete-illustration';
 import WooCardIcon from 'assets/images/cards/woo-card.svg?asset';
-import ConfirmationModal from '../components/confirmation-modal';
 import paymentMethodsMap from 'wcpay/payment-methods-map';
 import { WooIconShort } from 'wcpay/payment-methods-icons';
 import WCPaySettingsContext from 'wcpay/settings/wcpay-settings-context';
+import ConfirmationModal from '../components/confirmation-modal';
+import PaymentDeleteIllustration from '../components/payment-delete-illustration';
+import PaymentMethodIcon from '../settings/payment-method-icon';
 
 const DisableConfirmationModal = ( { onClose, onConfirm } ) => {
 	const [ enabledMethodIds ] = useEnabledPaymentMethodIds();

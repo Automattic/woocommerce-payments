@@ -6,10 +6,10 @@ import { setImmediate } from 'node:timers/promises';
 /**
  * Internal dependencies
  */
-import WCPayAPI from '..';
 import request from 'wcpay/checkout/utils/request';
 import { getConfig, getUPEConfig } from 'wcpay/utils/checkout';
 import { isStripeJsWaitError } from 'wcpay/checkout/utils/stripe-js-load';
+import WCPayAPI from '..';
 
 jest.mock( 'wcpay/checkout/utils/request', () =>
 	jest.fn( () => Promise.resolve( {} ).finally( () => {} ) )

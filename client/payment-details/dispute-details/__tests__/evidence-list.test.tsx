@@ -16,9 +16,9 @@ import apiFetch from '@wordpress/api-fetch';
 /**
  * Internal dependencies
  */
-import IssuerEvidenceList from '../evidence-list';
 import { useFiles } from 'wcpay/data/files';
 import { overrideProperty } from 'jest-utils/browser-state';
+import IssuerEvidenceList from '../evidence-list';
 
 const mockCreateNotice = jest.fn();
 

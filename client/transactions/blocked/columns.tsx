@@ -11,9 +11,9 @@ import { TableCardColumn, TableCardBodyColumn } from '@woocommerce/components';
 import { formatExplicitCurrency } from 'multi-currency/interface/functions';
 import TransactionStatusPill from 'wcpay/components/transaction-status-pill';
 import { FraudOutcomeTransaction } from 'wcpay/data/transactions';
+import { formatDateTimeFromString } from 'wcpay/utils/date-time';
 import { getDetailsURL } from '../../components/details-link';
 import ClickableCell from '../../components/clickable-cell';
-import { formatDateTimeFromString } from 'wcpay/utils/date-time';
 
 export interface Column extends TableCardColumn {
 	key: 'created' | 'amount' | 'customer' | 'status';

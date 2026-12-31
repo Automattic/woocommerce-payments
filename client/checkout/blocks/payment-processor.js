@@ -13,14 +13,14 @@ import clsx from 'clsx';
 /**
  * Internal dependencies
  */
-import { usePaymentCompleteHandler, usePaymentFailHandler } from './hooks';
-import { usePlaceOrderCheck } from './use-place-order-check';
-import { useCustomerData, getStripeElementOptions } from './utils';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 import { validateElements } from 'wcpay/checkout/utils/validate-elements';
 import { getPaymentDetailsLoadingMessage } from 'wcpay/checkout/utils/stripe-js-load';
 import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
 import { getLinkEmail } from 'wcpay/checkout/utils/upe';
+import { useCustomerData, getStripeElementOptions } from './utils';
+import { usePlaceOrderCheck } from './use-place-order-check';
+import { usePaymentCompleteHandler, usePaymentFailHandler } from './hooks';
 import { CardSkeleton } from './components/card-skeleton';
 import { ApmSkeleton } from './components/apm-skeleton';
 import SkeletonContext from './components/skeleton-context';

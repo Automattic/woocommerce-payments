@@ -8,13 +8,13 @@ import { render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import AdvancedSettings from '..';
 import {
 	useMultiCurrency,
 	useWCPaySubscriptions,
 	useDevMode,
 	useDebugLog,
 } from 'wcpay/data/settings';
+import AdvancedSettings from '..';
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	useSettings: jest.fn(),

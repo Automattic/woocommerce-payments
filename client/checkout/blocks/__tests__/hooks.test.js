@@ -9,13 +9,13 @@ import { registerFakeNoticesStore } from 'jest-utils/fake-notices-store';
 /**
  * Internal dependencies
  */
+import { useStripeForUPE } from 'wcpay/hooks/use-stripe-async';
 import {
 	usePaymentFailHandler,
 	useFingerprint,
 	useIsStripeJsSlow,
 	useStripeJsLoadGuard,
 } from '../hooks';
-import { useStripeForUPE } from 'wcpay/hooks/use-stripe-async';
 import * as fingerprintModule from '../../utils/fingerprint';
 // import { act } from '@testing-library/react';
 

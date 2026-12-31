@@ -10,7 +10,6 @@ import React from 'react';
 /**
  * Internal dependencies
  */
-import PaymentOrderDetails from '..';
 import { chargeMock } from 'wcpay/data/payment-intents/__fixtures__';
 import { useAuthorization } from 'wcpay/data/authorizations';
 import { useChargeFromOrder } from 'wcpay/data/charges';
@@ -21,6 +20,7 @@ import {
 	installScopedBrowserClock,
 	overrideProperty,
 } from 'jest-utils/browser-state';
+import PaymentOrderDetails from '..';
 
 // jsdom marks `window.location` unforgeable, so navigation is asserted through
 // the `redirectTo` helper the component calls instead of the location itself.

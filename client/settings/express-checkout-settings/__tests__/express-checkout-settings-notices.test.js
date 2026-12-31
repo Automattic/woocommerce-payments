@@ -7,7 +7,6 @@ import { render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import ExpressCheckoutSettingsNotices from '../express-checkout-settings-notices';
 import {
 	useWooPayEnabledSettings,
 	usePaymentRequestEnabledSettings,
@@ -15,6 +14,7 @@ import {
 	useGetAvailablePaymentMethodIds,
 } from 'wcpay/data/settings';
 import WCPaySettingsContext from 'wcpay/settings/wcpay-settings-context';
+import ExpressCheckoutSettingsNotices from '../express-checkout-settings-notices';
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	useWooPayEnabledSettings: jest.fn(),

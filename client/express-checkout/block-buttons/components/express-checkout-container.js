@@ -9,6 +9,7 @@ import { applyFilters } from '@wordpress/hooks';
 /**
  * Internal dependencies
  */
+import { WC_STORE_CART } from 'wcpay/checkout/constants';
 import ExpressCheckoutComponent from './express-checkout-component';
 import {
 	getExpressCheckoutButtonAppearance,
@@ -19,7 +20,6 @@ import { rememberElementCurrency } from '../../utils/element-currency-cache';
 import { transformPrice } from '../../transformers/wc-to-stripe';
 import { resolveSetupFutureUsage } from '../../utils/subscriptions';
 import '../express-checkout-element.scss';
-import { WC_STORE_CART } from 'wcpay/checkout/constants';
 
 const ExpressCheckoutContainer = ( props ) => {
 	const { api, billing, buttonAttributes } = props;

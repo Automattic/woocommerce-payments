@@ -9,12 +9,12 @@ import { speak } from '@wordpress/a11y';
  */
 import { getFingerprint } from 'wcpay/checkout/utils/fingerprint';
 import showErrorCheckout from 'wcpay/checkout/utils/show-error-checkout';
+import { stripeJsSlowLoadMs } from 'wcpay/checkout/utils/stripe-js-load';
 import {
 	appendFraudPreventionTokenInputToForm,
 	getSelectedUPEGatewayPaymentMethod,
 	isUsingSavedPaymentMethod,
 } from '../upe-utils';
-import { stripeJsSlowLoadMs } from 'wcpay/checkout/utils/stripe-js-load';
 
 // The notice module is driven through payment processing, which owns the
 // payment methods' state and calls it on mount, submit and checkout events.
