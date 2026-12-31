@@ -8230,6 +8230,45 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_update_order_status_normalises_posted_intent_id_in_the_mismatch_note() {
+		$order = WC_Helper_Order::create_order();
+		$this->order_service->set_intent_id_for_order( $order, 'pi_stored_on_order' );
+
+		$posted_intent_id = "a\x0cb<c>d\"e'f";
+
+		$nonce                = wp_create_nonce( 'wcpay_update_order_status_nonce_' . $order->get_id() );
+		$_POST                = [
+			'action'    => 'update_order_status',
+			'order_id'  => $order->get_id(),
+			'intent_id' => $posted_intent_id,
+			'_wpnonce'  => $nonce,
+		];
+		$_REQUEST['_wpnonce'] = $nonce;
+
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_die_ajax_handler', [ $this, 'return_ajax_wp_die_handler' ] );
+
+		try {
+			ob_start();
+			$this->card_gateway->update_order_status();
+			ob_get_clean();
+		} finally {
+			remove_filter( 'wp_doing_ajax', '__return_true' );
+			remove_filter( 'wp_die_ajax_handler', [ $this, 'return_ajax_wp_die_handler' ] );
+		}
+
+		$notes    = wc_get_order_notes( [ 'order_id' => $order->get_id() ] );
+		$mismatch = null;
+		foreach ( $notes as $note ) {
+			if ( false !== strpos( $note->content, 'This payment intent ID does not match' ) ) {
+				$mismatch = $note->content;
+				break;
+			}
+		}
+		$this->assertNotNull( $mismatch );
+		$this->assertStringContainsString( '<code>abdef</code>', $mismatch );
+	}
+
 	/**
 	 * Completing a WooPayments attempt on an order another gateway took over leaves the order alone. The
 	 * cleanup removed the attempt's intent, so the callback has no intent to fetch and writes nothing; the
