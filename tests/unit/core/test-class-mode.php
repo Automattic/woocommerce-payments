@@ -248,4 +248,65 @@ class Core_Mode_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( $this->mode->is_dev() );
 		$this->assertSame( [ 'manual' ], $this->mode->get_dev_mode_triggers() );
 	}
+
+	public function test_run_with_test_mode_applies_the_mode_only_while_the_callback_runs() {
+		$this->mode->live();
+		$mode_during_callback = null;
+
+		$result = $this->mode->run_with_test_mode(
+			true,
+			function () use ( &$mode_during_callback ) {
+				$mode_during_callback = $this->mode->is_test();
+				return 'callback result';
+			}
+		);
+
+		$this->assertTrue( $mode_during_callback );
+		$this->assertFalse( $this->mode->is_test() );
+		$this->assertSame( 'callback result', $result );
+	}
+
+	public function test_run_with_test_mode_applies_live_mode_over_test_mode() {
+		add_filter( 'wcpay_test_mode', '__return_true' );
+		$mode_during_callback = null;
+
+		$this->mode->run_with_test_mode(
+			false,
+			function () use ( &$mode_during_callback ) {
+				$mode_during_callback = $this->mode->is_test();
+			}
+		);
+
+		$this->assertFalse( $mode_during_callback );
+		$this->assertTrue( $this->mode->is_test() );
+	}
+
+	public function test_run_with_test_mode_restores_the_mode_when_the_callback_throws() {
+		$this->mode->live();
+
+		try {
+			$this->mode->run_with_test_mode(
+				true,
+				function () {
+					throw new Exception( 'Job failed' );
+				}
+			);
+			$this->fail( 'The exception should reach the caller.' );
+		} catch ( Exception $e ) {
+			$this->assertSame( 'Job failed', $e->getMessage() );
+		}
+
+		$this->assertFalse( $this->mode->is_test() );
+	}
+
+	public function test_run_with_test_mode_restores_the_mode_read_on_first_use() {
+		update_option( 'woocommerce_woocommerce_payments_settings', [ 'test_mode' => 'no' ] );
+
+		$this->mode->run_with_test_mode(
+			true,
+			function () {}
+		);
+
+		$this->assertFalse( $this->mode->is_test() );
+	}
 }
