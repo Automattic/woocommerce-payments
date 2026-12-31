@@ -164,20 +164,28 @@ const getTapToPayChannel = ( platform: string ) => {
 const composePaymentSummaryItems = ( {
 	charge = {} as Charge,
 	metadata = {},
+	paymentIntent,
 }: {
 	charge: Charge;
 	metadata: Record< string, any >;
-} ): HorizontalListItem[] =>
-	[
-		{
-			title: __( 'Date', 'woocommerce-payments' ),
-			content: charge.created
-				? formatDateTimeFromTimestamp( charge.created, {
-						separator: ', ',
-						includeTime: true,
-					} )
-				: '–',
-		},
+	paymentIntent?: PaymentIntent;
+} ): HorizontalListItem[] => {
+	const date = {
+		title: __( 'Date', 'woocommerce-payments' ),
+		content: charge.created
+			? formatDateTimeFromTimestamp( charge.created, {
+					separator: ', ',
+					includeTime: true,
+				} )
+			: '–',
+	};
+	// Money that the platform transferred to the merchant has no shopper and no order.
+	if ( charge.payment_method_details?.type === 'stripe_account' ) {
+		return [ date ];
+	}
+
+	return [
+		date,
 		{
 			title: __( 'Sales channel', 'woocommerce-payments' ),
 			content: (
@@ -185,7 +193,8 @@ const composePaymentSummaryItems = ( {
 					{ isTapToPay( metadata?.reader_model )
 						? getTapToPayChannel( metadata?.platform )
 						: getChargeChannel(
-								charge.payment_method_details?.type,
+								charge.payment_method_details?.type ??
+									paymentIntent?.payment_method_types?.[ 0 ],
 								metadata
 							) }
 				</span>
@@ -230,6 +239,7 @@ const composePaymentSummaryItems = ( {
 				: '–',
 		},
 	].filter( isValueTruthy );
+};
 
 const composePaymentSummaryItemsForDispute = ( {
 	charge = {} as Charge,
@@ -390,8 +400,12 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 	const isPartiallyRefunded = isChargeRefunded( charge );
 
 	// Control menu only shows refund actions for now. In the future, it may show other actions.
+	// The refund needs the payment intent. Without one, the money is a transfer from the platform, and would go back there.
 	const showControlMenu =
-		charge.captured && ! charge.refunded && isDisputeRefundable;
+		!! charge.payment_intent &&
+		charge.captured &&
+		! charge.refunded &&
+		isDisputeRefundable;
 
 	// FEE_BREAKDOWN_FORK_PATCH: remove when envelope is the only path.
 	// The tooltip's three lines must reconcile: Transaction fee + Dispute fee
@@ -530,186 +544,193 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 										prefixDisputeType={ true }
 									/>
 								) : (
-									<PaymentStatusChip
-										className="payment-details-summary__status"
-										status={ displayStatus }
-									/>
+									( isLoading || displayStatus ) && (
+										<PaymentStatusChip
+											className="payment-details-summary__status"
+											status={ displayStatus }
+										/>
+									)
 								) }
 							</div>
-							<div className="payment-details-summary__breakdown">
-								{ uncapturedAmount > 0 ? (
+							{ /* Without a charge, no money moved. */ }
+							{ ( isLoading || charge.id ) && (
+								<div className="payment-details-summary__breakdown">
+									{ uncapturedAmount > 0 ? (
+										<p>
+											{ `${ __(
+												'Authorized',
+												'woocommerce-payments'
+											) }: ` }
+											{ formatExplicitCurrency(
+												charge.amount,
+												charge.currency
+											) }
+										</p>
+									) : null }
+									{ renderStorePrice ? (
+										<p className="payment-details-summary__breakdown__settlement-currency">
+											{ formatExplicitCurrency(
+												balance.amount,
+												balance.currency
+											) }
+										</p>
+									) : null }
+									{ balance.refunded ? (
+										<p>
+											{ `${
+												disputeWithdrawnAmount !== 0
+													? __(
+															'Deducted',
+															'woocommerce-payments'
+														)
+													: __(
+															'Refunded',
+															'woocommerce-payments'
+														)
+											}: ` }
+											{ formatExplicitCurrency(
+												-balance.refunded,
+												balance.currency
+											) }
+										</p>
+									) : (
+										''
+									) }
 									<p>
-										{ `${ __(
-											'Authorized',
-											'woocommerce-payments'
-										) }: ` }
-										{ formatExplicitCurrency(
-											charge.amount,
-											charge.currency
-										) }
-									</p>
-								) : null }
-								{ renderStorePrice ? (
-									<p className="payment-details-summary__breakdown__settlement-currency">
-										{ formatExplicitCurrency(
-											balance.amount,
-											balance.currency
-										) }
-									</p>
-								) : null }
-								{ balance.refunded ? (
-									<p>
-										{ `${
-											disputeWithdrawnAmount !== 0
-												? __(
-														'Deducted',
+										<Loadable
+											isLoading={ isLoading }
+											placeholder={ __(
+												'Fee amount',
+												'woocommerce-payments'
+											) }
+										>
+											{ `${ __(
+												'Fees',
+												'woocommerce-payments'
+											) }: ` }
+											{ formatCurrency(
+												-balance.fee,
+												balance.currency
+											) }
+											{ disputeFee && (
+												<ClickTooltip
+													className="payment-details-summary__breakdown__fee-tooltip"
+													buttonIcon={
+														<HelpOutlineIcon />
+													}
+													buttonLabel={ __(
+														'Fee breakdown',
 														'woocommerce-payments'
-													)
-												: __(
-														'Refunded',
-														'woocommerce-payments'
-													)
-										}: ` }
-										{ formatExplicitCurrency(
-											-balance.refunded,
-											balance.currency
-										) }
+													) }
+													content={
+														<>
+															<Flex>
+																{ /* eslint-disable-next-line jsx-a11y/label-has-associated-control */ }
+																<label>
+																	{ __(
+																		'Transaction fee',
+																		'woocommerce-payments'
+																	) }
+																</label>
+																<span
+																	aria-label={ __(
+																		'Transaction fee',
+																		'woocommerce-payments'
+																	) }
+																>
+																	{ formatCurrency(
+																		transactionFee.fee,
+																		transactionFee.currency
+																	) }
+																</span>
+															</Flex>
+															<Flex>
+																{ /* eslint-disable-next-line jsx-a11y/label-has-associated-control */ }
+																<label>
+																	{ _n(
+																		'Dispute fee',
+																		'Dispute fees',
+																		disputeFeeAmounts.length,
+																		'woocommerce-payments'
+																	) }
+																</label>
+																<span
+																	aria-label={ _n(
+																		'Dispute fee',
+																		'Dispute fees',
+																		disputeFeeAmounts.length,
+																		'woocommerce-payments'
+																	) }
+																>
+																	{
+																		disputeFee
+																	}
+																</span>
+															</Flex>
+															<Flex>
+																{ /* eslint-disable-next-line jsx-a11y/label-has-associated-control */ }
+																<label>
+																	{ __(
+																		'Total fees',
+																		'woocommerce-payments'
+																	) }
+																</label>
+																<span
+																	aria-label={ __(
+																		'Total fees',
+																		'woocommerce-payments'
+																	) }
+																>
+																	{ formatCurrency(
+																		balance.fee,
+																		balance.currency
+																	) }
+																</span>
+															</Flex>
+														</>
+													}
+												/>
+											) }
+										</Loadable>
 									</p>
-								) : (
-									''
-								) }
-								<p>
-									<Loadable
-										isLoading={ isLoading }
-										placeholder={ __(
-											'Fee amount',
-											'woocommerce-payments'
-										) }
-									>
-										{ `${ __(
-											'Fees',
-											'woocommerce-payments'
-										) }: ` }
-										{ formatCurrency(
-											-balance.fee,
-											balance.currency
-										) }
-										{ disputeFee && (
-											<ClickTooltip
-												className="payment-details-summary__breakdown__fee-tooltip"
-												buttonIcon={
-													<HelpOutlineIcon />
-												}
-												buttonLabel={ __(
-													'Fee breakdown',
-													'woocommerce-payments'
-												) }
-												content={
-													<>
-														<Flex>
-															{ /* eslint-disable-next-line jsx-a11y/label-has-associated-control */ }
-															<label>
-																{ __(
-																	'Transaction fee',
-																	'woocommerce-payments'
-																) }
-															</label>
-															<span
-																aria-label={ __(
-																	'Transaction fee',
-																	'woocommerce-payments'
-																) }
-															>
-																{ formatCurrency(
-																	transactionFee.fee,
-																	transactionFee.currency
-																) }
-															</span>
-														</Flex>
-														<Flex>
-															{ /* eslint-disable-next-line jsx-a11y/label-has-associated-control */ }
-															<label>
-																{ _n(
-																	'Dispute fee',
-																	'Dispute fees',
-																	disputeFeeAmounts.length,
-																	'woocommerce-payments'
-																) }
-															</label>
-															<span
-																aria-label={ _n(
-																	'Dispute fee',
-																	'Dispute fees',
-																	disputeFeeAmounts.length,
-																	'woocommerce-payments'
-																) }
-															>
-																{ disputeFee }
-															</span>
-														</Flex>
-														<Flex>
-															{ /* eslint-disable-next-line jsx-a11y/label-has-associated-control */ }
-															<label>
-																{ __(
-																	'Total fees',
-																	'woocommerce-payments'
-																) }
-															</label>
-															<span
-																aria-label={ __(
-																	'Total fees',
-																	'woocommerce-payments'
-																) }
-															>
-																{ formatCurrency(
-																	balance.fee,
-																	balance.currency
-																) }
-															</span>
-														</Flex>
-													</>
-												}
-											/>
-										) }
-									</Loadable>
-								</p>
-								{ charge.paydown ? (
+									{ charge.paydown ? (
+										<p>
+											{ `${ __(
+												'Loan repayment',
+												'woocommerce-payments'
+											) }: ` }
+											{ formatExplicitCurrency(
+												charge.paydown.amount,
+												balance.currency
+											) }
+										</p>
+									) : (
+										''
+									) }
 									<p>
-										{ `${ __(
-											'Loan repayment',
-											'woocommerce-payments'
-										) }: ` }
-										{ formatExplicitCurrency(
-											charge.paydown.amount,
-											balance.currency
-										) }
-									</p>
-								) : (
-									''
-								) }
-								<p>
-									<Loadable
-										isLoading={ isLoading }
-										placeholder={ __(
-											'Net amount',
-											'woocommerce-payments'
-										) }
-									>
-										{ `${ __(
-											'Net',
-											'woocommerce-payments'
-										) }: ` }
-										{ /* When the envelope is present, `balance.net`
+										<Loadable
+											isLoading={ isLoading }
+											placeholder={ __(
+												'Net amount',
+												'woocommerce-payments'
+											) }
+										>
+											{ `${ __(
+												'Net',
+												'woocommerce-payments'
+											) }: ` }
+											{ /* When the envelope is present, `balance.net`
 										     (from getChargeAmounts) already reflects
 										     paydown — server folded it in. Only
 										     subtract manually on the legacy path. */ }
-										{ formatExplicitCurrency(
-											netAmount,
-											balance.currency
-										) }
-									</Loadable>
-								</p>
-							</div>
+											{ formatExplicitCurrency(
+												netAmount,
+												balance.currency
+											) }
+										</Loadable>
+									</p>
+								</div>
+							) }
 						</div>
 						<div className="payment-details-summary__section">
 							{ ! isLoading && isFraudOutcomeReview && (
@@ -890,6 +911,7 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 								: composePaymentSummaryItems( {
 										charge,
 										metadata,
+										paymentIntent,
 									} )
 						}
 					/>

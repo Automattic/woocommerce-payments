@@ -2,13 +2,14 @@
  * External dependencies
  */
 import React, { useEffect } from 'react';
+import { getHistory } from '@woocommerce/navigation';
 
 /**
  * Internal dependencies
  */
 import { useChargeFromOrder } from 'wcpay/data/charges';
 import PaymentDetails from '../payment-details';
-import { getAdminUrl, redirectTo } from '../../utils';
+import { getAdminUrl } from '../../utils';
 
 interface PaymentOrderDetailsProps {
 	id: string;
@@ -17,8 +18,11 @@ interface PaymentOrderDetailsProps {
 const PaymentOrderDetails: React.FC< PaymentOrderDetailsProps > = ( {
 	id: orderId,
 } ) => {
-	const { data: charge, isLoading: isLoadingCharge } =
-		useChargeFromOrder( orderId );
+	const {
+		data: charge,
+		error,
+		isLoading: isLoadingCharge,
+	} = useChargeFromOrder( orderId );
 
 	const shouldRedirect = !! charge.payment_intent;
 	const isLoading = isLoadingCharge || shouldRedirect;
@@ -33,13 +37,14 @@ const PaymentOrderDetails: React.FC< PaymentOrderDetailsProps > = ( {
 				id: charge.payment_intent,
 			} );
 
-			redirectTo( url );
+			getHistory().replace( url );
 		}
 	}, [ charge, shouldRedirect ] );
 
 	return (
 		<PaymentDetails
 			id={ orderId }
+			error={ error }
 			charge={ charge }
 			isLoading={ isLoading }
 			showTimeline={ ! shouldRedirect }

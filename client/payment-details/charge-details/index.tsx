@@ -21,6 +21,7 @@ import {
 import { PaymentIntent } from '../../types/payment-intents';
 import { Charge } from '../../types/charges';
 import { getAdminUrl } from '../../utils';
+import { getUnchargedPayment } from '../utils/get-uncharged-payment';
 
 const PaymentChargeDetails: React.FC< PaymentChargeDetailsProps > = ( {
 	id,
@@ -38,29 +39,26 @@ const PaymentChargeDetails: React.FC< PaymentChargeDetailsProps > = ( {
 		: ( {} as PaymentIntent );
 
 	const isChargeId = getIsChargeId( id );
-	const isLoading = isChargeId || isLoadingData;
+	const redirectId =
+		isChargeId && isCharge( data ) ? data.payment_intent : null;
+	const isLoading = isLoadingData || !! redirectId;
 
-	const charge =
-		( isPaymentIntent( data ) ? data.charge : data ) || ( {} as Charge );
+	const charge = isPaymentIntent( data )
+		? ( data.charge ?? getUnchargedPayment( data ) )
+		: data || ( {} as Charge );
 	const metadata = isPaymentIntent( data ) ? data.metadata : {};
 
 	useEffect( () => {
-		if ( ! isCharge( data ) ) {
-			return;
-		}
-
-		const shouldRedirect = !! ( isChargeId && data.payment_intent );
-
-		if ( shouldRedirect ) {
+		if ( redirectId ) {
 			const url = getAdminUrl( {
 				page: 'wc-admin',
 				path: '/payments/transactions/details',
-				id: data.payment_intent,
+				id: redirectId,
 			} );
 
 			getHistory().replace( url );
 		}
-	}, [ data, isChargeId ] );
+	}, [ redirectId ] );
 
 	return (
 		<PaymentDetails

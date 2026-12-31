@@ -40,11 +40,14 @@ interface ChargeRefunds {
 	data: ChargeRefund[];
 }
 
-export type PaymentMethodDetails = {
-	[ T in PAYMENT_METHOD_IDS ]: {
-		type: T;
-	} & Record< T, Record< string, unknown > >;
-}[ PAYMENT_METHOD_IDS ];
+export type PaymentMethodDetails =
+	| {
+			[ T in PAYMENT_METHOD_IDS ]: {
+				type: T;
+			} & Record< T, Record< string, unknown > >;
+	  }[ PAYMENT_METHOD_IDS ]
+	// A transfer from the platform's account.
+	| { type: 'stripe_account' };
 
 export type OutcomeRiskLevel =
 	'normal' | 'elevated' | 'highest' | 'not_assessed' | 'unknown';

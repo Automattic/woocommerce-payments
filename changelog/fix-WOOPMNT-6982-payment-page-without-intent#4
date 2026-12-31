@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Return to the previous page when going back from a payment opened by its order.

@@ -19,6 +19,7 @@ import { useCardReaderStats } from 'wcpay/data/card-readers';
 import { TestModeNotice } from 'components/test-mode-notice';
 import Page from 'components/page';
 import DownloadButton from 'components/download-button';
+import { hasFailedToLoad } from '../utils/has-failed-to-load';
 import {
 	formatExplicitCurrency,
 	formatExportAmount,
@@ -30,8 +31,7 @@ const PaymentCardReaderChargeDetails = ( props ) => {
 		props.transactionId
 	);
 
-	// Check instance of chargeError because its default value is empty object
-	if ( ! isLoading && chargeError instanceof Error ) {
+	if ( ! isLoading && hasFailedToLoad( readers, chargeError ) ) {
 		return (
 			<Page maxWidth={ 1032 } className="wcpay-payment-details">
 				<TestModeNotice currentPage="payments" isDetailsView={ true } />

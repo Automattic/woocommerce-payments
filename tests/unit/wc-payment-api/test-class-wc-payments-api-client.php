@@ -2394,4 +2394,25 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame( [ 'id' => 'dp_1' ], $charge->get_dispute() );
 	}
+
+	/**
+	 * Empty metadata in an answer of the server becomes an object. Stripe's own payments for an invoice have none.
+	 */
+	public function test_deserialize_payment_intention_with_empty_metadata() {
+		$intention_array = [
+			'id'            => 'pi_mock',
+			'amount'        => 1234,
+			'currency'      => Currency_Code::UNITED_STATES_DOLLAR,
+			'created'       => ( new DateTime() )->getTimestamp(),
+			'status'        => Intent_Status::SUCCEEDED,
+			'client_secret' => 'pi_mock_secret',
+			'metadata'      => new stdClass(),
+			'charges'       => [ 'total_count' => 0 ],
+		];
+
+		$intent = $this->payments_api_client->deserialize_payment_intention_object_from_array( $intention_array );
+
+		$this->assertSame( 1234, $intent->get_amount() );
+		$this->assertSame( [], $intent->get_metadata() );
+	}
 }

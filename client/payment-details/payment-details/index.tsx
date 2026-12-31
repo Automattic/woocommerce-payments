@@ -24,6 +24,7 @@ import {
 	getPartialCaptureReversalTransactionIds,
 } from 'wcpay/utils/charge';
 import { getKlarnaLossReasons } from 'wcpay/disputes/utils';
+import { hasFailedToLoad } from '../utils/has-failed-to-load';
 
 interface PaymentDetailsProps {
 	id: string;
@@ -52,8 +53,7 @@ const PaymentDetails: React.FC< PaymentDetailsProps > = ( {
 		refundModalOpener.current = open;
 	}, [] );
 
-	// Check instance of error because its default value is empty object
-	if ( ! isLoading && error instanceof Error ) {
+	if ( ! isLoading && hasFailedToLoad( charge, error ) ) {
 		return (
 			<Page maxWidth={ 1032 } className="wcpay-payment-details">
 				<TestModeNotice currentPage="payments" isDetailsView={ true } />
@@ -109,9 +109,11 @@ const PaymentDetails: React.FC< PaymentDetailsProps > = ( {
 				</ErrorBoundary>
 			) }
 
-			<ErrorBoundary>
-				<PaymentTransactionBreakdown paymentIntentId={ id } />
-			</ErrorBoundary>
+			{ showTimeline && (
+				<ErrorBoundary>
+					<PaymentTransactionBreakdown paymentIntentId={ id } />
+				</ErrorBoundary>
+			) }
 
 			<ErrorBoundary>
 				<PaymentDetailsPaymentMethod

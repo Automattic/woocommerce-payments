@@ -16,7 +16,12 @@ import { store as paymentIntentsStore } from '../store';
 import { store as chargesStore } from '../../charges/store';
 import { store as timelineStore } from '../../timeline/store';
 import { store as warningsStore } from '../../early-fraud-warnings/store';
-import { chargeId, paymentIntentId, paymentIntentMock } from '../__fixtures__';
+import {
+	chargeId,
+	chargeMock,
+	paymentIntentId,
+	paymentIntentMock,
+} from '../__fixtures__';
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
@@ -97,10 +102,7 @@ describe( 'usePaymentIntentWithChargeFallback', () => {
 		const { doRefund } = result.current;
 		unmount();
 		await expect(
-			doRefund(
-				{ ...paymentIntentMock.charge, amount_refunded: 0 },
-				'Item returned'
-			)
+			doRefund( { ...chargeMock, amount_refunded: 0 }, 'Item returned' )
 		).resolves.toBeUndefined();
 		expect( mockApiFetch.mock.calls ).toStrictEqual( [
 			[ { path: '/wc/v3/payments/payment_intents/pi_mock' } ],

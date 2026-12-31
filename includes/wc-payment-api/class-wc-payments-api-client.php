@@ -2442,7 +2442,7 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		$payment_method_options = $intention_array['payment_method_options'] ?? [];
 
 		$charge = ! empty( $charge_array ) ? self::deserialize_charge_object_from_array( $charge_array ) : null;
-		$order  = $this->get_order_info_from_intention_object( $intention_array['id'], $intention_array['metadata']['order_key'] ?? null );
+		$order  = $this->get_order_info_from_intention_object( $intention_array['id'], $metadata['order_key'] ?? null );
 
 		$intent = new WC_Payments_API_Payment_Intention(
 			$intention_array['id'],
