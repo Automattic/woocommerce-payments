@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep sending order status updates to WooPay after the account data refreshes.

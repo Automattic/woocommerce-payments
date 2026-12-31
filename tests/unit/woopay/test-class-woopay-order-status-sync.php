@@ -85,17 +85,17 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 		$this->account_mock->method( 'is_account_rejected' )->willReturn( false );
 		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
 		$webhook_id       = current( WooPay_Order_Status_Sync::get_webhook() );
+		$order            = WC_Helper_Order::create_order();
 		$original_blog_id = Jetpack_Options::get_option( 'id' );
+		$order->update_status( Order_Status::PROCESSING );
 		Jetpack_Options::update_option( 'id', 638 );
 
 		try {
 			$payload = $this->webhook_sync_mock->create_payload(
-				[
-					'status' => Order_Status::PROCESSING,
-					'total'  => '12.34',
-				],
+				// What WooCommerce builds when the webhook's user can no longer read orders.
+				[ 'code' => 'woocommerce_rest_cannot_view' ],
 				'order',
-				417,
+				$order->get_id(),
 				$webhook_id
 			);
 		} finally {
@@ -110,7 +110,7 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 		$this->assertSame(
 			[
 				'blog_id'      => 638,
-				'order_id'     => 417,
+				'order_id'     => $order->get_id(),
 				// Pin the status sent to WooPay independently of the order fixture.
 				'order_status' => 'processing',
 			],
@@ -241,6 +241,27 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 		$this->webhook_sync_mock->remove_webhook();
 		$this->assertEmpty( WooPay_Order_Status_Sync::get_webhook() );
 		$this->assertSame( [], $data_store->search_webhooks( [ 'include' => [ $replacement_webhook_id ] ] ) );
+	}
+
+	/**
+	 * Tests that an account refresh removes the webhook only when the store can no longer use WooPay.
+	 */
+	public function test_account_refresh_removes_webhook_only_without_woopay() {
+		wp_set_current_user( self::BOOTSTRAP_ADMIN_ID );
+		$this->account_mock->method( 'is_stripe_account_valid' )->willReturn( true );
+		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
+
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires the documented action as the account service does.
+		do_action( 'woocommerce_payments_account_refreshed', [] );
+		$this->assertCount( 1, WooPay_Order_Status_Sync::get_webhook() );
+
+		$this->mock_cache = $this->createMock( WCPay\Database_Cache::class );
+		WC_Payments::set_database_cache( $this->mock_cache );
+		$this->set_is_woopay_eligible( false );
+
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires the documented action as the account service does.
+		do_action( 'woocommerce_payments_account_refreshed', [] );
+		$this->assertCount( 0, WooPay_Order_Status_Sync::get_webhook() );
 	}
 
 	/**
