@@ -253,18 +253,35 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		parent::tear_down();
 	}
 
-	public function test_account_refresh_starts_promotion_once_hooks_are_registered() {
-		$this->sut->init_hooks();
+	/**
+	 * @dataProvider provider_account_refresh_moments
+	 *
+	 * @param bool $refreshed_before_hooks Whether the account was refreshed before the service registered its hooks.
+	 */
+	public function test_account_refresh_starts_promotion( bool $refreshed_before_hooks ) {
 		$this->mock_capability_request_service
 			->expects( $this->once() )
 			->method( 'schedule_request' )
 			->with( 'klarna', 'klarna_auto_enablement_promo' )
 			->willReturn( true );
 
+		if ( ! $refreshed_before_hooks ) {
+			$this->sut->init_hooks();
+		}
 		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires the documented action as the account service does.
 		do_action( 'woocommerce_payments_account_refreshed', self::LIVE_ACCOUNT );
+		if ( $refreshed_before_hooks ) {
+			$this->sut->init_hooks();
+		}
 
 		$this->assertSame( [ 'status' => 'requested' ], get_option( self::OPTION_NAME ) );
+	}
+
+	public function provider_account_refresh_moments(): array {
+		return [
+			'after the hooks are registered'    => [ false ],
+			'before, while gateways were built' => [ true ],
+		];
 	}
 
 	public function test_refresh_with_flag_requests_capability() {

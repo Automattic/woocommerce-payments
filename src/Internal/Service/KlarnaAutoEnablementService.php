@@ -149,6 +149,10 @@ class KlarnaAutoEnablementService {
 	 */
 	public function init_hooks(): void {
 		add_action( 'woocommerce_payments_account_refreshed', [ $this, 'maybe_start' ] );
+		// Expired account data is usually refreshed while the gateways are built, which happens before this service starts.
+		if ( did_action( 'woocommerce_payments_account_refreshed' ) ) {
+			$this->maybe_start( $this->account->get_cached_account_data() );
+		}
 		add_action( PaymentMethodCapabilityRequestService::COMPLETED_ACTION, [ $this, 'handle_capability_request_completed' ], 10, 3 );
 		add_action( 'update_option_' . $this->gateway->get_option_key(), [ $this, 'handle_gateway_settings_updated' ], 10, 2 );
 
@@ -174,8 +178,8 @@ class KlarnaAutoEnablementService {
 			return;
 		}
 
-		// An expired account cache is refreshed as early as `setup_theme` or during Multi-Currency's `init`, before
-		// Multi-Currency, Action Scheduler and the gateway list are ready. Their checks would answer wrongly then.
+		// An expired account cache is refreshed as early as the gateways' construction, before Multi-Currency, Action
+		// Scheduler and the gateway list are ready. Their checks would answer wrongly then.
 		if ( ! did_action( 'wp_loaded' ) ) {
 			if ( null === $this->account_waiting_for_load ) {
 				add_action( 'wp_loaded', [ $this, 'start_after_load' ] );
