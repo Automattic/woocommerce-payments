@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Search transactions for an order without a payment: show no transactions, instead of those of other customers.

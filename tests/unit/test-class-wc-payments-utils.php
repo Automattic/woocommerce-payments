@@ -276,7 +276,8 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 				$order2 = WC_Helper_Order::create_order();
 				$order2->update_meta_data( '_charge_id', $charge_ids[1] );
 				$order2->save();
-				$subscription->set_related_orders( [ $order1, $order2 ] );
+				// The order without a charge must not add a term.
+				$subscription->set_related_orders( [ $order1, WC_Helper_Order::create_order(), $order2 ] );
 
 				return $subscription;
 			}
@@ -284,6 +285,12 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 
 		$result = WC_Payments_Utils::map_search_orders_to_charge_ids( [ 'First term', 'Subscription #123', 'Another term' ] );
 		$this->assertEquals( [ 'First term', $charge_ids[0], $charge_ids[1], 'Another term' ], $result );
+	}
+
+	public function test_map_search_orders_to_charge_ids_keeps_the_term_of_an_order_without_a_charge() {
+		$term = 'Order #' . WC_Helper_Order::create_order()->get_id();
+
+		$this->assertSame( [ $term ], WC_Payments_Utils::map_search_orders_to_charge_ids( [ $term ] ) );
 	}
 
 	public function test_redact_array_redacts() {
