@@ -1,0 +1,5 @@
+Significance: patch
+Type: update
+Comment: End the stored choice of the WooPayments built into WooCommerce when the extension starts. No store has it yet.
+
+

@@ -93,6 +93,20 @@ Automattic\Jetpack\Connection\Rest_Authentication::init();
 add_action( 'plugins_loaded', 'wcpay_jetpack_init', 1 );
 
 /**
+ * Ends the stored choice of the WooPayments built into WooCommerce, since the extension runs now.
+ *
+ * WooCommerce versions with the built-in end the choice themselves, others don't. A leftover choice would start the
+ * built-in again, unasked, once WooCommerce is updated and the extension is deactivated.
+ */
+function wcpay_end_builtin_choice() {
+	// Not get_option(): most stores don't have the option, and it would query the database for it on every request.
+	$options = wp_load_alloptions();
+	if ( 'yes' === ( $options['woocommerce_woopayments_builtin'] ?? '' ) ) {
+		delete_option( 'woocommerce_woopayments_builtin' );
+	}
+}
+
+/**
  * Initialize the extension. Note that this gets called on the "plugins_loaded" filter,
  * so WooCommerce classes are guaranteed to exist at this point (if WooCommerce is enabled).
  */
@@ -100,6 +114,7 @@ function wcpay_init() {
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments.php';
 	require_once WCPAY_ABSPATH . '/includes/plugin-functions.php';
 	require_once WCPAY_ABSPATH . '/includes/plugin-functions-wcpay.php';
+	wcpay_end_builtin_choice();
 	WC_Payments::init();
 
 	// The settings class is missing when WooPayments could not start, for example without WooCommerce.
