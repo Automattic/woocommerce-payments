@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show the details of a payment that has no metadata, instead of an error.
