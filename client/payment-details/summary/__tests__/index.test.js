@@ -28,6 +28,7 @@ import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announ
 
 // Mock dateI18n
 jest.mock( '@wordpress/date', () => ( {
+	...jest.requireActual( '@wordpress/date' ),
 	dateI18n: jest.fn( ( format, date ) => {
 		return jest
 			.requireActual( '@wordpress/date' )

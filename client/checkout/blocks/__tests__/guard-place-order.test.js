@@ -3,15 +3,10 @@
  */
 import { useEffect } from 'react';
 import { render } from '@testing-library/react';
-import {
-	createReduxStore,
-	dispatch,
-	register,
-	select,
-	subscribe,
-} from '@wordpress/data';
+import { dispatch, select, subscribe } from '@wordpress/data';
 import { speak } from '@wordpress/a11y';
 import { registerFakeNoticesStore } from 'jest-utils/fake-notices-store';
+import { registerFakeStore } from 'jest-utils/fake-store';
 import { createFakePaymentEvents } from 'jest-utils/fake-payment-events';
 
 /**
@@ -37,97 +32,89 @@ const NOTICE_CONTEXT = 'wc/checkout';
 // reads and writes. Blocks owns the real ones; only their public selectors and
 // actions are modelled here.
 const registerFakeStores = () => {
-	register(
-		createReduxStore( 'wc/store/payment', {
-			reducer: (
-				state = { initialized: false, active: '', savedToken: '' },
-				action
-			) => {
-				switch ( action.type ) {
-					case 'SET_INITIALIZED':
-						return { ...state, initialized: action.value };
-					case 'SET_ACTIVE':
-						return { ...state, active: action.value };
-					case 'SET_SAVED_TOKEN':
-						return { ...state, savedToken: action.value };
-					default:
-						return state;
+	registerFakeStore( 'wc/store/payment', {
+		reducer: (
+			state = { initialized: false, active: '', savedToken: '' },
+			action
+		) => {
+			switch ( action.type ) {
+				case 'SET_INITIALIZED':
+					return { ...state, initialized: action.value };
+				case 'SET_ACTIVE':
+					return { ...state, active: action.value };
+				case 'SET_SAVED_TOKEN':
+					return { ...state, savedToken: action.value };
+				default:
+					return state;
+			}
+		},
+		actions: {
+			setInitialized: ( value ) => ( {
+				type: 'SET_INITIALIZED',
+				value,
+			} ),
+			setActive: ( value ) => ( { type: 'SET_ACTIVE', value } ),
+			setSavedToken: ( value ) => ( {
+				type: 'SET_SAVED_TOKEN',
+				value,
+			} ),
+		},
+		selectors: {
+			paymentMethodsInitialized: ( state ) => state.initialized,
+			getActivePaymentMethod: ( state ) => state.active,
+			getActiveSavedToken: ( state ) => state.savedToken,
+		},
+	} );
+	registerFakeStore( 'wc/store/cart', {
+		reducer: ( state = { needsPayment: true }, action ) =>
+			action.type === 'SET_NEEDS_PAYMENT'
+				? { needsPayment: action.value }
+				: state,
+		actions: {
+			setNeedsPayment: ( value ) => ( {
+				type: 'SET_NEEDS_PAYMENT',
+				value,
+			} ),
+		},
+		selectors: {
+			getCartData: ( state ) => state,
+		},
+	} );
+	registerFakeStore( 'wc/store/checkout', {
+		reducer: ( state = { status: 'idle' }, action ) =>
+			action.type === 'SET_STATUS' ? { status: action.value } : state,
+		actions: {
+			setStatus: ( value ) => ( { type: 'SET_STATUS', value } ),
+		},
+		selectors: {
+			isBeforeProcessing: ( state ) =>
+				state.status === 'before_processing',
+		},
+	} );
+	registerFakeStore( 'wc/store/validation', {
+		reducer: ( state = {}, action ) => {
+			switch ( action.type ) {
+				case 'SET_ERRORS':
+					return { ...state, ...action.errors };
+				case 'CLEAR_ERROR': {
+					const { [ action.id ]: removed, ...rest } = state;
+					return rest;
 				}
-			},
-			actions: {
-				setInitialized: ( value ) => ( {
-					type: 'SET_INITIALIZED',
-					value,
-				} ),
-				setActive: ( value ) => ( { type: 'SET_ACTIVE', value } ),
-				setSavedToken: ( value ) => ( {
-					type: 'SET_SAVED_TOKEN',
-					value,
-				} ),
-			},
-			selectors: {
-				paymentMethodsInitialized: ( state ) => state.initialized,
-				getActivePaymentMethod: ( state ) => state.active,
-				getActiveSavedToken: ( state ) => state.savedToken,
-			},
-		} )
-	);
-	register(
-		createReduxStore( 'wc/store/cart', {
-			reducer: ( state = { needsPayment: true }, action ) =>
-				action.type === 'SET_NEEDS_PAYMENT'
-					? { needsPayment: action.value }
-					: state,
-			actions: {
-				setNeedsPayment: ( value ) => ( {
-					type: 'SET_NEEDS_PAYMENT',
-					value,
-				} ),
-			},
-			selectors: {
-				getCartData: ( state ) => state,
-			},
-		} )
-	);
-	register(
-		createReduxStore( 'wc/store/checkout', {
-			reducer: ( state = { status: 'idle' }, action ) =>
-				action.type === 'SET_STATUS' ? { status: action.value } : state,
-			actions: {
-				setStatus: ( value ) => ( { type: 'SET_STATUS', value } ),
-			},
-			selectors: {
-				isBeforeProcessing: ( state ) =>
-					state.status === 'before_processing',
-			},
-		} )
-	);
-	register(
-		createReduxStore( 'wc/store/validation', {
-			reducer: ( state = {}, action ) => {
-				switch ( action.type ) {
-					case 'SET_ERRORS':
-						return { ...state, ...action.errors };
-					case 'CLEAR_ERROR': {
-						const { [ action.id ]: removed, ...rest } = state;
-						return rest;
-					}
-					default:
-						return state;
-				}
-			},
-			actions: {
-				setValidationErrors: ( errors ) => ( {
-					type: 'SET_ERRORS',
-					errors,
-				} ),
-				clearValidationError: ( id ) => ( { type: 'CLEAR_ERROR', id } ),
-			},
-			selectors: {
-				getValidationError: ( state, id ) => state[ id ],
-			},
-		} )
-	);
+				default:
+					return state;
+			}
+		},
+		actions: {
+			setValidationErrors: ( errors ) => ( {
+				type: 'SET_ERRORS',
+				errors,
+			} ),
+			clearValidationError: ( id ) => ( { type: 'CLEAR_ERROR', id } ),
+		},
+		selectors: {
+			getValidationError: ( state, id ) => state[ id ],
+		},
+	} );
 	registerFakeNoticesStore();
 };
 

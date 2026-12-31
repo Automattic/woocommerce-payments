@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { screen, waitFor } from '@testing-library/react';
+import { overrideWindowMethod } from 'jest-utils/browser-state';
 
 /**
  * Internal dependencies
@@ -44,6 +45,7 @@ describe( 'handleWooPayEmailInput', () => {
 	let listeners;
 	let oldWcpayConfig;
 	let oldFetch;
+	let restoreScrollTo;
 
 	// Set after the handler starts, since a skip cookie at load means the
 	// shopper came back from WooPay.
@@ -86,6 +88,8 @@ describe( 'handleWooPayEmailInput', () => {
 	};
 
 	beforeEach( async () => {
+		// jsdom doesn't implement scrolling.
+		restoreScrollTo = overrideWindowMethod( 'scrollTo', jest.fn() );
 		oldWcpayConfig = window.wcpayConfig;
 		window.wcpayConfig = {};
 
@@ -159,6 +163,7 @@ describe( 'handleWooPayEmailInput', () => {
 		window.wcpayConfig = oldWcpayConfig;
 		global.fetch = oldFetch;
 		delete window.performance.getEntriesByType;
+		restoreScrollTo();
 		jest.clearAllMocks();
 	} );
 
