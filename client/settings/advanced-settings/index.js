@@ -12,7 +12,7 @@ import MultiCurrencyToggle from './multi-currency-toggle';
 import WCPaySubscriptionsToggle from './wcpay-subscriptions-toggle';
 import './style.scss';
 import CardBody from '../card-body';
-import StripeBillingSection from './stripe-billing-section';
+import SubscriptionsSection from './subscriptions-section';
 
 const AdvancedSettings = () => {
 	return (
@@ -20,9 +20,8 @@ const AdvancedSettings = () => {
 			<Card>
 				<CardBody className="wcpay-card-body">
 					<MultiCurrencyToggle />
-					{ wcpaySettings.isSubscriptionsActive &&
-					wcpaySettings.isStripeBillingEligible ? (
-						<StripeBillingSection />
+					{ wcpaySettings.isSubscriptionsActive ? (
+						<SubscriptionsSection />
 					) : (
 						<WCPaySubscriptionsToggle />
 					) }

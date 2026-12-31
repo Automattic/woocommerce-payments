@@ -8,6 +8,13 @@
 	&__custom-font-url-wrapper {
 		margin-bottom: 1em;
 	}
+
+	// Muted like the status line above it (`.wcpay-card-body h4 + p`), so the
+	// optional Stripe Billing lead-in never reads heavier than that status.
+	&__stripe-billing-lead-in {
+		font-size: 12px;
+		color: #757575;
+	}
 }
 
 .settings-section__controls {
