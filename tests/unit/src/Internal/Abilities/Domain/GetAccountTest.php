@@ -15,12 +15,8 @@ use WCPay\Internal\Abilities\Domain\GetAccount;
  */
 class GetAccountTest extends WCPAY_UnitTestCase {
 
-	public function test_execute_returns_wp_error_when_account_data_is_empty_array(): void {
-		// Simulate the init-failure path: WC_Payments_Account::get_cached_account_data()
-		// returns false on an API error, the controller wraps it via
-		// rest_ensure_response(false), and delegate_to_rest_controller() unwraps
-		// the boolean false to []. The execute guard must convert that []
-		// sentinel back into the documented WP_Error contract.
+	public function test_execute_returns_wp_error_when_account_can_not_be_read(): void {
+		// WC_Payments_Account::get_cached_account_data() returns false on an API error, and the controller passes that on.
 		$filter = function ( $result, $server, $request ) {
 			if ( $request->get_route() === '/wc/v3/payments/accounts' ) {
 				return new \WP_REST_Response( false, 200 );
@@ -29,7 +25,7 @@ class GetAccountTest extends WCPAY_UnitTestCase {
 		};
 		// This fixture owns the diagnostic from the synthetic abilities error.
 		$discard_ability_log = static function ( $message, $level, $context ) {
-			$fixture_message = 'execute_get_account: WooPayments account not initialized — delegate returned an empty array.';
+			$fixture_message = 'AbilitiesRegistrar delegation failed [GET /wc/v3/payments/accounts]: The answer from WooPayments could not be read (type: boolean). (wcpay_unexpected_response)';
 			return 'woopayments-abilities' === ( $context['source'] ?? null ) && $fixture_message === $message ? null : $message;
 		};
 		add_filter( 'woocommerce_logger_log_message', $discard_ability_log, 10, 3 );
@@ -45,7 +41,7 @@ class GetAccountTest extends WCPAY_UnitTestCase {
 		$this->assertInstanceOf(
 			\WP_Error::class,
 			$result,
-			'execute must convert the [] init-failure sentinel back into a WP_Error.'
+			'An account that could not be read is an error, not an empty account.'
 		);
 		$this->assertSame(
 			'wcpay_not_initialized',
