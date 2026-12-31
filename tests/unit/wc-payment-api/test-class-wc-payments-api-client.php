@@ -2394,4 +2394,22 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame( [ 'id' => 'dp_1' ], $charge->get_dispute() );
 	}
+
+	public function test_get_intent_without_metadata() {
+		$this->set_http_mock_response(
+			200,
+			[
+				'id'            => 'pi_mock',
+				'amount'        => 1500,
+				'currency'      => Currency_Code::UNITED_STATES_DOLLAR,
+				'created'       => ( new DateTime() )->getTimestamp(),
+				'status'        => Intent_Status::SUCCEEDED,
+				'client_secret' => 'pi_mock_secret',
+				'metadata'      => [],
+				'charges'       => [ 'total_count' => 0 ],
+			]
+		);
+
+		$this->assertSame( [], $this->payments_api_client->get_intent( 'pi_mock' )->get_metadata() );
+	}
 }
