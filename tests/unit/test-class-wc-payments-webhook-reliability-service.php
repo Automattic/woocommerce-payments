@@ -128,6 +128,16 @@ class WC_Payments_Webhook_Reliability_Service_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
+	public function test_init_hooks_handles_an_account_refresh_from_earlier_in_the_request() {
+		$mock_account = $this->createMock( WC_Payments_Account::class );
+		$mock_account->method( 'get_cached_account_data' )->willReturn( [ 'has_more_failed_events' => true ] );
+		WC_Payments::set_account_service( $mock_account );
+		// The service from the test setup hears this one, and it asks for nothing.
+		do_action( 'woocommerce_payments_account_refreshed', [] );
+
+		$this->assert_fetch_job_during( [ $this->webhook_reliability_service, 'init_hooks' ], true );
+	}
+
 	public function test_fetch_events_gets_api_error() {
 		// Prepare.
 		$this->mock_api_client
