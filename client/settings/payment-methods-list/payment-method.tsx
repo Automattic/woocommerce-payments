@@ -36,10 +36,13 @@ import Cartebancaire from 'assets/images/cards/cartes_bancaires.svg?asset';
 import UnionPay from 'assets/images/cards/unionpay.svg?asset';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
 import usePaymentMethodAvailability from './use-payment-method-availability';
+import PaymentMethodFeesContext from './payment-method-fees-context';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { usePmPromotions } from 'wcpay/data/pm-promotions';
 import { useEnabledPaymentMethodIds } from 'wcpay/data/settings';
-import PaymentMethodItem from 'wcpay/components/payment-method-item';
+import PaymentMethodItem, {
+	PaymentMethodItemToggleContext,
+} from 'wcpay/components/payment-method-item';
 import KlarnaAutoEnablementMethodNotice from 'promotions/klarna-auto-enablement/method-notice';
 import { dismissKlarnaAutoEnablementNotices } from 'promotions/klarna-auto-enablement/hooks';
 
@@ -48,6 +51,8 @@ interface PaymentMethodProps {
 	label: string;
 	// eslint-disable-next-line @typescript-eslint/naming-convention
 	Icon: () => JSX.Element | null;
+	// eslint-disable-next-line @typescript-eslint/naming-convention
+	SquareIcon?: () => JSX.Element | null;
 	description: string;
 	onCheckClick: ( id: string ) => void;
 	onUncheckClick: ( id: string ) => void;
@@ -97,11 +102,12 @@ const PaymentMethodLabel = ( {
 	};
 
 	const badgeContent = getBadgeContent();
+	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
 
 	return (
 		<>
 			{ label }
-			{ PAYMENT_METHOD_IDS.CARD === id && (
+			{ PAYMENT_METHOD_IDS.CARD === id && ! isSettingsScreen && (
 				<span className="payment-method__required-label">
 					{ '(' + __( 'Required', 'woocommerce-payments' ) + ')' }
 				</span>
@@ -137,6 +143,7 @@ const PaymentMethod = ( {
 	id,
 	label,
 	Icon = () => null,
+	SquareIcon,
 	description,
 	onCheckClick,
 	onUncheckClick,
@@ -150,6 +157,8 @@ const PaymentMethod = ( {
 		noticeType = 'warning' as const,
 	} = usePaymentMethodAvailability( id );
 	const [ enabledMethodIds ] = useEnabledPaymentMethodIds();
+	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
+	const renderFees = useContext( PaymentMethodFeesContext );
 
 	const { accountFees }: { accountFees?: Record< string, FeeStructure > } =
 		useContext( WCPaySettingsContext );
@@ -198,6 +207,7 @@ const PaymentMethod = ( {
 			<PaymentMethodItem.Body>
 				<PaymentMethodItem.Subgroup
 					Icon={ Icon }
+					SquareIcon={ SquareIcon }
 					label={
 						<PaymentMethodLabel
 							label={ label }
@@ -208,7 +218,7 @@ const PaymentMethod = ( {
 					}
 				>
 					{ description }
-					{ id === PAYMENT_METHOD_IDS.CARD && (
+					{ id === PAYMENT_METHOD_IDS.CARD && ! isSettingsScreen && (
 						<div className="payment-method__supported-cards">
 							<PaymentMethodsLogos
 								paymentMethods={ cardBrands }
@@ -223,30 +233,37 @@ const PaymentMethod = ( {
 				</PaymentMethodItem.Subgroup>
 				{ accountFees && accountFees[ id ] && (
 					<PaymentMethodItem.Action className="payment-method__fees">
-						<HoverTooltip
-							maxWidth={ '300px' }
-							content={ formatMethodFeesTooltip(
-								accountFees[ id ]
-							) }
-						>
-							<Pill
-								aria-label={ sprintf(
-									__(
-										'Base transaction fees: %s',
-										'woocommerce-payments'
-									),
-									formatMethodFeesDescription(
-										accountFees[ id ]
-									)
+						{ renderFees ? (
+							renderFees( {
+								fees: accountFees[ id ],
+								methodLabel: label,
+							} )
+						) : (
+							<HoverTooltip
+								maxWidth={ '300px' }
+								content={ formatMethodFeesTooltip(
+									accountFees[ id ]
 								) }
 							>
-								<span>
-									{ formatMethodFeesDescription(
-										accountFees[ id ]
+								<Pill
+									aria-label={ sprintf(
+										__(
+											'Base transaction fees: %s',
+											'woocommerce-payments'
+										),
+										formatMethodFeesDescription(
+											accountFees[ id ]
+										)
 									) }
-								</span>
-							</Pill>
-						</HoverTooltip>
+								>
+									<span>
+										{ formatMethodFeesDescription(
+											accountFees[ id ]
+										) }
+									</span>
+								</Pill>
+							</HoverTooltip>
+						) }
 					</PaymentMethodItem.Action>
 				) }
 			</PaymentMethodItem.Body>

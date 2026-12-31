@@ -20,4 +20,5 @@ export interface PaymentMethodServerDefinition {
 
 export interface PaymentMethodMapEntry extends PaymentMethodServerDefinition {
 	icon: ReactImgFuncComponent;
+	squareIcon?: ReactImgFuncComponent;
 }

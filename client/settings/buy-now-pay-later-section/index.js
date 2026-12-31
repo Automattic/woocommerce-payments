@@ -18,7 +18,7 @@ import { useGetAvailablePaymentMethodIds } from 'wcpay/data/settings';
 import methodsConfiguration from 'wcpay/payment-methods-map';
 import CardBody from 'wcpay/settings/card-body';
 
-const BuyNowPayLaterMethodsDescription = () => (
+export const BuyNowPayLaterMethodsDescription = () => (
 	<>
 		<h2>{ __( 'Buy now, pay later', 'woocommerce-payments' ) }</h2>
 		<p>
@@ -34,16 +34,26 @@ const BuyNowPayLaterMethodsDescription = () => (
 	</>
 );
 
-const BuyNowPayLaterSection = () => {
-	const availablePaymentMethodIds = useGetAvailablePaymentMethodIds();
-
-	const availableBuyNowPayLaterMethodIds = availablePaymentMethodIds.filter(
-		( id ) =>
-			methodsConfiguration[ id ] &&
-			methodsConfiguration[ id ].allows_pay_later
+export const useBuyNowPayLaterMethodIds = () =>
+	useGetAvailablePaymentMethodIds().filter(
+		( id ) => methodsConfiguration[ id ]?.allows_pay_later
 	);
 
-	if ( availableBuyNowPayLaterMethodIds.length === 0 ) {
+export const BuyNowPayLaterControl = ( { methodIds } ) => {
+	return (
+		<LoadableSettingsSection numLines={ 30 }>
+			<ErrorBoundary>
+				<div className="payment-methods">
+					<PaymentMethodsList methodIds={ methodIds } />
+				</div>
+			</ErrorBoundary>
+		</LoadableSettingsSection>
+	);
+};
+
+const BuyNowPayLaterSection = () => {
+	const methodIds = useBuyNowPayLaterMethodIds();
+	if ( methodIds.length === 0 ) {
 		return null;
 	}
 
@@ -52,17 +62,11 @@ const BuyNowPayLaterSection = () => {
 			description={ BuyNowPayLaterMethodsDescription }
 			id="buy-now-pay-later-methods"
 		>
-			<LoadableSettingsSection numLines={ 30 }>
-				<ErrorBoundary>
-					<Card className="payment-methods">
-						<CardBody size={ null }>
-							<PaymentMethodsList
-								methodIds={ availableBuyNowPayLaterMethodIds }
-							/>
-						</CardBody>
-					</Card>
-				</ErrorBoundary>
-			</LoadableSettingsSection>
+			<Card className="payment-methods">
+				<CardBody size={ null }>
+					<BuyNowPayLaterControl methodIds={ methodIds } />
+				</CardBody>
+			</Card>
 		</SettingsSection>
 	);
 };

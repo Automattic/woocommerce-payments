@@ -11,13 +11,18 @@ import user from '@testing-library/user-event';
  * Internal dependencies
  */
 import PaymentMethod from '../payment-method';
+import PaymentMethodsList from '..';
 import DuplicatedPaymentMethodsContext from '../../settings-manager/duplicated-payment-methods-context';
 import WCPaySettingsContext from '../../wcpay-settings-context';
+import PaymentMethodFeesContext from '../payment-method-fees-context';
+import { PaymentMethodItemToggleContext } from 'wcpay/components/payment-method-item';
 import { usePmPromotions } from 'wcpay/data/pm-promotions';
 import {
 	useEnabledPaymentMethodIds,
 	useGetPaymentMethodStatuses,
 	useManualCapture,
+	useSelectedPaymentMethod,
+	useUnselectedPaymentMethod,
 } from 'wcpay/data/settings';
 import { saveOption } from 'wcpay/data/settings/actions';
 
@@ -31,6 +36,8 @@ jest.mock( 'wcpay/data/settings', () => ( {
 	useEnabledPaymentMethodIds: jest.fn(),
 	useGetPaymentMethodStatuses: jest.fn(),
 	useManualCapture: jest.fn(),
+	useSelectedPaymentMethod: jest.fn(),
+	useUnselectedPaymentMethod: jest.fn(),
 } ) );
 
 describe( 'PaymentMethod', () => {
@@ -40,6 +47,8 @@ describe( 'PaymentMethod', () => {
 		] );
 		useGetPaymentMethodStatuses.mockReturnValue( {} );
 		useManualCapture.mockReturnValue( [ false ] );
+		useSelectedPaymentMethod.mockReturnValue( [ null, jest.fn() ] );
+		useUnselectedPaymentMethod.mockReturnValue( [ null, jest.fn() ] );
 		usePmPromotions.mockReturnValue( {
 			pmPromotions: [],
 			isLoading: false,
@@ -217,6 +226,89 @@ describe( 'PaymentMethod', () => {
 		);
 
 		expect( screen.getAllByText( '(Required)' ) ).toHaveLength( 2 );
+	} );
+
+	it( 'leaves out the required label and card brand logos on the settings screen', () => {
+		const { container } = render(
+			<PaymentMethodItemToggleContext.Provider value={ true }>
+				<PaymentMethod
+					id="card"
+					label="Card"
+					description="Bar"
+					locked={ false }
+				/>
+			</PaymentMethodItemToggleContext.Provider>
+		);
+
+		expect( screen.queryByText( '(Required)' ) ).not.toBeInTheDocument();
+		expect(
+			container.querySelector( '.payment-method__supported-cards' )
+		).not.toBeInTheDocument();
+	} );
+
+	describe( 'fees', () => {
+		const bancontactFees = {
+			base: { currency: 'USD', percentage_rate: 0.029, fixed_rate: 30 },
+			additional: { currency: 'USD', percentage_rate: 0, fixed_rate: 0 },
+			fx: { currency: 'USD', percentage_rate: 0, fixed_rate: 0 },
+			discount: [],
+		};
+
+		const renderWithFees = ( children ) =>
+			render(
+				<WCPaySettingsContext.Provider
+					value={ { accountFees: { bancontact: bancontactFees } } }
+				>
+					{ children }
+				</WCPaySettingsContext.Provider>
+			);
+
+		it( 'shows the fees in a pill with the fee breakdown tooltip by default', async () => {
+			renderWithFees(
+				<PaymentMethod
+					id="bancontact"
+					label="Bancontact"
+					description="Bar"
+					locked={ false }
+				/>
+			);
+
+			await user.hover( screen.getByText( 'From 2.9% + $0.30' ) );
+
+			expect(
+				await screen.findByText( 'Total per transaction' )
+			).toBeInTheDocument();
+			expect(
+				screen.getByRole( 'link', { name: /Learn more/ } )
+			).toBeInTheDocument();
+			expect(
+				screen.queryByRole( 'button', { name: /Fee details/ } )
+			).not.toBeInTheDocument();
+		} );
+
+		it( 'shows the fees with the component that the settings screen provides', () => {
+			const renderFees = ( { fees, methodLabel } ) => (
+				<p>{ `${ methodLabel }: ${ fees.base.percentage_rate }` }</p>
+			);
+
+			renderWithFees(
+				<PaymentMethodFeesContext.Provider value={ renderFees }>
+					<PaymentMethod
+						id="bancontact"
+						label="Bancontact"
+						description="Bar"
+						locked={ false }
+					/>
+				</PaymentMethodFeesContext.Provider>
+			);
+
+			expect(
+				screen.getByText( 'Bancontact: 0.029' )
+			).toBeInTheDocument();
+			expect(
+				screen.queryByText( 'From 2.9% + $0.30' )
+			).not.toBeInTheDocument();
+		} );
 	} );
 
 	it( 'does not call onCheckClick or onUnCheckClick when clicking a locked checkbox', async () => {
@@ -721,6 +813,40 @@ describe( 'PaymentMethod', () => {
 			expect(
 				screen.queryByText( 'Zero fees for 90 days' )
 			).not.toBeInTheDocument();
+		} );
+	} );
+
+	describe( 'square icons', () => {
+		it( 'renders classic icons when PaymentMethodItemToggleContext is false', () => {
+			render(
+				<PaymentMethodItemToggleContext.Provider value={ false }>
+					<PaymentMethodsList methodIds={ [ 'bancontact' ] } />
+				</PaymentMethodItemToggleContext.Provider>
+			);
+
+			expect(
+				screen.getByRole( 'img', { name: 'Bancontact' } )
+			).toHaveAttribute( 'src', 'assets/images/icon-bancontact.svg' );
+		} );
+
+		it( 'renders square icons in modern mode and falls back to the classic icon when none exists', () => {
+			render(
+				<PaymentMethodItemToggleContext.Provider value={ true }>
+					<PaymentMethodsList
+						methodIds={ [ 'bancontact', 'giropay' ] }
+					/>
+				</PaymentMethodItemToggleContext.Provider>
+			);
+
+			expect(
+				screen.getByRole( 'img', { name: 'Bancontact' } )
+			).toHaveAttribute(
+				'src',
+				'assets/images/payment-methods-square/bancontact.svg'
+			);
+			expect(
+				screen.getByRole( 'img', { name: 'Giropay' } )
+			).toHaveAttribute( 'src', 'assets/images/icon-giropay.svg' );
 		} );
 	} );
 } );

@@ -11,7 +11,6 @@ import { BaseControl } from '@wordpress/components';
  */
 import InlineNotice from 'components/inline-notice';
 import { WoopayExpressCheckoutButton } from 'wcpay/checkout/woopay/express-button/woopay-express-checkout-button';
-import usePreferredCard from 'wcpay/checkout/woopay/express-button/use-preferred-card';
 import {
 	usePaymentRequestButtonSize,
 	usePaymentRequestButtonTheme,
@@ -23,6 +22,7 @@ import {
 } from 'wcpay/data/settings';
 import LazyAmazonPayPreview from 'wcpay/express-checkout/block-buttons/components/lazy-amazon-pay-preview';
 import StripeButtonsPreview from './stripe-buttons-preview';
+import './payment-request-button-preview.scss';
 
 const buttonSizeToPxMap = {
 	small: 40,
@@ -36,27 +36,22 @@ const WooPayButtonPreview = ( {
 	buttonType,
 	theme,
 	radius,
-} ) => {
-	const preferredCard = usePreferredCard();
-
-	return (
-		<WoopayExpressCheckoutButton
-			isPreview={ true }
-			buttonSettings={ {
-				type: buttonType,
-				text: 'Buy',
-				theme: theme,
-				height: `${ buttonHeight }px`,
-				size,
-			} }
-			buttonAttributes={ {
-				height: buttonHeight,
-				borderRadius: radius,
-			} }
-			preferredCard={ preferredCard }
-		/>
-	);
-};
+} ) => (
+	<WoopayExpressCheckoutButton
+		isPreview={ true }
+		buttonSettings={ {
+			type: buttonType,
+			text: 'Buy',
+			theme: theme,
+			height: `${ buttonHeight }px`,
+			size,
+		} }
+		buttonAttributes={ {
+			height: buttonHeight,
+			borderRadius: radius,
+		} }
+	/>
+);
 
 const PreviewRequirementsNotice = () => (
 	<InlineNotice icon status="info" isDismissible={ false }>
