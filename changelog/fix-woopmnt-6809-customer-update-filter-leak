@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop the customer details update that runs at the end of a checkout request from forcing the test or live mode and the WooPay customer email on code that runs after it.
