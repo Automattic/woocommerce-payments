@@ -374,15 +374,16 @@ describe( 'FraudRules', () => {
 			'/wp-admin/admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Ffraud-protection'
 		);
 		const isSavingEntityRecord = jest.fn( () => true );
+		const record = {
+			advanced_fraud_protection_settings: [],
+			current_protection_level: 'basic',
+			decline_on_avs_failure: false,
+		};
 		const registry = createRegistry();
 		registry.registerStore( 'core', {
 			reducer: () => ( {} ),
 			selectors: {
-				getEntityRecord: () => ( {
-					advanced_fraud_protection_settings: [],
-					current_protection_level: 'basic',
-					decline_on_avs_failure: false,
-				} ),
+				getEntityRecord: () => record,
 				isSavingEntityRecord,
 			},
 		} );

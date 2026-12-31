@@ -168,11 +168,13 @@ describe( 'StoreLogoControl', () => {
 			{ type: 'woopay-store-logo' }
 		);
 
-		screen
-			.getByRole( 'button', {
-				name: 'Cancel upload of \u2068new-logo.png\u2069',
-			} )
-			.focus();
+		act( () =>
+			screen
+				.getByRole( 'button', {
+					name: 'Cancel upload of \u2068new-logo.png\u2069',
+				} )
+				.focus()
+		);
 
 		await settleUpload( 0, {
 			id: newLogoId,
