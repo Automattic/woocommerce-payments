@@ -21,6 +21,8 @@ defined( 'ABSPATH' ) || exit;
  */
 class WooPay_Order_Status_Sync {
 	const WCPAY_WEBHOOK_WOOPAY_ORDER_STATUS_CHANGED = 'wcpay_webhook_platform_checkout_order_status_changed';
+	const REGISTRATION_PAUSED_TRANSIENT             = 'wcpay_woopay_webhook_registration_paused';
+	const REGISTRATION_FAILURES_TRANSIENT           = 'wcpay_woopay_webhook_registration_failures';
 
 	/**
 	 * WC_Payments_Account instance to get information about the account
@@ -82,6 +84,10 @@ class WooPay_Order_Status_Sync {
 			return;
 		}
 
+		if ( get_transient( self::REGISTRATION_PAUSED_TRANSIENT ) ) {
+			return;
+		}
+
 		$this->register_webhook();
 	}
 
@@ -129,8 +135,14 @@ class WooPay_Order_Status_Sync {
 
 		try {
 			$this->payments_api_client->update_woopay( [ 'webhook_secret' => $webhook->get_secret() ] );
+			delete_transient( self::REGISTRATION_FAILURES_TRANSIENT );
 		} catch ( API_Exception $e ) {
 			$webhook->delete();
+			// This runs on every admin request, so wait before trying again, longer after each failure.
+			$failures = (int) get_transient( self::REGISTRATION_FAILURES_TRANSIENT );
+			$minutes  = [ 1, 2, 4 ][ $failures ] ?? 5;
+			set_transient( self::REGISTRATION_FAILURES_TRANSIENT, $failures + 1, HOUR_IN_SECONDS );
+			set_transient( self::REGISTRATION_PAUSED_TRANSIENT, true, $minutes * MINUTE_IN_SECONDS );
 		}
 	}
 

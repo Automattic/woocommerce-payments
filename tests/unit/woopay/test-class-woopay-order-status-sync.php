@@ -6,6 +6,7 @@
  */
 
 use WCPay\Constants\Order_Status;
+use WCPay\Exceptions\API_Exception;
 use WCPay\WooPay\WooPay_Order_Status_Sync;
 use PHPUnit\Framework\MockObject\MockObject;
 
@@ -176,6 +177,50 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 		$this->assertSame( $host . '/wp-json/platform-checkout/v1/merchant-notification', $webhook->get_delivery_url() );
 		$this->assertNotSame( '', $webhook->get_secret() );
 		$this->assertSame( [ [ 'webhook_secret' => $webhook->get_secret() ] ], $updates );
+	}
+
+	/**
+	 * A failed registration leaves no webhook, so without a pause every admin request would try again.
+	 * No order updates reach WooPay until it succeeds, so the pause starts short and stays limited.
+	 */
+	public function test_failed_registration_is_retried_after_a_growing_pause() {
+		wp_set_current_user( self::BOOTSTRAP_ADMIN_ID );
+		$this->account_mock->method( 'is_stripe_account_valid' )->willReturn( true );
+		$is_refused = true;
+		$this->api_client_mock->method( 'update_woopay' )->willReturnCallback(
+			static function () use ( &$is_refused ) {
+				if ( $is_refused ) {
+					throw new API_Exception( 'Refused.', 'unauthorized', 401 );
+				}
+			}
+		);
+
+		$expirations = [];
+		$record      = static function ( $expiration, $value, $transient ) use ( &$expirations ) {
+			$expirations[ $transient ][] = $expiration;
+			return $expiration;
+		};
+		add_filter( 'expiration_of_transient_' . WooPay_Order_Status_Sync::REGISTRATION_PAUSED_TRANSIENT, $record, 10, 3 );
+		add_filter( 'expiration_of_transient_' . WooPay_Order_Status_Sync::REGISTRATION_FAILURES_TRANSIENT, $record, 10, 3 );
+
+		for ( $attempt = 0; $attempt < 5; $attempt++ ) {
+			$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
+			// The pause has not ended, so this one must not try.
+			$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
+			delete_transient( WooPay_Order_Status_Sync::REGISTRATION_PAUSED_TRANSIENT );
+		}
+
+		// A success starts over, so the next failure gets the shortest pause again.
+		$is_refused = false;
+		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
+		WooPay_Order_Status_Sync::remove_webhook();
+		$is_refused = true;
+		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
+
+		$this->assertSame( [ 60, 120, 240, 300, 300, 60 ], $expirations[ WooPay_Order_Status_Sync::REGISTRATION_PAUSED_TRANSIENT ] );
+		// The count has to outlive the longest pause, or the pause would not grow.
+		$this->assertSame( [ 3600 ], array_unique( $expirations[ WooPay_Order_Status_Sync::REGISTRATION_FAILURES_TRANSIENT ] ) );
+		$this->assertSame( [], WooPay_Order_Status_Sync::get_webhook() );
 	}
 
 	/**
