@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep a subscription's Stripe customer in sync when an admin picks another customer's saved card, so renewals no longer fail with "PaymentMethod does not belong to the Customer".
