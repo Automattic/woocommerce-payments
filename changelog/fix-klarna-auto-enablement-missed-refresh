@@ -1,0 +1,5 @@
+Significance: patch
+Type: fix
+Comment: Klarna auto-enablement is not released yet: start it after an ordinary account refresh too.
+
+
