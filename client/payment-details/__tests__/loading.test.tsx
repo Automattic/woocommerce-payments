@@ -204,7 +204,9 @@ test( 'a payment stays on the page when loading it again fails', async () => {
 
 	mockApiFetch.mockRejectedValue( { code: 'fetch_error' } );
 	act( () => {
-		dispatch( store ).invalidateResolution( 'getCharge', [ 'py_again' ] );
+		void dispatch( store ).invalidateResolution( 'getCharge', [
+			'py_again',
+		] );
 	} );
 	await waitFor( () =>
 		expect( select( store ).getChargeError( 'py_again' ) ).toEqual( {
