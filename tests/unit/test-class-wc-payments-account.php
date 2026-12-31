@@ -244,13 +244,15 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		$this->assertNotFalse( has_action( 'jetpack_site_registered', [ $this->wcpay_account, 'clear_cache' ] ), 'jetpack_site_registered action does not exist.' );
 		$this->assertNotFalse( has_action( 'jetpack_site_disconnected', [ $this->wcpay_account, 'clear_cache' ] ), 'jetpack_site_disconnected action does not exist.' );
 		$this->assertNotFalse( has_action( 'updated_option', [ $this->wcpay_account, 'possibly_update_wcpay_account_locale' ] ), 'updated_option action does not exist.' );
-		$this->assertNotFalse( has_action( 'woocommerce_woocommerce_payments_updated', [ $this->wcpay_account, 'refresh_cache' ] ), 'woocommerce_woocommerce_payments_updated action does not exist.' );
-		$this->assertSame( 11, has_action( 'init', [ $this->wcpay_account, 'maybe_refresh_cache_after_version_change' ] ), 'The version check must run after the update routine.' );
+		$this->assertNotFalse( has_action( 'woocommerce_woocommerce_payments_updated', [ $this->wcpay_account, 'schedule_version_change_sync' ] ), 'woocommerce_woocommerce_payments_updated action does not exist.' );
+		$this->assertNotFalse( has_action( 'init', [ $this->wcpay_account, 'maybe_refresh_cache_after_version_change' ] ), 'maybe_refresh_cache_after_version_change action does not exist.' );
+		$this->assertNotFalse( has_action( 'wcpay_version_change_sync', [ $this->wcpay_account, 'refresh_cache' ] ), 'refresh_cache action does not exist.' );
+		$this->assertNotFalse( has_action( 'wcpay_version_change_sync', [ $this->wcpay_account, 'store_setup_sync' ] ), 'store_setup_sync action does not exist after a version change.' );
 		$this->assertFalse( has_action( 'woocommerce_woocommerce_payments_updated', [ $this->wcpay_account, 'clear_cache' ] ), 'A plugin update must not delete the saved account data.' );
 		$this->assertNotFalse( has_action( WC_Payments_Account::STORE_SETUP_SYNC_ACTION, [ $this->wcpay_account, 'store_setup_sync' ] ), 'store_setup_sync action does not exist.' );
 	}
 
-	public function test_plugin_update_keeps_the_saved_account_data_when_the_refresh_fails() {
+	public function test_version_change_sync_keeps_the_saved_account_data_when_the_refresh_fails() {
 		$this->mock_jetpack_connection();
 		$database_cache = new Database_Cache();
 		$account        = new WC_Payments_Account( $this->mock_api_client, $database_cache, $this->mock_action_scheduler_service, $this->mock_onboarding_service, $this->mock_redirect_service );
@@ -263,7 +265,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		);
 
 		// Only this account's handlers run, so the global account instance can't write the same option.
-		remove_all_actions( 'woocommerce_woocommerce_payments_updated' );
+		remove_all_actions( WC_Payments_Account::VERSION_CHANGE_SYNC_ACTION );
 		$account->init_hooks();
 
 		$this->mock_wcpay_request( Get_Account::class )
@@ -271,7 +273,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 			->method( 'format_response' )
 			->willThrowException( new API_Exception( 'Too many requests', 'wcpay_too_many_requests', 429 ) );
 
-		do_action( 'woocommerce_woocommerce_payments_updated' );
+		do_action( WC_Payments_Account::VERSION_CHANGE_SYNC_ACTION );
 
 		$this->assertSame(
 			[
@@ -3659,17 +3661,16 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'CURRENT BUSINESS', $persisted['statement_descriptor'] ?? null );
 	}
 
-	public function test_account_data_saved_by_another_plugin_version_is_refreshed_once() {
+	public function test_account_data_saved_by_another_plugin_version_is_refreshed_once_in_the_background() {
 		$this->restore_captured_option_cache_on_tear_down();
 		$this->mock_jetpack_connection();
-		$account_data = [
-			'account_id' => 'acct_test',
-			'is_live'    => true,
-		];
 		update_option(
 			Database_Cache::ACCOUNT_KEY,
 			[
-				'data'    => $account_data,
+				'data'    => [
+					'account_id' => 'acct_test',
+					'is_live'    => true,
+				],
 				'fetched' => time(),
 				'errored' => false,
 				'version' => '99.0.0',
@@ -3677,10 +3678,13 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		);
 		$account = $this->create_account_with_cache( new Database_Cache() );
 
-		$this->mock_wcpay_request( Get_Account::class, 1, null, $account_data );
-		$account->maybe_refresh_cache_after_version_change();
-
 		$this->mock_wcpay_request( Get_Account::class, 0 );
+		$this->mock_action_scheduler_service
+			->expects( $this->once() )
+			->method( 'schedule_job' )
+			->with( $this->anything(), 'wcpay_version_change_sync' );
+
+		$account->maybe_refresh_cache_after_version_change();
 		$account->maybe_refresh_cache_after_version_change();
 	}
 
@@ -3703,7 +3707,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		// The row is gone, but the object cache still serves it, so no update can replace it.
 		$wpdb->delete( $wpdb->options, [ 'option_name' => Database_Cache::ACCOUNT_KEY ] );
 
-		$this->mock_wcpay_request( Get_Account::class, 0 );
+		$this->mock_action_scheduler_service->expects( $this->never() )->method( 'schedule_job' );
 		$this->create_account_with_cache( new Database_Cache() )->maybe_refresh_cache_after_version_change();
 	}
 

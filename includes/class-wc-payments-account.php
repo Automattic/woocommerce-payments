@@ -49,6 +49,8 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 
 	const STORE_SETUP_SYNC_ACTION = 'wcpay_store_setup_sync';
 
+	const VERSION_CHANGE_SYNC_ACTION = 'wcpay_version_change_sync';
+
 	/**
 	 * Historic reminder timestamp.
 	 *
@@ -152,14 +154,14 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		add_action( 'jetpack_site_registered', [ $this, 'clear_cache' ] );
 		add_action( 'jetpack_site_disconnected', [ $this, 'clear_cache' ] );
 		add_action( 'updated_option', [ $this, 'possibly_update_wcpay_account_locale' ], 10, 3 );
+		// The update action doesn't fire on a downgrade, and the version check misses an update if expired account data was fetched first.
+		add_action( 'woocommerce_woocommerce_payments_updated', [ $this, 'schedule_version_change_sync' ] );
+		add_action( 'init', [ $this, 'maybe_refresh_cache_after_version_change' ] );
 		// If the fetch fails, the store keeps its saved account data and stays connected.
-		add_action( 'woocommerce_woocommerce_payments_updated', [ $this, 'refresh_cache' ] );
-		// That action doesn't fire on a downgrade. Run after it (`init`, priority 10), so an update fetches the account only once.
-		add_action( 'init', [ $this, 'maybe_refresh_cache_after_version_change' ], 11 );
+		add_action( self::VERSION_CHANGE_SYNC_ACTION, [ $this, 'refresh_cache' ] );
+		add_action( self::VERSION_CHANGE_SYNC_ACTION, [ $this, 'store_setup_sync' ] );
 		// Hook into the recurring store setup sync action and do the store setup sync.
 		add_action( self::STORE_SETUP_SYNC_ACTION, [ $this, 'store_setup_sync' ] );
-		// Also do a store setup sync when the client is updated to a new version.
-		add_action( 'woocommerce_woocommerce_payments_updated', [ $this, 'store_setup_sync' ] );
 	}
 
 	/**
@@ -177,7 +179,7 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	}
 
 	/**
-	 * Refreshes the saved account data if another plugin version saved it, as after a downgrade.
+	 * Schedules a refresh of the saved account data if another plugin version saved it, as after a downgrade.
 	 */
 	public function maybe_refresh_cache_after_version_change(): void {
 		$cache_contents = get_option( Database_Cache::ACCOUNT_KEY );
@@ -185,11 +187,20 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 			return;
 		}
 
-		// Save the version first, and fetch only if that worked. Otherwise every request would fetch the account.
+		// Save the version first, and schedule only if that worked. Otherwise every request would schedule a refresh.
 		$cache_contents['version'] = WCPAY_VERSION_NUMBER;
 		if ( update_option( Database_Cache::ACCOUNT_KEY, $cache_contents, false ) ) {
-			$this->refresh_cache();
+			$this->schedule_version_change_sync();
 		}
+	}
+
+	/**
+	 * Schedules the account refresh and the store setup sync that follow a version change.
+	 *
+	 * The page must not wait for the server: WordPress undoes an automatic update when the home page takes too long.
+	 */
+	public function schedule_version_change_sync(): void {
+		$this->action_scheduler_service->schedule_job( time(), self::VERSION_CHANGE_SYNC_ACTION );
 	}
 
 	/**
