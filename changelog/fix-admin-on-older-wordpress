@@ -1,0 +1,5 @@
+Significance: patch
+Type: fix
+Comment: Fix for an unreleased change: the payments admin loads again on WordPress older than 7.0.
+
+
