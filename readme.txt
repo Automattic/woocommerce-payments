@@ -96,7 +96,7 @@ You can read our Terms of Service and other policies [here](https://woocommerce.
 == Changelog ==
 
 = 11.3.2 - 2026-12-31 =
-
+* Update - Security update.
 
 = 11.3.1 - 2026-12-10 =
 * Fix - Fix compatibility of multi-currency tests with WooCommerce 11.3.1 and later.
