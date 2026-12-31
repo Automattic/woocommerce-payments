@@ -156,14 +156,12 @@ const getNoticeContent = (
 				<>
 					{ interpolateComponents( {
 						mixedString: sprintf(
-							/* translators: %1$s: WooPayments */
+							/* translators: %1$s: plural record type, e.g. "transactions", %2$s: WooPayments */
 							__(
-								'Viewing test %1$s. To view live %1s, disable test mode in {{settingsLink}}%2s settings{{/settingsLink}}.',
+								'Viewing test %1$s. To view live %1$s, disable test mode in {{settingsLink}}%2$s settings{{/settingsLink}}.',
 								'woocommerce-payments'
 							),
-							currentPage === 'deposits'
-								? 'payouts'
-								: currentPage,
+							pluralNounToUse[ currentPage ],
 							'WooPayments'
 						),
 						components: {
