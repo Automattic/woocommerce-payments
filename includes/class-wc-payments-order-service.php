@@ -3280,7 +3280,7 @@ class WC_Payments_Order_Service {
 	 *
 	 * @return bool
 	 */
-	private function is_intent_created_for_order( $intent, WC_Order $order ): bool {
+	public function is_intent_created_for_order( $intent, WC_Order $order ): bool {
 		$metadata = $intent->get_metadata();
 		$order_id = $order->get_id();
 
