@@ -41,7 +41,13 @@ class RefundServiceTest extends WCPAY_UnitTestCase {
 	 */
 	public function test_refund_charge_sends_processor_request( array $options, ?int $amount, ?string $reason, ?string $fixed_key ): void {
 		$sent = [];
-		$this->capture_refund_requests( $sent, [ 'id' => 're_ability' ] );
+		$this->capture_refund_requests(
+			$sent,
+			[
+				'id'             => 're_ability',
+				'payment_intent' => [ 'id' => 'pi_ability' ],
+			]
+		);
 
 		$result = $this->sut->refund_charge( 'ch_ability', ...$options );
 
@@ -73,8 +79,13 @@ class RefundServiceTest extends WCPAY_UnitTestCase {
 			$this->assertSame( $fixed_key, $key );
 		}
 
-		$this->assertNotInstanceOf( WP_Error::class, $result );
-		$this->assertSame( 're_ability', $result['id'] );
+		$this->assertSame(
+			[
+				'id'             => 're_ability',
+				'payment_intent' => 'pi_ability',
+			],
+			$result
+		);
 	}
 
 	/**
