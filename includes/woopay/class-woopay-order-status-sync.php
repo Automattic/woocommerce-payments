@@ -53,6 +53,7 @@ class WooPay_Order_Status_Sync {
 	 */
 	public function init_hooks() {
 		add_filter( 'woocommerce_webhook_topic_hooks', [ __CLASS__, 'add_topics' ], 20, 1 );
+		add_filter( 'woocommerce_webhook_hooks', [ __CLASS__, 'set_webhook_hooks' ], 10, 2 );
 		add_filter( 'woocommerce_webhook_payload', [ __CLASS__, 'create_payload' ], 10, 4 );
 		add_filter( 'woocommerce_valid_webhook_resources', [ __CLASS__, 'add_resource' ], 10, 1 );
 		add_filter( 'woocommerce_valid_webhook_events', [ __CLASS__, 'add_event' ], 10, 1 );
@@ -143,6 +144,25 @@ class WooPay_Order_Status_Sync {
 		$topic_hooks['order.status_changed'][] = self::WCPAY_WEBHOOK_WOOPAY_ORDER_STATUS_CHANGED;
 
 		return $topic_hooks;
+	}
+
+	/**
+	 * Trigger the WooPay webhook only through our own hook, which fires only for WooPay orders.
+	 * Other plugins can replace the hooks of the topic and make it fire for every order. WooPay does not know those
+	 * orders, and WooCommerce disables the webhook after repeated failures.
+	 *
+	 * @param array   $hooks Hooks that trigger the webhook.
+	 * @param integer $id    ID of the webhook.
+	 *
+	 * @return array
+	 */
+	public static function set_webhook_hooks( $hooks, $id ) {
+		$webhook = wc_get_webhook( $id );
+		if ( ! $webhook || 0 !== strpos( $webhook->get_delivery_url(), WooPay_Utilities::get_woopay_rest_url( 'merchant-notification' ) ) ) {
+			return $hooks;
+		}
+
+		return [ self::WCPAY_WEBHOOK_WOOPAY_ORDER_STATUS_CHANGED ];
 	}
 
 	/**

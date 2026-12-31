@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep sending order status updates to WooPay on stores where another plugin, such as Zapier for WooCommerce, makes the webhook run for every order.
