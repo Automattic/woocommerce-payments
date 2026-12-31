@@ -10,6 +10,7 @@ namespace WCPay\Internal\DependencyManagement\ServiceProvider;
 use WC_Payment_Gateway_WCPay;
 use WC_Payments_Account;
 use WC_Payments_Action_Scheduler_Service;
+use WC_Payments_Order_Service;
 use WCPay\Core\Mode;
 use WCPay\Internal\DependencyManagement\AbstractServiceProvider;
 use WCPay\Internal\Logger;
@@ -25,6 +26,7 @@ use WCPay\Internal\Service\PaymentMethodCapabilityRequestService;
 use WCPay\Internal\Service\SessionService;
 use WCPay\Internal\Service\SettingsScreenService;
 use WCPay\Internal\Service\TracksRuntimeService;
+use WCPay\Internal\Service\UnpaidOrderPaymentCheckService;
 use WCPay\Internal\PluginManagement\PluginsScreen;
 use WCPay\Internal\PluginManagement\TranslationsLoader;
 
@@ -51,6 +53,7 @@ class GenericServiceProvider extends AbstractServiceProvider {
 		KlarnaAutoEnablementService::class,
 		SettingsScreenService::class,
 		TracksRuntimeService::class,
+		UnpaidOrderPaymentCheckService::class,
 	];
 
 	/**
@@ -109,6 +112,11 @@ class GenericServiceProvider extends AbstractServiceProvider {
 			->addArgument( WC_Payments_Account::class )
 			->addArgument( Mode::class )
 			->addArgument( LegacyProxy::class )
+			->addArgument( Logger::class );
+
+		$container->addShared( UnpaidOrderPaymentCheckService::class )
+			->addArgument( WC_Payment_Gateway_WCPay::class )
+			->addArgument( WC_Payments_Order_Service::class )
 			->addArgument( Logger::class );
 	}
 }

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Check the payment before WooCommerce cancels an unpaid order, so an order that was paid isn't cancelled when the store missed the payment notification.
