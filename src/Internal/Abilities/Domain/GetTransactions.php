@@ -47,19 +47,6 @@ class GetTransactions extends AbstractWCPayAbility implements AbilityDefinition 
 				'type'        => 'string',
 				'description' => 'Filter join mode (any|all).',
 			],
-			'date_before'          => [
-				'type'        => 'string',
-				'description' => 'ISO-8601 date upper bound.',
-			],
-			'date_after'           => [
-				'type'        => 'string',
-				'description' => 'ISO-8601 date lower bound.',
-			],
-			'date_between'         => [
-				'type'        => 'array',
-				'items'       => [ 'type' => 'string' ],
-				'description' => 'Two-element ISO date range [start, end].',
-			],
 			'type_is'              => [
 				'type'        => 'string',
 				'description' => 'Transaction type filter (charge|refund|dispute|adjustment|…).',
@@ -94,6 +81,7 @@ class GetTransactions extends AbstractWCPayAbility implements AbilityDefinition 
 				'default'              => (object) [],
 				'properties'           => array_merge(
 					self::get_pagination_input_properties( self::DEFAULT_PER_PAGE, self::MAX_PER_PAGE ),
+					self::get_date_filter_properties(),
 					$filter_properties
 				),
 				'additionalProperties' => false,
@@ -128,7 +116,7 @@ class GetTransactions extends AbstractWCPayAbility implements AbilityDefinition 
 	 * @return array|\WP_Error
 	 */
 	public static function execute( $input = null ) {
-		$input             = is_array( $input ) ? $input : [];
+		$input             = self::read_date_filters( $input );
 		$input['page']     = isset( $input['page'] ) ? (int) $input['page'] : 1;
 		$input['per_page'] = isset( $input['per_page'] ) ? (int) $input['per_page'] : self::DEFAULT_PER_PAGE;
 

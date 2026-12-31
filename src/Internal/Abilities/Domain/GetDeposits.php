@@ -24,6 +24,11 @@ defined( 'ABSPATH' ) || exit;
  */
 class GetDeposits extends AbstractWCPayAbility implements AbilityDefinition {
 
+	/**
+	 * A bank payout has a day and no time, stored as midnight UTC.
+	 */
+	protected const HAS_CALENDAR_DAYS = true;
+
 	private const DEFAULT_PER_PAGE = 25;
 	private const MAX_PER_PAGE     = 100;
 
@@ -45,12 +50,6 @@ class GetDeposits extends AbstractWCPayAbility implements AbilityDefinition {
 		$filter_properties = [
 			'match'             => [ 'type' => 'string' ],
 			'store_currency_is' => [ 'type' => 'string' ],
-			'date_before'       => [ 'type' => 'string' ],
-			'date_after'        => [ 'type' => 'string' ],
-			'date_between'      => [
-				'type'  => 'array',
-				'items' => [ 'type' => 'string' ],
-			],
 			'status_is'         => [
 				'type'        => 'string',
 				'description' => 'Payout status (paid|pending|in_transit|canceled|failed).',
@@ -72,6 +71,7 @@ class GetDeposits extends AbstractWCPayAbility implements AbilityDefinition {
 				'default'              => (object) [],
 				'properties'           => array_merge(
 					self::get_pagination_input_properties( self::DEFAULT_PER_PAGE, self::MAX_PER_PAGE ),
+					self::get_date_filter_properties(),
 					$filter_properties
 				),
 				'additionalProperties' => false,
@@ -106,7 +106,7 @@ class GetDeposits extends AbstractWCPayAbility implements AbilityDefinition {
 	 * @return array|\WP_Error
 	 */
 	public static function execute( $input = null ) {
-		$input             = is_array( $input ) ? $input : [];
+		$input             = self::read_date_filters( $input );
 		$input['page']     = isset( $input['page'] ) ? (int) $input['page'] : 1;
 		$input['per_page'] = isset( $input['per_page'] ) ? (int) $input['per_page'] : self::DEFAULT_PER_PAGE;
 

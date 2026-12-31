@@ -7,6 +7,8 @@
 
 namespace WCPay\Internal\Abilities\Domain;
 
+use WCPay\Core\Server\Request\Request_Utils;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -15,6 +17,11 @@ defined( 'ABSPATH' ) || exit;
  * @internal Plugin-internal base for classes in this Domain namespace.
  */
 abstract class AbstractWCPayAbility {
+
+	/**
+	 * Whether the dates that the ability filters by are calendar days in UTC, as those of payouts, and not times in the life of the store.
+	 */
+	protected const HAS_CALENDAR_DAYS = false;
 
 	/**
 	 * Build a paginated collection-output schema.
@@ -79,6 +86,98 @@ abstract class AbstractWCPayAbility {
 				'description' => __( 'Maximum number of items per page.', 'woocommerce-payments' ),
 			],
 		];
+	}
+
+	/**
+	 * Build the date filter input properties for inclusion in an ability's
+	 * `input_schema['properties']` array. `read_date_filters()` reads them.
+	 *
+	 * @return array
+	 */
+	protected static function get_date_filter_properties(): array {
+		$day     = static::HAS_CALENDAR_DAYS
+			? __( 'A day (YYYY-MM-DD) counts whole and is a calendar day in UTC, as the date of a payout is.', 'woocommerce-payments' )
+			: __( 'A day (YYYY-MM-DD) counts whole and is a day in the store\'s timezone.', 'woocommerce-payments' );
+		$formats = ' ' . $day . ' ' . __( 'A date with a time (YYYY-MM-DD HH:MM:SS, or ISO 8601 with seconds, such as 2026-12-27T10:00:00+02:00) is in UTC unless it names an offset.', 'woocommerce-payments' );
+
+		return [
+			'date_before'  => [
+				'type'        => 'string',
+				'description' => __( 'Upper bound, included.', 'woocommerce-payments' ) . $formats,
+			],
+			'date_after'   => [
+				'type'        => 'string',
+				'description' => __( 'Lower bound, included.', 'woocommerce-payments' ) . $formats,
+			],
+			'date_between' => [
+				'type'        => 'array',
+				'items'       => [ 'type' => 'string' ],
+				'description' => __( 'Two-element range [start, end], both included.', 'woocommerce-payments' ) . $formats,
+			],
+		];
+	}
+
+	/**
+	 * Write the date filters as the REST routes take them, `Y-m-d H:i:s` in UTC.
+	 *
+	 * Without this, a day is refused or counts as its midnight, which leaves out the last day.
+	 *
+	 * @param mixed $input Input of the ability.
+	 * @return array
+	 */
+	protected static function read_date_filters( $input ): array {
+		$input = is_array( $input ) ? $input : [];
+
+		if ( isset( $input['date_after'] ) ) {
+			$input['date_after'] = self::read_date( $input['date_after'], false );
+		}
+
+		if ( isset( $input['date_before'] ) ) {
+			$input['date_before'] = self::read_date( $input['date_before'], true );
+		}
+
+		if ( isset( $input['date_between'] ) && is_array( $input['date_between'] ) && 2 === count( $input['date_between'] ) ) {
+			[ $start, $end ] = array_values( $input['date_between'] );
+			$range           = [ self::read_date( $start, false ), self::read_date( $end, true ) ];
+
+			// The server takes a range the wrong way round, but its days have to be completed in their order.
+			$input['date_between'] = $range[0] <= $range[1] ? $range : [ self::read_date( $end, false ), self::read_date( $start, true ) ];
+		}
+
+		return $input;
+	}
+
+	/**
+	 * Write a bound of a date filter as `Y-m-d H:i:s` in UTC. What has none of the documented forms is returned unchanged.
+	 *
+	 * @param mixed $date           Date as the caller wrote it.
+	 * @param bool  $is_upper_bound Whether a day counts to its last second, and not from its first.
+	 * @return mixed
+	 */
+	private static function read_date( $date, bool $is_upper_bound ) {
+		if (
+			! is_string( $date )
+			|| ! preg_match( '/\A(\d{4})-(\d{2})-(\d{2})(.+)?\z/', $date, $parts )
+			|| ! checkdate( (int) $parts[2], (int) $parts[3], (int) $parts[1] )
+		) {
+			return $date;
+		}
+
+		if ( isset( $parts[4] ) ) {
+			return rest_get_date_with_gmt( $date, true )[1] ?? $date;
+		}
+
+		$bound = $date . ( $is_upper_bound ? ' 23:59:59' : ' 00:00:00' );
+		if ( static::HAS_CALENDAR_DAYS ) {
+			return $bound;
+		}
+
+		try {
+			return Request_Utils::format_transaction_date_by_timezone( $bound, 'UTC', $is_upper_bound );
+		} catch ( \Exception $e ) {
+			// December 31, 9999, the end of an open range, has no next day to reckon with.
+			return $bound;
+		}
 	}
 
 	/**
