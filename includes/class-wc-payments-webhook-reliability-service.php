@@ -67,9 +67,11 @@ class WC_Payments_Webhook_Reliability_Service {
 	 * @return void
 	 */
 	public function init_hooks() {
-		// Note: Sometimes the `woocommerce_payments_account_refreshed` hook is ran before ActionScheduler is initialized.
-		// In that case, we will not be able to schedule jobs. We will just ignore it.
 		add_action( 'woocommerce_payments_account_refreshed', [ $this, 'maybe_schedule_fetch_events' ] );
+		// Expired account data is usually refreshed while the gateways are built, which happens before this service starts.
+		if ( did_action( 'woocommerce_payments_account_refreshed' ) ) {
+			$this->maybe_schedule_fetch_events( WC_Payments::get_account_service()->get_cached_account_data() );
+		}
 		add_action( self::WEBHOOK_FETCH_EVENTS_ACTION, [ $this, 'fetch_events_and_schedule_processing_jobs' ] );
 		add_action( self::WEBHOOK_PROCESS_EVENT_ACTION, [ $this, 'process_event' ] );
 	}
@@ -164,7 +166,7 @@ class WC_Payments_Webhook_Reliability_Service {
 	/**
 	 * Schedule a job to fetch failed events.
 	 *
-	 * We will bail if this is called too early and ActionScheduler is not initialized.
+	 * Before WooCommerce 7.9, a call made before Action Scheduler is ready schedules nothing.
 	 *
 	 * @return void
 	 */

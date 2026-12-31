@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Payment events the store missed are now picked up at the next account data refresh, so paid orders don't stay unpaid.
