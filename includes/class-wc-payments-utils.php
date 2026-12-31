@@ -510,7 +510,8 @@ class WC_Payments_Utils {
 		// Map Order # and Subscription # terms to the actual charge IDs to be used in the server.
 		$terms = [];
 		foreach ( $search as $term ) {
-			$charge_ids = self::get_charge_ids_from_search_term( $term );
+			// An order without a charge gives an empty ID, and an empty text matches nearly every transaction.
+			$charge_ids = array_filter( self::get_charge_ids_from_search_term( $term ) );
 			if ( ! empty( $charge_ids ) ) {
 				foreach ( $charge_ids as $charge_id ) {
 					$terms[] = $charge_id;
