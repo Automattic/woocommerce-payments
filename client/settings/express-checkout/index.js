@@ -18,33 +18,29 @@ import AmazonPayExpressCheckoutItem from './amazon-pay-item';
 import WCPaySettingsContext from '../wcpay-settings-context';
 import { useGetAvailablePaymentMethodIds } from 'wcpay/data/settings';
 
-export const ExpressCheckoutControl = () => {
+const ExpressCheckout = () => {
 	const {
 		featureFlags: { amazonPay: isAmazonPayEligible },
 	} = useContext( WCPaySettingsContext );
 	const availablePaymentMethodIds = useGetAvailablePaymentMethodIds();
 
 	return (
-		<div className="express-checkouts">
-			<ul className="express-checkouts-list">
-				<WooPayExpressCheckoutItem />
-				<AppleGooglePayExpressCheckoutItem />
-				<LinkExpressCheckoutItem />
-				{ isAmazonPayEligible &&
-					availablePaymentMethodIds.includes( 'amazon_pay' ) && (
-						<AmazonPayExpressCheckoutItem />
-					) }
-			</ul>
-		</div>
+		<Card className="express-checkouts">
+			<CardBody size={ 0 }>
+				<div className="express-checkouts">
+					<ul className="express-checkouts-list">
+						<WooPayExpressCheckoutItem />
+						<AppleGooglePayExpressCheckoutItem />
+						<LinkExpressCheckoutItem />
+						{ isAmazonPayEligible &&
+							availablePaymentMethodIds.includes(
+								'amazon_pay'
+							) && <AmazonPayExpressCheckoutItem /> }
+					</ul>
+				</div>
+			</CardBody>
+		</Card>
 	);
 };
-
-const ExpressCheckout = () => (
-	<Card className="express-checkouts">
-		<CardBody size={ 0 }>
-			<ExpressCheckoutControl />
-		</CardBody>
-	</Card>
-);
 
 export default ExpressCheckout;

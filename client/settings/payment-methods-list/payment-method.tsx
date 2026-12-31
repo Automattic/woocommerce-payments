@@ -14,8 +14,6 @@ import { FeeStructure } from 'wcpay/types/fees';
 import {
 	formatMethodFeesDescription,
 	formatMethodFeesTooltip,
-	getDiscountBadgeText,
-	getDiscountTooltipText,
 } from 'wcpay/utils/account-fees';
 import WCPaySettingsContext from '../wcpay-settings-context';
 import { PmPromotion } from 'wcpay/data/pm-promotions/types';
@@ -36,23 +34,21 @@ import Cartebancaire from 'assets/images/cards/cartes_bancaires.svg?asset';
 import UnionPay from 'assets/images/cards/unionpay.svg?asset';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
 import usePaymentMethodAvailability from './use-payment-method-availability';
-import PaymentMethodFeesContext from './payment-method-fees-context';
+import {
+	getPaymentMethodBadgeContent,
+	handlePaymentMethodToggle,
+} from './payment-method-data';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { usePmPromotions } from 'wcpay/data/pm-promotions';
 import { useEnabledPaymentMethodIds } from 'wcpay/data/settings';
-import PaymentMethodItem, {
-	PaymentMethodItemToggleContext,
-} from 'wcpay/components/payment-method-item';
+import PaymentMethodItem from 'wcpay/components/payment-method-item';
 import KlarnaAutoEnablementMethodNotice from 'promotions/klarna-auto-enablement/method-notice';
-import { dismissKlarnaAutoEnablementNotices } from 'promotions/klarna-auto-enablement/hooks';
 
 interface PaymentMethodProps {
 	id: string;
 	label: string;
 	// eslint-disable-next-line @typescript-eslint/naming-convention
 	Icon: () => JSX.Element | null;
-	// eslint-disable-next-line @typescript-eslint/naming-convention
-	SquareIcon?: () => JSX.Element | null;
 	description: string;
 	onCheckClick: ( id: string ) => void;
 	onUncheckClick: ( id: string ) => void;
@@ -72,48 +68,22 @@ const PaymentMethodLabel = ( {
 	badgePromotion?: PmPromotion;
 } ): React.ReactElement => {
 	const { chip, chipType = 'warning' } = usePaymentMethodAvailability( id );
-
-	const discountFee = accountFees?.[ id ]?.discount?.[ 0 ];
-	const hasDiscount = discountFee?.discount;
-
-	// Show badge for either: active discount fee OR badge-type promotion.
-	const showPromotionalBadge = hasDiscount || badgePromotion;
-
-	// Determine badge content based on source.
-	const getBadgeContent = () => {
-		if ( hasDiscount ) {
-			return {
-				message: getDiscountBadgeText( discountFee ),
-				tooltip: getDiscountTooltipText( discountFee ),
-				tooltipLabel: __( 'Discount details', 'woocommerce-payments' ),
-			};
-		}
-		if ( badgePromotion ) {
-			return {
-				message: badgePromotion.title,
-				tooltip: badgePromotion.description,
-				tooltipLabel: __( 'Promotion details', 'woocommerce-payments' ),
-				tcUrl: badgePromotion.tc_url,
-				tcLabel: badgePromotion.tc_label,
-				type: badgePromotion.badge_type,
-			};
-		}
-		return null;
-	};
-
-	const badgeContent = getBadgeContent();
-	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
+	const badgeContent = getPaymentMethodBadgeContent(
+		id,
+		accountFees,
+		badgePromotion
+	);
 
 	return (
 		<>
 			{ label }
-			{ PAYMENT_METHOD_IDS.CARD === id && ! isSettingsScreen && (
+			{ PAYMENT_METHOD_IDS.CARD === id && (
 				<span className="payment-method__required-label">
 					{ '(' + __( 'Required', 'woocommerce-payments' ) + ')' }
 				</span>
 			) }
 			{ chip && <Chip message={ chip } type={ chipType } /> }
-			{ showPromotionalBadge && badgeContent && (
+			{ badgeContent && (
 				<PromotionalBadge
 					message={ badgeContent.message }
 					tooltip={ badgeContent.tooltip }
@@ -143,7 +113,6 @@ const PaymentMethod = ( {
 	id,
 	label,
 	Icon = () => null,
-	SquareIcon,
 	description,
 	onCheckClick,
 	onUncheckClick,
@@ -157,8 +126,6 @@ const PaymentMethod = ( {
 		noticeType = 'warning' as const,
 	} = usePaymentMethodAvailability( id );
 	const [ enabledMethodIds ] = useEnabledPaymentMethodIds();
-	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
-	const renderFees = useContext( PaymentMethodFeesContext );
 
 	const { accountFees }: { accountFees?: Record< string, FeeStructure > } =
 		useContext( WCPaySettingsContext );
@@ -176,22 +143,14 @@ const PaymentMethod = ( {
 	} = useContext( DuplicatedPaymentMethodsContext );
 	const isDuplicate = Object.keys( duplicates ).includes( id );
 
-	const handleChange = ( newStatus: boolean ) => {
-		// If the payment method control is locked, reject any changes.
-		if ( locked ) {
-			return;
-		}
-
-		if ( newStatus ) {
-			return onCheckClick( id );
-		}
-		// Unticking Klarna shows the merchant has seen that it was turned on automatically, so it dismisses the
-		// notices for good, even if the form is never saved; whatever they choose next is their own decision.
-		if ( id === PAYMENT_METHOD_IDS.KLARNA ) {
-			dismissKlarnaAutoEnablementNotices();
-		}
-		return onUncheckClick( id );
-	};
+	const handleChange = ( newStatus: boolean ) =>
+		handlePaymentMethodToggle(
+			id,
+			newStatus,
+			locked,
+			onCheckClick,
+			onUncheckClick
+		);
 
 	return (
 		<PaymentMethodItem
@@ -207,7 +166,6 @@ const PaymentMethod = ( {
 			<PaymentMethodItem.Body>
 				<PaymentMethodItem.Subgroup
 					Icon={ Icon }
-					SquareIcon={ SquareIcon }
 					label={
 						<PaymentMethodLabel
 							label={ label }
@@ -218,7 +176,7 @@ const PaymentMethod = ( {
 					}
 				>
 					{ description }
-					{ id === PAYMENT_METHOD_IDS.CARD && ! isSettingsScreen && (
+					{ id === PAYMENT_METHOD_IDS.CARD && (
 						<div className="payment-method__supported-cards">
 							<PaymentMethodsLogos
 								paymentMethods={ cardBrands }
@@ -233,37 +191,30 @@ const PaymentMethod = ( {
 				</PaymentMethodItem.Subgroup>
 				{ accountFees && accountFees[ id ] && (
 					<PaymentMethodItem.Action className="payment-method__fees">
-						{ renderFees ? (
-							renderFees( {
-								fees: accountFees[ id ],
-								methodLabel: label,
-							} )
-						) : (
-							<HoverTooltip
-								maxWidth={ '300px' }
-								content={ formatMethodFeesTooltip(
-									accountFees[ id ]
+						<HoverTooltip
+							maxWidth={ '300px' }
+							content={ formatMethodFeesTooltip(
+								accountFees[ id ]
+							) }
+						>
+							<Pill
+								aria-label={ sprintf(
+									__(
+										'Base transaction fees: %s',
+										'woocommerce-payments'
+									),
+									formatMethodFeesDescription(
+										accountFees[ id ]
+									)
 								) }
 							>
-								<Pill
-									aria-label={ sprintf(
-										__(
-											'Base transaction fees: %s',
-											'woocommerce-payments'
-										),
-										formatMethodFeesDescription(
-											accountFees[ id ]
-										)
+								<span>
+									{ formatMethodFeesDescription(
+										accountFees[ id ]
 									) }
-								>
-									<span>
-										{ formatMethodFeesDescription(
-											accountFees[ id ]
-										) }
-									</span>
-								</Pill>
-							</HoverTooltip>
-						) }
+								</span>
+							</Pill>
+						</HoverTooltip>
 					</PaymentMethodItem.Action>
 				) }
 			</PaymentMethodItem.Body>

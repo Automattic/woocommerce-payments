@@ -4,55 +4,41 @@
  */
 import React from 'react';
 import { ExternalLink } from '@wordpress/components';
-import { __ } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
  */
 import { Card } from 'wcpay/components/card';
 import PaymentMethodsList from '../payment-methods-list';
+import {
+	filterBuyNowPayLaterMethodIds,
+	getPaymentMethodsSectionCopy,
+} from '../payment-methods-list/payment-method-data';
 import SettingsSection from '../settings-section';
 import LoadableSettingsSection from '../loadable-settings-section';
 import ErrorBoundary from '../../components/error-boundary';
 import { useGetAvailablePaymentMethodIds } from 'wcpay/data/settings';
-import methodsConfiguration from 'wcpay/payment-methods-map';
 import CardBody from 'wcpay/settings/card-body';
 
-export const BuyNowPayLaterMethodsDescription = () => (
-	<>
-		<h2>{ __( 'Buy now, pay later', 'woocommerce-payments' ) }</h2>
-		<p>
-			{ __(
-				'Boost sales by offering customers additional buying power and flexible payment options.',
-				'woocommerce-payments'
-			) }
-		</p>
+export const BuyNowPayLaterMethodsDescription = () => {
+	const copy = getPaymentMethodsSectionCopy();
 
-		<ExternalLink href="https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/">
-			{ __( 'Learn more', 'woocommerce-payments' ) }
-		</ExternalLink>
-	</>
-);
-
-export const useBuyNowPayLaterMethodIds = () =>
-	useGetAvailablePaymentMethodIds().filter(
-		( id ) => methodsConfiguration[ id ]?.allows_pay_later
-	);
-
-export const BuyNowPayLaterControl = ( { methodIds } ) => {
 	return (
-		<LoadableSettingsSection numLines={ 30 }>
-			<ErrorBoundary>
-				<div className="payment-methods">
-					<PaymentMethodsList methodIds={ methodIds } />
-				</div>
-			</ErrorBoundary>
-		</LoadableSettingsSection>
+		<>
+			<h2>{ copy.buyNowPayLaterTitle }</h2>
+			<p>{ copy.buyNowPayLaterDescription }</p>
+
+			<ExternalLink href={ copy.buyNowPayLaterDocsUrl }>
+				{ copy.learnMoreLabel }
+			</ExternalLink>
+		</>
 	);
 };
 
 const BuyNowPayLaterSection = () => {
-	const methodIds = useBuyNowPayLaterMethodIds();
+	const methodIds = filterBuyNowPayLaterMethodIds(
+		useGetAvailablePaymentMethodIds()
+	);
 	if ( methodIds.length === 0 ) {
 		return null;
 	}
@@ -64,7 +50,13 @@ const BuyNowPayLaterSection = () => {
 		>
 			<Card className="payment-methods">
 				<CardBody size={ null }>
-					<BuyNowPayLaterControl methodIds={ methodIds } />
+					<LoadableSettingsSection numLines={ 30 }>
+						<ErrorBoundary>
+							<div className="payment-methods">
+								<PaymentMethodsList methodIds={ methodIds } />
+							</div>
+						</ErrorBoundary>
+					</LoadableSettingsSection>
 				</CardBody>
 			</Card>
 		</SettingsSection>

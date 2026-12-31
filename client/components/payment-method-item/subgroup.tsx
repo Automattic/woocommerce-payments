@@ -2,47 +2,37 @@
  * External dependencies
  */
 import clsx from 'clsx';
-import React, { useContext } from 'react';
+import React from 'react';
 
 /**
  * Internal dependencies
  */
-import PaymentMethodItemToggleContext from './toggle-context';
 import type { PaymentMethodItemSubgroupProps } from './types';
 
 const PaymentMethodItemSubgroup: React.FC<
 	PaymentMethodItemSubgroupProps
-> = ( { Icon, SquareIcon, label, children, className } ) => {
-	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
-	const useSquareIcon = isSettingsScreen && Boolean( SquareIcon );
-
-	return (
-		<div className={ clsx( 'payment-method-item__subgroup', className ) }>
-			{ ( useSquareIcon || Icon ) && (
-				<div className="payment-method-item__icon">
-					{ useSquareIcon && SquareIcon ? (
-						<SquareIcon />
-					) : (
-						Icon && <Icon />
-					) }
-				</div>
-			) }
-			<div className="payment-method-item__label payment-method-item__label--mobile">
+> = ( { Icon, label, children, className } ) => (
+	<div className={ clsx( 'payment-method-item__subgroup', className ) }>
+		{ Icon && (
+			<div className="payment-method-item__icon">
+				<Icon />
+			</div>
+		) }
+		<div className="payment-method-item__label payment-method-item__label--mobile">
+			{ label }
+		</div>
+		<div className="payment-method-item__label-container">
+			<div className="payment-method-item__label payment-method-item__label--desktop">
 				{ label }
 			</div>
-			<div className="payment-method-item__label-container">
-				<div className="payment-method-item__label payment-method-item__label--desktop">
-					{ label }
+			{ children && (
+				<div className="payment-method-item__description">
+					{ children }
 				</div>
-				{ children && (
-					<div className="payment-method-item__description">
-						{ children }
-					</div>
-				) }
-			</div>
+			) }
 		</div>
-	);
-};
+	</div>
+);
 
 PaymentMethodItemSubgroup.displayName = 'PaymentMethodItemSubgroup';
 
