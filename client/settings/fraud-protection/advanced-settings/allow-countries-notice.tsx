@@ -1,42 +1,14 @@
 /**
  * External dependencies
  */
-
 import React, { useContext } from 'react';
-import { __ } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
  */
 import FraudPreventionSettingsContext from './context';
 import FraudProtectionRuleCardNotice from './rule-card-notice';
-import { getSettingCountries, getSupportedCountriesType } from './utils';
-import { decodeEntities } from '@wordpress/html-entities';
-
-const getNoticeText = ( filterType: string, blocking: boolean ) => {
-	if ( filterType === 'all_except' ) {
-		return blocking
-			? __(
-					'Orders from the following countries will be blocked by the filter: ',
-					'woocommerce-payments'
-				)
-			: __(
-					'Orders from the following countries will be screened by the filter: ',
-					'woocommerce-payments'
-				);
-	} else if ( filterType === 'specific' ) {
-		return blocking
-			? __(
-					'Orders from outside of the following countries will be blocked by the filter: ',
-					'woocommerce-payments'
-				)
-			: __(
-					'Orders from outside of the following countries will be screened by the filter: ',
-					'woocommerce-payments'
-				);
-	}
-	return null;
-};
+import { getAllowedCountriesNoticeData } from './rule-data';
 
 interface AllowedCountriesNoticeProps {
 	setting: string;
@@ -49,24 +21,13 @@ const AllowedCountriesNotice: React.FC< AllowedCountriesNoticeProps > = ( {
 		FraudPreventionSettingsContext
 	);
 	const isBlocking = protectionSettingsUI[ setting ]?.block ?? false;
-
-	const supportedCountriesType = getSupportedCountriesType();
-	const settingCountries = getSettingCountries();
+	const { prefix, countryNames } =
+		getAllowedCountriesNoticeData( isBlocking );
 
 	return (
 		<FraudProtectionRuleCardNotice type="info">
-			{ getNoticeText( supportedCountriesType, isBlocking ) }
-			<strong>
-				{ decodeEntities(
-					settingCountries
-						.map(
-							( countryCode ) =>
-								wcSettings.countries[ countryCode ] ?? false
-						)
-						.filter( ( element ) => element )
-						.join( ', ' )
-				) }
-			</strong>
+			{ prefix }
+			<strong>{ countryNames }</strong>
 		</FraudProtectionRuleCardNotice>
 	);
 };

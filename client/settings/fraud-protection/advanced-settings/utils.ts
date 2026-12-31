@@ -1,6 +1,12 @@
 /**
  * External dependencies
  */
+import type { Dispatch, SetStateAction } from 'react';
+import { __ } from '@wordpress/i18n';
+
+/**
+ * Internal dependencies
+ */
 import {
 	avsSupportedCountries,
 	CheckOperators,
@@ -10,7 +16,10 @@ import {
 } from './constants';
 import {
 	ProtectionSettingsUI,
+	FraudPreventionOrderItemsThresholdSetting,
+	FraudPreventionPurchasePriceThresholdSetting,
 	FraudPreventionSetting,
+	FraudPreventionSettings,
 	FraudProtectionRule,
 	FraudProtectionSettingsSingleCheck,
 	FraudProtectionSettingsCheck,
@@ -398,4 +407,112 @@ export const syncAvsFailureFlag = ( settings: FraudProtectionRule[] ): void => {
 				( setting ) => setting.key === Rules.RULE_AVS_VERIFICATION
 			);
 	}
+};
+
+export const getPurchasePriceThresholdState = (
+	settingUI: FraudPreventionPurchasePriceThresholdSetting | undefined
+) => {
+	const minAmount = parseFloat( settingUI?.min_amount + '' );
+	const maxAmount = parseFloat( settingUI?.max_amount + '' );
+	const areInputsEmpty = ! minAmount && ! maxAmount;
+	const isMinGreaterThanMax =
+		Boolean( minAmount ) && Boolean( maxAmount ) && minAmount > maxAmount;
+
+	return {
+		minAmount,
+		maxAmount,
+		areInputsEmpty,
+		isMinGreaterThanMax,
+	};
+};
+
+export const getOrderItemsThresholdState = (
+	settingUI: FraudPreventionOrderItemsThresholdSetting | undefined
+) => {
+	const minItems = parseInt( settingUI?.min_items + '', 10 );
+	const maxItems = parseInt( settingUI?.max_items + '', 10 );
+	const minItemsCount = Number.isNaN( minItems ) ? '' : minItems;
+	const maxItemsCount = Number.isNaN( maxItems ) ? '' : maxItems;
+	const isItemRangeEmpty = ! minItems && ! maxItems;
+	const isMinGreaterThanMax =
+		! Number.isNaN( minItems ) &&
+		! Number.isNaN( maxItems ) &&
+		minItems > maxItems;
+
+	return {
+		minItemsCount,
+		maxItemsCount,
+		isItemRangeEmpty,
+		isMinGreaterThanMax,
+	};
+};
+
+export const getPurchasePriceThresholdError = (
+	setting: FraudPreventionSettings | undefined
+): string | null => {
+	if ( ! setting?.enabled || ! isPurchasePriceThresholdSetting( setting ) ) {
+		return null;
+	}
+	const { areInputsEmpty, isMinGreaterThanMax } =
+		getPurchasePriceThresholdState( setting );
+	if ( areInputsEmpty ) {
+		return __(
+			'A price range must be set for the "Purchase Price threshold" filter.',
+			'woocommerce-payments'
+		);
+	}
+	if ( isMinGreaterThanMax ) {
+		return __(
+			'Maximum purchase price must be greater than the minimum purchase price.',
+			'woocommerce-payments'
+		);
+	}
+	return null;
+};
+
+export const getOrderItemsThresholdError = (
+	setting: FraudPreventionSettings | undefined
+): string | null => {
+	if ( ! setting?.enabled || ! isOrderItemsThresholdSetting( setting ) ) {
+		return null;
+	}
+	const { isItemRangeEmpty, isMinGreaterThanMax } =
+		getOrderItemsThresholdState( setting );
+	if ( isItemRangeEmpty ) {
+		return __(
+			'An item range must be set for the "Order Item Threshold" filter.',
+			'woocommerce-payments'
+		);
+	}
+	if ( isMinGreaterThanMax ) {
+		return __(
+			'Maximum item count must be greater than the minimum item count on the "Order Item Threshold" rule.',
+			'woocommerce-payments'
+		);
+	}
+	return null;
+};
+
+export const PurchasePriceThresholdValidation = (
+	setting: FraudPreventionSettings,
+	setValidationError: Dispatch< SetStateAction< string | null > >
+): boolean => {
+	const error = getPurchasePriceThresholdError( setting );
+	if ( error ) {
+		setValidationError( error );
+		return false;
+	}
+	return true;
+};
+
+export const OrderItemsThresholdValidation = (
+	setting: FraudPreventionSettings,
+	setValidationError: Dispatch< SetStateAction< string | null > >
+): boolean => {
+	const error = getOrderItemsThresholdError( setting );
+	if ( error ) {
+		setValidationError( error );
+		return false;
+	}
+	return true;
 };

@@ -10,38 +10,19 @@ import { __ } from '@wordpress/i18n';
 import './rule-toggle.scss';
 import { ToggleControl, RadioControl } from '@wordpress/components';
 import FraudPreventionSettingsContext from './context';
-import { FraudPreventionSettings } from '../interfaces';
+import {
+	filterActions,
+	getFilterAction,
+	getFilterActionOptions,
+} from './rule-data';
+
+export { filterActions };
 
 interface FraudProtectionRuleToggleProps {
 	setting: string;
 	label: string;
 	description: React.ReactNode;
 }
-
-export const filterActions = {
-	REVIEW: 'review',
-	BLOCK: 'block',
-};
-
-const radioOptions = [
-	{
-		label: __( 'Authorize and hold for review', 'woocommerce-payments' ),
-		value: filterActions.REVIEW,
-	},
-	{
-		label: __( 'Block Payment', 'woocommerce-payments' ),
-		value: filterActions.BLOCK,
-	},
-];
-
-const getFilterAction = (
-	settingUI: FraudPreventionSettings,
-	isFRTReviewFeatureActive: boolean
-) => {
-	if ( ! isFRTReviewFeatureActive ) return filterActions.BLOCK;
-
-	return settingUI.block ? filterActions.BLOCK : filterActions.REVIEW;
-};
 
 const FraudProtectionRuleToggle: React.FC<
 	React.PropsWithChildren< FraudProtectionRuleToggleProps >
@@ -52,7 +33,10 @@ const FraudProtectionRuleToggle: React.FC<
 	const { isFRTReviewFeatureActive } = wcpaySettings.featureFlags;
 
 	const settingUI = protectionSettingsUI?.[ setting ];
-	const filterAction = getFilterAction( settingUI, isFRTReviewFeatureActive );
+	const filterAction = getFilterAction(
+		settingUI,
+		Boolean( isFRTReviewFeatureActive )
+	);
 
 	const handleToggleChange = ( field: string, value: boolean ) => {
 		setProtectionSettingsUI( ( settings ) => ( {
@@ -104,7 +88,7 @@ const FraudProtectionRuleToggle: React.FC<
 							</strong>
 
 							<RadioControl
-								options={ radioOptions }
+								options={ getFilterActionOptions() }
 								selected={ filterAction }
 								onChange={ handleBlockToggleChange }
 							/>

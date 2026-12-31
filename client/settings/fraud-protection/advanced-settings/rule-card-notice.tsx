@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useContext } from 'react';
+import React from 'react';
 import NoticeOutlineIcon from 'gridicons/dist/notice-outline';
 
 /**
@@ -9,7 +9,6 @@ import NoticeOutlineIcon from 'gridicons/dist/notice-outline';
  */
 import InlineNotice from 'wcpay/components/inline-notice';
 import { TipIcon } from 'wcpay/icons';
-import RuleCardInfoNoticesContext from './rule-card-notice-context';
 
 const supportedTypes = [ 'error', 'warning', 'info' ] as const;
 
@@ -22,23 +21,16 @@ interface FraudProtectionRuleCardNoticeProps {
 const FraudProtectionRuleCardNotice: React.FC<
 	React.PropsWithChildren< FraudProtectionRuleCardNoticeProps >
 > = ( { type, children } ) => {
-	const showWarningsAsInfo = useContext( RuleCardInfoNoticesContext );
 	if ( ! supportedTypes.includes( type ) ) {
 		return null;
 	}
 
-	const isConvertedWarning = showWarningsAsInfo && type === 'warning';
-	const status = isConvertedWarning ? 'info' : type;
-	let icon: React.ReactNode | boolean = <NoticeOutlineIcon />;
-	if ( isConvertedWarning ) {
-		icon = true;
-	} else if ( type === 'info' ) {
-		icon = <TipIcon />;
-	}
+	// If the type is info, we want to use the info icon, otherwise, the default icon for these notices is the (!) icon.
+	const icon = type === 'info' ? <TipIcon /> : <NoticeOutlineIcon />;
 
 	return (
 		<InlineNotice
-			status={ status }
+			status={ type }
 			icon={ icon }
 			children={ children }
 			isDismissible={ false }

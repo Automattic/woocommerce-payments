@@ -2,6 +2,7 @@
  * External dependencies
  */
 import React from 'react';
+import { ExternalLink } from '@wordpress/components';
 
 /**
  * Internal dependencies
@@ -9,6 +10,16 @@ import React from 'react';
 import { Card } from 'wcpay/components/card';
 import './rule-card.scss';
 import CardBody from '../../card-body';
+import type { LinkRenderer } from './rule-data';
+
+export const renderClassicLink: LinkRenderer = ( href, external ) =>
+	external ? (
+		// @ts-expect-error: children is provided when interpolating the component
+		<ExternalLink href={ href } />
+	) : (
+		// eslint-disable-next-line jsx-a11y/anchor-has-content
+		<a href={ href } />
+	);
 
 interface FraudProtectionRuleCardProps {
 	title: string;
