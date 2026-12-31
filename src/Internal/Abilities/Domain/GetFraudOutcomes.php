@@ -63,7 +63,7 @@ class GetFraudOutcomes extends AbstractWCPayAbility implements AbilityDefinition
 
 		return [
 			'label'               => __( 'List flagged (fraud outcome) transactions', 'woocommerce-payments' ),
-			'description'         => __( 'List transactions flagged by fraud protection for a given outcome status (e.g. block, review).', 'woocommerce-payments' ),
+			'description'         => __( 'List transactions flagged by fraud protection for a given outcome status (e.g. block, review).', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',

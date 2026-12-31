@@ -63,7 +63,7 @@ class GetDisputes extends AbstractWCPayAbility implements AbilityDefinition {
 
 		return [
 			'label'               => __( 'List disputes', 'woocommerce-payments' ),
-			'description'         => __( 'List disputes with status and date-range filters. Answers \'which disputes need response?\'.', 'woocommerce-payments' ),
+			'description'         => __( 'List disputes with status and date-range filters. Answers \'which disputes need response?\'.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',

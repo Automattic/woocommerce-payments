@@ -39,7 +39,7 @@ class GetDisputesSummary extends AbstractWCPayAbility implements AbilityDefiniti
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get disputes summary', 'woocommerce-payments' ),
-			'description'         => __( 'Return aggregate counts of disputes by status. Answers \'how many disputes are pending response right now?\'.', 'woocommerce-payments' ),
+			'description'         => __( 'Return aggregate counts of disputes by status. Answers \'how many disputes are pending response right now?\'.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',

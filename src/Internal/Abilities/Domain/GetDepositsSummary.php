@@ -45,7 +45,7 @@ class GetDepositsSummary extends AbstractWCPayAbility implements AbilityDefiniti
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get payouts summary', 'woocommerce-payments' ),
-			'description'         => __( 'Return aggregate counts and totals of payouts by status and currency. Answers \'how many payouts have I received this month?\'.', 'woocommerce-payments' ),
+			'description'         => __( 'Return aggregate counts and totals of payouts by status and currency. Answers \'how many payouts have I received this month?\'.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',

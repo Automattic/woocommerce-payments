@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Tell AI agents which unit the amounts have, so they don't take cents for dollars.

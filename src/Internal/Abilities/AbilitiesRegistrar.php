@@ -127,6 +127,17 @@ class AbilitiesRegistrar {
 	}
 
 	/**
+	 * What every ability that gives or takes amounts says about them in its description.
+	 *
+	 * @see \WC_Payments_Utils::get_stripe_minor_unit_for_currency()
+	 *
+	 * @return string
+	 */
+	public static function get_amounts_note(): string {
+		return __( 'Amounts are integers in hundredths: 1234 means 12.34 USD. Only Stripe\'s zero-decimal currencies are in whole units: 1234 means 1234 JPY.', 'woocommerce-payments' );
+	}
+
+	/**
 	 * Delegate to a REST route via `rest_do_request()`. Translates
 	 * pagination/sort keys (see `PAGINATION_KEY_MAP`) and unwraps the
 	 * response. Permissions are enforced by the backing route.

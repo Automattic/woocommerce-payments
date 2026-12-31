@@ -40,7 +40,7 @@ class GetTransactionsSummary extends AbstractWCPayAbility implements AbilityDefi
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get transactions summary', 'woocommerce-payments' ),
-			'description'         => __( 'Return aggregate counts and totals for a transactions filter. Answers \'how many transactions / how much volume in this window?\' without paging the list.', 'woocommerce-payments' ),
+			'description'         => __( 'Return aggregate counts and totals for a transactions filter. Answers \'how many transactions / how much volume in this window?\' without paging the list.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',
