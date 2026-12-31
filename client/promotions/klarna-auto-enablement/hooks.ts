@@ -3,7 +3,7 @@
  */
 import { useCallback, useSyncExternalStore } from 'react';
 import { dispatch } from '@wordpress/data';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
@@ -26,6 +26,16 @@ export const klarnaSettingsUrl = getAdminUrl( {
  */
 export const klarnaLearnMoreUrl =
 	'https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/klarna-existing-stores-2027/';
+
+export const getKlarnaAutoEnablementNoticeMessage = ( pluginVersion: string ) =>
+	sprintf(
+		/* translators: %s: WooPayments version, e.g. 11.4.0. */
+		__(
+			'Klarna was turned on automatically when your store updated to WooPayments %s.',
+			'woocommerce-payments'
+		),
+		pluginVersion
+	);
 
 /**
  * Re-renders the mounted notices once they are dismissed, e.g. the settings page's top notice when Klarna is

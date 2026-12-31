@@ -35,23 +35,10 @@ export const BuyNowPayLaterMethodsDescription = () => {
 	);
 };
 
-export const useBuyNowPayLaterMethodIds = () =>
-	filterBuyNowPayLaterMethodIds( useGetAvailablePaymentMethodIds() );
-
-export const BuyNowPayLaterControl = ( { methodIds } ) => {
-	return (
-		<LoadableSettingsSection numLines={ 30 }>
-			<ErrorBoundary>
-				<div className="payment-methods">
-					<PaymentMethodsList methodIds={ methodIds } />
-				</div>
-			</ErrorBoundary>
-		</LoadableSettingsSection>
-	);
-};
-
 const BuyNowPayLaterSection = () => {
-	const methodIds = useBuyNowPayLaterMethodIds();
+	const methodIds = filterBuyNowPayLaterMethodIds(
+		useGetAvailablePaymentMethodIds()
+	);
 	if ( methodIds.length === 0 ) {
 		return null;
 	}
@@ -63,7 +50,13 @@ const BuyNowPayLaterSection = () => {
 		>
 			<Card className="payment-methods">
 				<CardBody size={ null }>
-					<BuyNowPayLaterControl methodIds={ methodIds } />
+					<LoadableSettingsSection numLines={ 30 }>
+						<ErrorBoundary>
+							<div className="payment-methods">
+								<PaymentMethodsList methodIds={ methodIds } />
+							</div>
+						</ErrorBoundary>
+					</LoadableSettingsSection>
 				</CardBody>
 			</Card>
 		</SettingsSection>

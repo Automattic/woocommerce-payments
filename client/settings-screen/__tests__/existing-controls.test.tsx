@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
  */
 import { overrideProperty } from 'jest-utils/browser-state';
 import { dismissKlarnaAutoEnablementNotices } from 'promotions/klarna-auto-enablement/hooks';
+import { saveOption } from 'wcpay/data/settings/actions';
 import { ButtonPreview, PaymentMethods } from '../existing-controls';
 
 const createMockState = () => ( {
@@ -19,21 +20,24 @@ const createMockState = () => ( {
 		card_payments: { status: 'active', requirements: [] },
 		bancontact_payments: { status: 'active', requirements: [] },
 	} as Record< string, { status: string; requirements: string[] } >,
+	duplicates: {} as Record< string, string[] >,
 	isManualCapture: false,
 	isWooPayEnabled: false,
 	pmPromotions: [] as Record< string, unknown >[],
+	klarnaAutoEnablementNotice: null as { pluginVersion: string } | null,
 } );
 
 let mockState = createMockState();
 const mockSelectMethod = jest.fn();
 const mockUnselectMethod = jest.fn();
 const mockSetOnChange = jest.fn();
+const mockDismissKlarnaNotice = jest.fn();
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	useGetAvailablePaymentMethodIds: () => mockState.availableIds,
 	useEnabledPaymentMethodIds: () => [ mockState.enabledIds, jest.fn() ],
 	useGetPaymentMethodStatuses: () => mockState.statuses,
-	useGetDuplicatedPaymentMethodIds: () => ( {} ),
+	useGetDuplicatedPaymentMethodIds: () => mockState.duplicates,
 	useManualCapture: () => [ mockState.isManualCapture ],
 	useSelectedPaymentMethod: () => [ null, mockSelectMethod ],
 	useUnselectedPaymentMethod: () => [ null, mockUnselectMethod ],
@@ -44,17 +48,27 @@ jest.mock( 'wcpay/data/settings', () => ( {
 	useAmazonPayEnabledSettings: () => [ false, jest.fn() ],
 } ) );
 
+jest.mock( 'wcpay/data/settings/actions', () => ( {
+	saveOption: jest.fn(),
+} ) );
+
 jest.mock( 'wcpay/data/pm-promotions', () => ( {
 	usePmPromotions: () => ( { pmPromotions: mockState.pmPromotions } ),
 } ) );
 
-jest.mock( 'promotions/klarna-auto-enablement/hooks', () => ( {
-	dismissKlarnaAutoEnablementNotices: jest.fn(),
-	useKlarnaAutoEnablementNotice: () => ( {
-		notice: null,
-		dismiss: jest.fn(),
-	} ),
-} ) );
+jest.mock( 'promotions/klarna-auto-enablement/hooks', () => {
+	const actual = jest.requireActual(
+		'promotions/klarna-auto-enablement/hooks'
+	);
+	return {
+		...actual,
+		dismissKlarnaAutoEnablementNotices: jest.fn(),
+		useKlarnaAutoEnablementNotice: () => ( {
+			notice: mockState.klarnaAutoEnablementNotice,
+			dismiss: mockDismissKlarnaNotice,
+		} ),
+	};
+} );
 
 jest.mock(
 	'wcpay/settings/express-checkout-settings/express-checkout-buttons-preview',
@@ -412,6 +426,96 @@ describe( 'PaymentMethods', () => {
 		} finally {
 			window.wcpaySettingsScreen = originalScreen;
 		}
+	} );
+
+	it( 'omits the notice wrapper for Klarna until an auto-enablement notice is active and dismisses it', async () => {
+		mockState.availableIds = [ 'card', 'klarna' ];
+		mockState.enabledIds = [ 'card', 'klarna' ];
+		mockState.statuses.klarna_payments = {
+			status: 'active',
+			requirements: [],
+		};
+
+		const { container, rerender } = render( <PaymentMethods /> );
+
+		await userEvent.click(
+			screen.getByRole( 'tab', { name: 'Buy now, pay later' } )
+		);
+
+		const klarnaRow = container.querySelector( '#payment-method-klarna' );
+		expect(
+			klarnaRow?.querySelector(
+				'.wcpay-settings-screen__payment-method-notices'
+			)
+		).not.toBeInTheDocument();
+
+		mockState.klarnaAutoEnablementNotice = { pluginVersion: '11.4.0' };
+		rerender( <PaymentMethods /> );
+
+		const noticeText =
+			'Klarna was turned on automatically when your store updated to WooPayments 11.4.0.';
+		expect(
+			within( klarnaRow as HTMLElement ).getByText( noticeText )
+		).toBeInTheDocument();
+
+		await userEvent.click(
+			within( klarnaRow as HTMLElement ).getByRole( 'button', {
+				name: 'Dismiss',
+			} )
+		);
+		expect( mockDismissKlarnaNotice ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'removes the duplicate notice and its wrapper when dismissed on checkout and express checkout rows', async () => {
+		mockState.duplicates = {
+			bancontact: [ 'woocommerce_stripe' ],
+			apple_pay_google_pay: [ 'woocommerce_stripe' ],
+		};
+
+		const { container } = render( <PaymentMethods /> );
+
+		const bancontactRow = container.querySelector(
+			'#payment-method-bancontact'
+		) as HTMLElement;
+		expect(
+			within( bancontactRow ).getByText(
+				/This payment method is enabled by other extensions\./
+			)
+		).toBeInTheDocument();
+
+		await userEvent.click(
+			within( bancontactRow ).getByRole( 'button', { name: 'Dismiss' } )
+		);
+		expect(
+			bancontactRow.querySelector(
+				'.wcpay-settings-screen__payment-method-notices'
+			)
+		).not.toBeInTheDocument();
+		expect( saveOption ).toHaveBeenCalledWith(
+			'wcpay_duplicate_payment_method_notices_dismissed',
+			{ bancontact: [ 'woocommerce_stripe' ] }
+		);
+
+		await userEvent.click(
+			screen.getByRole( 'tab', { name: 'Express checkouts' } )
+		);
+		const appleGoogleRow = container.querySelector(
+			'#express-checkouts-apple-google-pay'
+		) as HTMLElement;
+		expect(
+			within( appleGoogleRow ).getByText(
+				/This payment method is enabled by other extensions\./
+			)
+		).toBeInTheDocument();
+
+		await userEvent.click(
+			within( appleGoogleRow ).getByRole( 'button', { name: 'Dismiss' } )
+		);
+		expect(
+			appleGoogleRow.querySelector(
+				'.wcpay-settings-screen__payment-method-notices'
+			)
+		).not.toBeInTheDocument();
 	} );
 } );
 

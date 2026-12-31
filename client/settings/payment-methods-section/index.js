@@ -65,16 +65,6 @@ const PaymentMethodsContent = () => {
 	);
 };
 
-export const PaymentMethodsControl = () => (
-	<LoadableSettingsSection numLines={ 60 }>
-		<ErrorBoundary>
-			<div className="payment-methods">
-				<PaymentMethodsContent />
-			</div>
-		</ErrorBoundary>
-	</LoadableSettingsSection>
-);
-
 const PaymentMethodsSection = () => (
 	<SettingsSection
 		description={ PaymentMethodsDescription }

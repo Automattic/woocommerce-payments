@@ -2,23 +2,25 @@
  * External dependencies
  */
 import React from 'react';
-import { __ } from '@wordpress/i18n';
 import { ExternalLink } from '@wordpress/components';
 
-const ExpressCheckoutDescription = () => (
-	<>
-		<h2>{ __( 'Express checkouts', 'woocommerce-payments' ) }</h2>
-		<p>
-			{ __(
-				'Let your customers use their favorite express payment methods and digital wallets ' +
-					'for faster, more secure checkouts across different parts of your store.',
-				'woocommerce-payments'
-			) }
-		</p>
-		<ExternalLink href="https://woocommerce.com/document/woopayments/settings-guide/#express-checkouts">
-			{ __( 'Learn more', 'woocommerce-payments' ) }
-		</ExternalLink>
-	</>
-);
+/**
+ * Internal dependencies
+ */
+import { getPaymentMethodsSectionCopy } from '../payment-methods-list/payment-method-data';
+
+const ExpressCheckoutDescription = () => {
+	const copy = getPaymentMethodsSectionCopy();
+
+	return (
+		<>
+			<h2>{ copy.expressCheckoutsTitle }</h2>
+			<p>{ copy.expressCheckoutsDescription }</p>
+			<ExternalLink href={ copy.expressCheckoutsDocsUrl }>
+				{ copy.learnMoreLabel }
+			</ExternalLink>
+		</>
+	);
+};
 
 export default ExpressCheckoutDescription;

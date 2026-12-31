@@ -34,13 +34,15 @@ import Cartebancaire from 'assets/images/cards/cartes_bancaires.svg?asset';
 import UnionPay from 'assets/images/cards/unionpay.svg?asset';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
 import usePaymentMethodAvailability from './use-payment-method-availability';
-import { getPaymentMethodBadgeContent } from './payment-method-data';
+import {
+	getPaymentMethodBadgeContent,
+	handlePaymentMethodToggle,
+} from './payment-method-data';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { usePmPromotions } from 'wcpay/data/pm-promotions';
 import { useEnabledPaymentMethodIds } from 'wcpay/data/settings';
 import PaymentMethodItem from 'wcpay/components/payment-method-item';
 import KlarnaAutoEnablementMethodNotice from 'promotions/klarna-auto-enablement/method-notice';
-import { dismissKlarnaAutoEnablementNotices } from 'promotions/klarna-auto-enablement/hooks';
 
 interface PaymentMethodProps {
 	id: string;
@@ -141,22 +143,14 @@ const PaymentMethod = ( {
 	} = useContext( DuplicatedPaymentMethodsContext );
 	const isDuplicate = Object.keys( duplicates ).includes( id );
 
-	const handleChange = ( newStatus: boolean ) => {
-		// If the payment method control is locked, reject any changes.
-		if ( locked ) {
-			return;
-		}
-
-		if ( newStatus ) {
-			return onCheckClick( id );
-		}
-		// Unticking Klarna shows the merchant has seen that it was turned on automatically, so it dismisses the
-		// notices for good, even if the form is never saved; whatever they choose next is their own decision.
-		if ( id === PAYMENT_METHOD_IDS.KLARNA ) {
-			dismissKlarnaAutoEnablementNotices();
-		}
-		return onUncheckClick( id );
-	};
+	const handleChange = ( newStatus: boolean ) =>
+		handlePaymentMethodToggle(
+			id,
+			newStatus,
+			locked,
+			onCheckClick,
+			onUncheckClick
+		);
 
 	return (
 		<PaymentMethodItem

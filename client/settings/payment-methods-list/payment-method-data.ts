@@ -25,6 +25,7 @@ import {
 	getDiscountTooltipText,
 } from 'wcpay/utils/account-fees';
 import { getAdminUrl } from 'wcpay/utils';
+import { dismissKlarnaAutoEnablementNotices } from 'promotions/klarna-auto-enablement/hooks';
 
 export type PaymentMethodToPluginsMap = { [ key: string ]: string[] };
 
@@ -74,6 +75,28 @@ export const isPaymentMethodLocked = (
 	PAYMENT_METHOD_IDS.CARD === id &&
 	enabledMethodIds.includes( PAYMENT_METHOD_IDS.CARD );
 
+export const handlePaymentMethodToggle = (
+	id: string,
+	checked: boolean,
+	locked: boolean,
+	onCheckClick: ( id: string ) => void,
+	onUncheckClick: ( id: string ) => void
+): void => {
+	if ( locked ) {
+		return;
+	}
+	if ( checked ) {
+		onCheckClick( id );
+		return;
+	}
+	// Unticking Klarna shows the merchant has seen that it was turned on automatically, so it dismisses the
+	// notices for good, even if the form is never saved; whatever they choose next is their own decision.
+	if ( id === PAYMENT_METHOD_IDS.KLARNA ) {
+		dismissKlarnaAutoEnablementNotices();
+	}
+	onUncheckClick( id );
+};
+
 export const usePaymentMethodActivation = () => {
 	const paymentMethodStatuses = useGetPaymentMethodStatuses();
 	const [ , updateSelectedPaymentMethod ] = useSelectedPaymentMethod() as [
@@ -108,10 +131,6 @@ export const usePaymentMethodActivation = () => {
 		}
 	};
 
-	const handleUncheckClick = ( itemId: string ) => {
-		updateUnselectedPaymentMethod( itemId );
-	};
-
 	const closeActivationModal = () => setActivationModalParams( null );
 
 	return {
@@ -119,7 +138,7 @@ export const usePaymentMethodActivation = () => {
 		closeActivationModal,
 		completeActivation,
 		handleCheckClick,
-		handleUncheckClick,
+		handleUncheckClick: updateUnselectedPaymentMethod,
 	};
 };
 
@@ -238,5 +257,13 @@ export const getPaymentMethodsSectionCopy = () => ( {
 	),
 	buyNowPayLaterDocsUrl:
 		'https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/',
+	expressCheckoutsTitle: __( 'Express checkouts', 'woocommerce-payments' ),
+	expressCheckoutsDescription: __(
+		'Let your customers use their favorite express payment methods and digital wallets ' +
+			'for faster, more secure checkouts across different parts of your store.',
+		'woocommerce-payments'
+	),
+	expressCheckoutsDocsUrl:
+		'https://woocommerce.com/document/woopayments/settings-guide/#express-checkouts',
 	learnMoreLabel: __( 'Learn more', 'woocommerce-payments' ),
 } );

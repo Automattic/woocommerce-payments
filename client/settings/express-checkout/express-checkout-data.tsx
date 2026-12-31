@@ -34,25 +34,27 @@ export const getLinkWooPayConflictMessage = () =>
 		methodsConfiguration.link.label
 	);
 
-export const getWooPayIncompatibilityCopy = (
+export const getWooPayIncompatibilityMessage = (
 	renderExternalLink: ExternalLinkRenderer
-) => ( {
-	message: __(
-		'One or more of your extensions are incompatible with WooPay.',
-		'woocommerce-payments'
-	),
-	learnMoreLink: interpolateComponents( {
-		mixedString: __(
-			'{{learnMoreLink}}Learn More{{/learnMoreLink}}',
+) => (
+	<>
+		{ __(
+			'One or more of your extensions are incompatible with WooPay.',
 			'woocommerce-payments'
-		),
-		components: {
-			learnMoreLink: renderExternalLink(
-				'https://woocommerce.com/document/woopay-merchant-documentation/#compatibility'
+		) }{ ' ' }
+		{ interpolateComponents( {
+			mixedString: __(
+				'{{learnMoreLink}}Learn More{{/learnMoreLink}}',
+				'woocommerce-payments'
 			),
-		},
-	} ),
-} );
+			components: {
+				learnMoreLink: renderExternalLink(
+					'https://woocommerce.com/document/woopay-merchant-documentation/#compatibility'
+				),
+			},
+		} ) }
+	</>
+);
 
 export const useWooPayExpressCheckout = () => {
 	const [ enabledMethodIds ] = useEnabledPaymentMethodIds();
@@ -126,7 +128,6 @@ export const getWooPayCopy = (
 			)
 		: interpolateComponents( {
 				mixedString: __(
-					/* eslint-disable-next-line max-len */
 					'Boost conversion and customer loyalty by offering a single click, secure way to pay. ' +
 						'In order to use {{wooPayLink}}WooPay{{/wooPayLink}},' +
 						' you must agree to our ' +
@@ -169,47 +170,51 @@ export const getAppleGooglePayCopy = (
 	applePayDescription: (
 		<>
 			{ methodsConfiguration.apple_pay.description }
-			{ ! isPaymentRequestEnabled && ' ' }
-			{ ! isPaymentRequestEnabled &&
-				interpolateComponents( {
-					mixedString: __(
-						/* eslint-disable-next-line max-len */
-						'By enabling this feature, you agree to {{stripeLink}}Stripe{{/stripeLink}} and' +
-							"{{appleLink}} Apple{{/appleLink}}'s terms of use.",
-						'woocommerce-payments'
-					),
-					components: {
-						stripeLink: renderExternalLink(
-							'https://stripe.com/apple-pay/legal'
+			{ ! isPaymentRequestEnabled && (
+				<>
+					{ ' ' }
+					{ interpolateComponents( {
+						mixedString: __(
+							'By enabling this feature, you agree to {{stripeLink}}Stripe{{/stripeLink}} and' +
+								"{{appleLink}} Apple{{/appleLink}}'s terms of use.",
+							'woocommerce-payments'
 						),
-						appleLink: renderExternalLink(
-							'https://developer.apple.com/apple-pay/acceptable-use-guidelines-for-websites/'
-						),
-					},
-				} ) }
+						components: {
+							stripeLink: renderExternalLink(
+								'https://stripe.com/apple-pay/legal'
+							),
+							appleLink: renderExternalLink(
+								'https://developer.apple.com/apple-pay/acceptable-use-guidelines-for-websites/'
+							),
+						},
+					} ) }
+				</>
+			) }
 		</>
 	),
 	googlePayDescription: (
 		<>
 			{ methodsConfiguration.google_pay.description }
-			{ ! isPaymentRequestEnabled && ' ' }
-			{ ! isPaymentRequestEnabled &&
-				interpolateComponents( {
-					mixedString: __(
-						/* eslint-disable-next-line max-len */
-						'By enabling this feature, you agree to {{stripeLink}}Stripe{{/stripeLink}}, ' +
-							"and {{googleLink}}Google{{/googleLink}}'s terms of use.",
-						'woocommerce-payments'
-					),
-					components: {
-						stripeLink: renderExternalLink(
-							'https://stripe.com/apple-pay/legal'
+			{ ! isPaymentRequestEnabled && (
+				<>
+					{ ' ' }
+					{ interpolateComponents( {
+						mixedString: __(
+							'By enabling this feature, you agree to {{stripeLink}}Stripe{{/stripeLink}}, ' +
+								"and {{googleLink}}Google{{/googleLink}}'s terms of use.",
+							'woocommerce-payments'
 						),
-						googleLink: renderExternalLink(
-							'https://androidpay.developers.google.com/terms/sellertos'
-						),
-					},
-				} ) }
+						components: {
+							stripeLink: renderExternalLink(
+								'https://stripe.com/apple-pay/legal'
+							),
+							googleLink: renderExternalLink(
+								'https://androidpay.developers.google.com/terms/sellertos'
+							),
+						},
+					} ) }
+				</>
+			) }
 		</>
 	),
 	customizeLabel: __( 'Customize', 'woocommerce-payments' ),
@@ -223,28 +228,31 @@ export const getLinkCopy = (
 	description: (
 		<>
 			{ methodsConfiguration.link.description }
-			{ ! isStripeLinkEnabled && ' ' }
-			{ ! isStripeLinkEnabled &&
-				interpolateComponents( {
-					mixedString: sprintf(
-						/* translators: %s: Payment method name, e.g. "Link" or "Onelink". */
-						__(
-							'By enabling this feature, you agree to the ' +
-								'{{stripeLinkTerms}}%s terms{{/stripeLinkTerms}}, ' +
-								'and {{privacyPolicy}}Privacy Policy{{/privacyPolicy}}.',
-							'woocommerce-payments'
+			{ ! isStripeLinkEnabled && (
+				<>
+					{ ' ' }
+					{ interpolateComponents( {
+						mixedString: sprintf(
+							/* translators: %s: Payment method name, e.g. "Link" or "Onelink". */
+							__(
+								'By enabling this feature, you agree to the ' +
+									'{{stripeLinkTerms}}%s terms{{/stripeLinkTerms}}, ' +
+									'and {{privacyPolicy}}Privacy Policy{{/privacyPolicy}}.',
+								'woocommerce-payments'
+							),
+							methodsConfiguration.link.label
 						),
-						methodsConfiguration.link.label
-					),
-					components: {
-						stripeLinkTerms: renderExternalLink(
-							'https://link.com/terms'
-						),
-						privacyPolicy: renderExternalLink(
-							'https://link.com/privacy'
-						),
-					},
-				} ) }
+						components: {
+							stripeLinkTerms: renderExternalLink(
+								'https://link.com/terms'
+							),
+							privacyPolicy: renderExternalLink(
+								'https://link.com/privacy'
+							),
+						},
+					} ) }
+				</>
+			) }
 		</>
 	),
 	disableWooPayNotice: sprintf(
@@ -268,7 +276,6 @@ export const getAmazonPayCopy = (
 			{ methodsConfiguration.amazon_pay.description + ' ' }
 			{ interpolateComponents( {
 				mixedString: __(
-					/* eslint-disable-next-line max-len */
 					'By activating this feature, you accept ' +
 						'{{stripeLink}}Stripe{{/stripeLink}} and ' +
 						"{{amazonLink}}Amazon{{/amazonLink}}'s terms of use.",
