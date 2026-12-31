@@ -99,4 +99,36 @@ class List_Disputes_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'GET', $request->get_method() );
 		$this->assertSame( WC_Payments_API_Client::DISPUTES_API, $request->get_api() );
 	}
+
+	public function test_format_response_adds_order_id_to_order_info() {
+		$charge_id    = 'ch_order_id';
+		$order_number = 'custom-1';
+
+		$order = WC_Helper_Order::create_order();
+		$order->add_meta_data( '_charge_id', $charge_id );
+		$order->save();
+
+		$custom_order_number = function () use ( $order_number ) {
+			return $order_number;
+		};
+		add_filter( 'woocommerce_order_number', $custom_order_number );
+
+		$request = new List_Disputes( $this->mock_api_client, $this->mock_wc_payments_http_client );
+
+		$result = $request->format_response(
+			[
+				'data' => [
+					[
+						'dispute_id' => 'du_1',
+						'charge_id'  => $charge_id,
+					],
+				],
+			]
+		);
+
+		remove_filter( 'woocommerce_order_number', $custom_order_number );
+
+		$this->assertSame( $order->get_id(), $result['data'][0]['order']['id'] );
+		$this->assertSame( 'custom-1', $result['data'][0]['order']['number'] );
+	}
 }

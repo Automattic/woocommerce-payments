@@ -39,6 +39,8 @@ export type TransactionSource =
 export interface Transaction {
 	amount: number;
 	order: OrderDetails;
+	// The order ID saved by the platform at payment time, as in the CSV export.
+	order_id?: null | number;
 	charge_id: string;
 	fees: number;
 	net: number;

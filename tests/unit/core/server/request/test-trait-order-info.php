@@ -25,6 +25,7 @@ class Trait_Order_Info_Test extends WCPAY_UnitTestCase {
 		$this->assertSame(
 			[
 				'customer_url'  => null,
+				'id'            => $order_id,
 				'number'        => (string) $order_id,
 				'subscriptions' => [],
 				'url'           => "http://example.org/wp-admin/post.php?post=$order_id&action=edit",
@@ -69,6 +70,7 @@ class Trait_Order_Info_Test extends WCPAY_UnitTestCase {
 		$this->assertSame(
 			[
 				'customer_url'  => null,
+				'id'            => $order_id,
 				'number'        => (string) $order_id,
 				'subscriptions' => [
 					[
