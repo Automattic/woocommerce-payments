@@ -87,7 +87,6 @@ describe( 'WoopayExpressCheckoutButton', () => {
 		iframe.id = 'woopay-connect-iframe';
 		document.body.appendChild( iframe );
 
-		jest.spyOn( window, 'alert' ).mockImplementation( () => {} );
 		request.mockResolvedValue( {} );
 		expressCheckoutIframe.mockImplementation( () => jest.fn() );
 		getConfig.mockImplementation(
@@ -736,7 +735,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 			expect( request ).not.toHaveBeenCalled();
 		} );
 
-		test( 'should show an alert when clicking the button when add to cart button is disabled', async () => {
+		test( 'should show inline notice when clicking the button when add to cart button is disabled', async () => {
 			getConfig.mockImplementation( ( v ) => {
 				return v === 'isWoopayFirstPartyAuthEnabled' ? false : 'foo';
 			} );
@@ -767,7 +766,8 @@ describe( 'WoopayExpressCheckoutButton', () => {
 
 			await userEvent.click( expressButton );
 
-			expect( window.alert ).toHaveBeenCalledWith(
+			expect( showErrorMessage ).toHaveBeenCalledWith(
+				buttonSettings.context,
 				'Please select your product options before proceeding.'
 			);
 		} );
