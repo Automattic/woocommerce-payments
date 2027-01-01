@@ -2,7 +2,7 @@
 
 ## Purpose
 
-In cache-optimized rendering mode, a visitor without a session gets the cached page in the store currency. The async price renderer then converts every price the server printed with `wc_price()` into the visitor's currency.
+In cache-optimized rendering mode, a visitor without a session gets the cached page in the store currency. The async price renderer then converts every price the server printed with `wc_price()` into the visitor's currency. For internal implementation details (skeleton markup, gating, and geolocation notice template), see [docs/architecture/multi-currency-cache-mode.md](architecture/multi-currency-cache-mode.md).
 
 Some extensions calculate prices in the browser instead, such as product configurators that add up the options a shopper picks. The renderer never sees those amounts. `window.wcpayAsyncCurrency` lets these scripts convert and format their amounts the same way the renderer converts the rest of the page, so the totals show the same currency as everything around them.
 

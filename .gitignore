@@ -12,11 +12,7 @@ project.properties
 .sublimelinterrc
 .cursor/
 CLAUDE.local.md
-**/.claude/**/*.local.*
-.claude/local/
-.claude/docs/analysis/
-.claude/docs/plans/
-.claude/tmp/
+.claude/
 .serena/
 .zed/
 .phpactor.json

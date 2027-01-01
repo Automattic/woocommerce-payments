@@ -245,7 +245,13 @@ pnpm run tube:start
 pnpm run tube:stop
 ```
 
-Your site will be available at `https://<your-subdomain>.jurassic.tube/`
+**Checking tunnel status:**
+
+```bash
+pnpm run tube:status
+```
+
+Your site will be available at `https://<your-subdomain>.jurassic.tube/`. `tube:start` is worktree-aware: it reads `WORDPRESS_PORT` from `.env`, auto-copies `bin/jurassictube/` config/keys from the main checkout when absent (redirecting the shared subdomain to the worktree's port), and supports parallel tunnels if you run `pnpm run tube:setup` in a worktree to register a dedicated subdomain. WordPress URLs resolve automatically via `wp-config.php` (`DOCKER_HOST` from `HTTP_HOST`).
 
 #### Option 2: Ngrok
 
