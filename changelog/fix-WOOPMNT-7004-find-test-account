@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Find a store's test account again when the store loses track of it, and stop going live when deleting the test account fails.

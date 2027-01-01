@@ -47,4 +47,11 @@ class Get_Account extends Request {
 	public function set_woocommerce_store_id( string $woocommerce_store_id ): void {
 		$this->set_param( 'woocommerce_store_id', $woocommerce_store_id );
 	}
+
+	/**
+	 * Ask for a test account, whatever mode the store onboards in.
+	 */
+	public function use_test_mode(): void {
+		$this->set_param( 'test_mode', true );
+	}
 }

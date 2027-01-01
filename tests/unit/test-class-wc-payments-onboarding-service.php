@@ -973,6 +973,32 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * @testWith ["reset_onboarding"]
+	 *           ["disable_test_drive_account"]
+	 *
+	 * @param string $method The service method to call.
+	 */
+	public function test_onboarding_mode_stays_when_the_account_cannot_be_deleted( string $method ) {
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		WC_Payments_Onboarding_Service::set_test_mode( true );
+		$mock_account = $this->createMock( WC_Payments_Account::class );
+		$mock_account->method( 'is_stripe_connected' )->willReturn( true );
+		$mock_account
+			->expects( $this->once() )
+			->method( 'delete_account' )
+			->with( true )
+			->willThrowException( new API_Exception( 'Timed out', 'wcpay_http_request_failed', 0 ) );
+		WC_Payments::set_account_service( $mock_account );
+
+		try {
+			$this->onboarding_service->$method( [] );
+			$this->fail( 'The request should fail.' );
+		} catch ( API_Exception $e ) {
+			$this->assertTrue( WC_Payments_Onboarding_Service::is_test_mode_enabled() );
+		}
+	}
+
+	/**
 	 * init_test_drive_account refuses to run when a Stripe account is already connected.
 	 */
 	public function test_init_test_drive_account_throws_when_account_connected() {
@@ -994,9 +1020,10 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 	 * Test backwards compatibility: no explicit mode falls back to auto-detection.
 	 */
 	public function test_create_embedded_kyc_session_no_explicit_mode_uses_auto_detection() {
-		// Arrange: Ensure live mode (no test mode flag, no dev mode).
-		WC_Payments_Onboarding_Service::set_test_mode( false );
+		// Arrange: Live onboarding, while payments are in test mode (no dev mode).
 		WC_Payments::mode()->live();
+		WC_Payments_Onboarding_Service::set_test_mode( false );
+		WC_Payments::mode()->test();
 
 		$this->mock_api_client
 			->method( 'is_server_connected' )
@@ -1005,7 +1032,7 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_api_client
 			->expects( $this->once() )
 			->method( 'initialize_onboarding_embedded_kyc' )
-			->with( true ) // First arg is $live_account = true (auto-detected as live).
+			->with( true ) // First arg is $live_account = true (from the onboarding mode, not the payments mode).
 			->willReturn(
 				[
 					'client_secret'             => 'secret',

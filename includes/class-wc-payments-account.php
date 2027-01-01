@@ -35,6 +35,7 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	const ONBOARDING_TEST_DRIVE_AUTO_START_TOKEN_TRANSIENT      = 'wcpay_test_drive_auto_start_token';
 	const EMBEDDED_KYC_IN_PROGRESS_OPTION                       = 'wcpay_onboarding_embedded_kyc_in_progress';
 	const ERROR_MESSAGE_TRANSIENT                               = 'wcpay_error_message';
+	const LOST_TEST_ACCOUNT_LOOKUP_TRANSIENT                    = 'wcpay_lost_test_account_lookup';
 	const INSTANT_DEPOSITS_REMINDER_ACTION                      = 'wcpay_instant_deposit_reminder';
 	const TRACKS_EVENT_ACCOUNT_CONNECT_START                    = 'wcpay_account_connect_start';
 	const TRACKS_EVENT_ACCOUNT_CONNECT_WPCOM_CONNECTION_START   = 'wcpay_account_connect_wpcom_connection_start';
@@ -43,6 +44,7 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	const TRACKS_EVENT_ACCOUNT_CONNECT_FINISHED                 = 'wcpay_account_connect_finished';
 	const TRACKS_EVENT_KYC_REMINDER_MERCHANT_RETURNED           = 'wcpay_kyc_reminder_merchant_returned';
 	const TRACKS_EVENT_ACCOUNT_REFERRAL                         = 'wcpay_account_referral';
+	const TRACKS_EVENT_LOST_TEST_ACCOUNT_FOUND                  = 'wcpay_account_lost_test_account_found';
 	// NOX-related constants from the WooCommerce core.
 	const NOX_PROFILE_OPTION_KEY    = 'woocommerce_woopayments_nox_profile';
 	const NOX_ONBOARDING_LOCKED_KEY = 'woocommerce_woopayments_nox_onboarding_locked';
@@ -128,7 +130,9 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	 */
 	public function init_hooks() {
 		// Add admin init hooks.
-		// Our onboarding handling comes first.
+		// Everything below depends on whether the store has an account, so look for a lost one first.
+		add_action( 'admin_init', [ $this, 'maybe_find_lost_test_account' ], 9 );
+		// Our onboarding handling comes next.
 		add_action( 'admin_init', [ $this, 'maybe_handle_onboarding' ] );
 		add_action( 'admin_init', [ $this, 'maybe_activate_woopay' ] );
 		// Second, handle redirections based on context.
@@ -1380,6 +1384,7 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		 * 0. Make changes to the account data if needed (e.g. reset account, disable test mode onboarding)
 		 *    as instructed by the GET params.
 		 *    0.1 If we reset the account -> redirect to CONNECT PAGE / SETTINGS PAGE If redirect to settings page flag set
+		 *    0.2 If deleting the account fails, for a reset or when going live -> redirect to OVERVIEW PAGE with ERROR message
 		 * 1. Returning from the WPCOM/Jetpack connection screen.
 		 *      1.1 SUCCESSFUL connection
 		 *          1.1.1 NO Stripe account connected -> redirect to ONBOARDING WIZARD
@@ -1489,16 +1494,11 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 				}
 				$test_mode_onboarding = WC_Payments_Onboarding_Service::is_test_mode_enabled();
 				try {
-					// Immediately change the account cache to avoid API requests during the time it takes for
-					// the Transact Platform to actually delete the account.
-					$this->overwrite_cache_with_no_account();
 					// Delete the currently Stripe connected account, in the onboarding mode we are currently in.
-					$this->payments_api_client->delete_account( $test_mode_onboarding );
+					$this->delete_account( $test_mode_onboarding );
 				} catch ( API_Exception $e ) {
-					// In case we fail to delete the account, log, force refresh the account cache
-					// and redirect to the Overview page.
+					// In case we fail to delete the account, log and redirect to the Overview page.
 					Logger::error( 'Failed to delete account: ' . $e->getMessage() );
-					$this->refresh_account_data();
 					$this->redirect_service->redirect_to_overview_page_with_error( [ 'wcpay-reset-account-error' => '1' ] );
 					return;
 				}
@@ -1551,14 +1551,13 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 						// we need to collect the test drive settings before we delete the test-drive account,
 						// and apply those settings to the live account.
 						$this->save_test_drive_settings();
-						// Immediately change the account cache to avoid API requests during the time it takes for
-						// the Transact Platform to actually delete the account.
-						$this->overwrite_cache_with_no_account();
 						// Delete the currently connected Stripe account.
-						$this->payments_api_client->delete_account( true );
+						$this->delete_account( true );
 					} catch ( API_Exception $e ) {
-						// In case we fail to delete the account, log and carry on.
+						// The account still exists. Going on would make the store lose sight of it.
 						Logger::error( 'Failed to delete account in test mode: ' . $e->getMessage() );
+						$this->redirect_service->redirect_to_overview_page_with_error( [ 'wcpay-reset-account-error' => '1' ] );
+						return;
 					}
 
 					$this->onboarding_service->cleanup_on_account_reset();
@@ -2634,6 +2633,113 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	 */
 	public function refresh_account_data() {
 		return $this->get_cached_account_data( true );
+	}
+
+	/**
+	 * Deletes the connected account.
+	 *
+	 * @param bool $test_mode Whether the store onboarded in test mode.
+	 *
+	 * @return void
+	 * @throws API_Exception When the account could not be deleted. The store then still has it.
+	 */
+	public function delete_account( bool $test_mode ): void {
+		$account = $this->get_cached_account_data();
+		// Immediately change the account cache to avoid API requests during the time it takes for
+		// the Transact Platform to actually delete the account.
+		$this->overwrite_cache_with_no_account();
+
+		try {
+			$result = $this->payments_api_client->delete_account( $test_mode );
+			if ( ! isset( $result['result'] ) || 'success' !== $result['result'] ) {
+				throw new API_Exception( __( 'Failed to delete account.', 'woocommerce-payments' ), 'wcpay-onboarding-account-error', 400 );
+			}
+		} catch ( API_Exception $e ) {
+			// Put the account back before refreshing it, because a failed refresh keeps what is in the cache.
+			$this->database_cache->add( Database_Cache::ACCOUNT_KEY, $account );
+			$refreshed_account = $this->refresh_account_data();
+			if ( [] === $refreshed_account && WC_Payments::mode()->is_test_mode_onboarding() === $test_mode ) {
+				// The server did delete the account, and only its answer got lost. In another mode, "no account" proves nothing.
+				return;
+			}
+			throw $e;
+		}
+	}
+
+	/**
+	 * Looks for a test account when an onboarding screen would otherwise treat the store as having no account.
+	 *
+	 * The server returns a test account only when asked in test mode. If the store's onboarding mode is wrongly live,
+	 * the store never finds its test account again. The gateway's own test mode setting is left alone: payments follow
+	 * the onboarding mode while that is test.
+	 *
+	 * @return void
+	 */
+	public function maybe_find_lost_test_account(): void {
+		if ( wp_doing_ajax()
+			|| ! current_user_can( 'manage_woocommerce' )
+			|| ! $this->is_onboarding_screen()
+			|| WC_Payments::mode()->is_test_mode_onboarding()
+			|| WC_Payments_Utils::force_disconnected_enabled()
+			|| ! $this->payments_api_client->is_server_connected()
+			|| [] !== $this->get_cached_account_data()
+			|| get_transient( self::LOST_TEST_ACCOUNT_LOOKUP_TRANSIENT )
+			// The server may be about to replace the test account with a live one.
+			|| $this->onboarding_service->is_onboarding_init_in_progress()
+		) {
+			return;
+		}
+
+		/** This filter is documented in includes/core/class-mode.php */
+		if ( ! apply_filters( 'wcpay_test_mode_onboarding', true ) ) {
+			// The site forces live onboarding, so it can't use a test account.
+			return;
+		}
+
+		// Set this before the request, so that a slow or failing server doesn't hold up every page load.
+		set_transient( self::LOST_TEST_ACCOUNT_LOOKUP_TRANSIENT, true, 5 * MINUTE_IN_SECONDS );
+
+		try {
+			$request = Get_Account::create();
+			$request->use_test_mode();
+			$account = $request->send()->to_array();
+		} catch ( Throwable $e ) { // Plugins can change the request, and their errors must not break the page.
+			Logger::error( 'Failed to look for a lost test account: ' . $e->getMessage() );
+			return;
+		}
+
+		if ( empty( $account['account_id'] ) || ! empty( $account['is_live'] ) ) {
+			return;
+		}
+
+		Logger::warning( 'Found a test account while onboarding was in live mode. Switching onboarding to test mode.' );
+		WC_Payments_Onboarding_Service::set_test_mode( true );
+		$this->database_cache->add( Database_Cache::ACCOUNT_KEY, $account );
+		$this->tracks_event( self::TRACKS_EVENT_LOST_TEST_ACCOUNT_FOUND );
+
+		/** This action is documented in includes/class-wc-payments-account.php */
+		do_action( 'woocommerce_payments_account_refreshed', $account );
+	}
+
+	/**
+	 * Whether the current admin page is one where merchants start or continue onboarding.
+	 *
+	 * @return bool
+	 */
+	private function is_onboarding_screen(): bool {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput -- Only compared with fixed values.
+		$page = $_GET['page'] ?? '';
+		$path = is_string( $_GET['path'] ?? '' ) ? ( $_GET['path'] ?? '' ) : '';
+		if ( 'wc-admin' === $page ) {
+			return in_array( $path, [ '/payments/connect', '/payments/onboarding', '/payments/onboarding/kyc' ], true )
+				|| 0 === strpos( $path, '/launch-your-store' );
+		}
+
+		// The WooCommerce payments settings list the providers and open the onboarding.
+		// A section, or another path, belongs to other gateways.
+		return 'wc-settings' === $page && 'checkout' === ( $_GET['tab'] ?? '' ) && empty( $_GET['section'] )
+			&& ( '' === $path || 0 === strpos( $path, '/woopayments' ) );
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput
 	}
 
 	/**
