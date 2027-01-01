@@ -69,7 +69,7 @@ export const FeesReport = ( {
 }: FeesReportProps ): JSX.Element => {
 	// The report feedback survey is intentionally Balance-only.
 	const rootRef = useRef< HTMLDivElement >( null );
-	const stableDateFilterNow = useRef( new Date() ).current;
+	const [ stableDateFilterNow ] = useState( () => new Date() );
 	const [ view, setView ] = useFeesView( stableDateFilterNow );
 	const initialEmptyHeadingId = useId();
 	const initialEmptyDescriptionId = useId();
