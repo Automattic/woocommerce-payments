@@ -1,7 +1,7 @@
 /**
  * Internal dependencies
  */
-import { getBackgroundColor } from 'wcpay/checkout/upe-styles/utils';
+import { getBackgroundColor } from 'wcpay/checkout/styles/utils';
 
 const CACHE_KEY_PREFIX = 'wcpay_appearance_';
 

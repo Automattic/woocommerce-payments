@@ -14,7 +14,7 @@ jest.mock( 'wcpay/checkout/utils/fingerprint', () => ( {
 		Promise.resolve( { visitorId: 'fingerprint' } )
 	),
 } ) );
-jest.mock( '../../upe-styles' );
+jest.mock( '../../styles' );
 jest.mock( 'wcpay/utils/appearance-cache' );
 jest.mock( '../swap-dark-icons', () => ( { swapDarkIcons: jest.fn() } ) );
 jest.mock( 'fraud-scripts', () => jest.fn() );

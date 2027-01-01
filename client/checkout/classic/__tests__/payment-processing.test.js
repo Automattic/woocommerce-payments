@@ -3,7 +3,7 @@
  */
 import { waitFor } from '@testing-library/react';
 import $ from 'jquery';
-import { getAppearance } from '../../upe-styles';
+import { getAppearance } from '../../styles';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 import { getFingerprint } from 'wcpay/checkout/utils/fingerprint';
 import showErrorCheckout from 'wcpay/checkout/utils/show-error-checkout';
@@ -13,7 +13,7 @@ import {
 	isUsingSavedPaymentMethod,
 } from '../upe-utils';
 
-jest.mock( '../../upe-styles' );
+jest.mock( '../../styles' );
 jest.mock( 'wcpay/utils/appearance-cache' );
 
 jest.mock( '../upe-utils', () => ( {

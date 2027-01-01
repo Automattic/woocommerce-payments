@@ -20,7 +20,7 @@ import { stripeJsSlowLoadMs } from 'wcpay/checkout/utils/stripe-js-load';
 // payment methods' state and calls it on mount, submit and checkout events.
 
 jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
-jest.mock( '../../upe-styles' );
+jest.mock( '../../styles' );
 jest.mock( 'wcpay/utils/appearance-cache' );
 
 jest.mock( '../upe-utils', () => ( {
