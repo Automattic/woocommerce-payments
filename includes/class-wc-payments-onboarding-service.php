@@ -347,7 +347,7 @@ class WC_Payments_Onboarding_Service {
 		} elseif ( null !== $explicit_mode && in_array( strtolower( $explicit_mode ), [ 'live', 'test' ], true ) ) {
 			$setup_mode = $explicit_mode;
 		} else {
-			$setup_mode = WC_Payments::mode()->is_live() ? 'live' : 'test';
+			$setup_mode = WC_Payments::mode()->is_test_mode_onboarding() ? 'test' : 'live';
 		}
 
 		// Make sure the onboarding test mode DB flag is set.
@@ -852,16 +852,9 @@ class WC_Payments_Onboarding_Service {
 			throw new API_Exception( __( 'Failed to reset the account: account does not exist.', 'woocommerce-payments' ), 'wcpay-onboarding-account-error', 400 );
 		}
 
-		// Immediately change the account cache to avoid API requests during the time it takes for
-		// the Transact Platform to actually delete the account.
-		WC_Payments::get_account_service()->overwrite_cache_with_no_account();
 		// Delete the currently connected Stripe account, in the onboarding mode we are currently in.
 		$test_mode_onboarding = self::is_test_mode_enabled();
-		$result               = $this->payments_api_client->delete_account( $test_mode_onboarding );
-		if ( ! isset( $result['result'] ) || 'success' !== $result['result'] ) {
-			WC_Payments::get_account_service()->refresh_account_data();
-			throw new API_Exception( __( 'Failed to delete account.', 'woocommerce-payments' ), 'wcpay-onboarding-account-error', 400 );
-		}
+		WC_Payments::get_account_service()->delete_account( $test_mode_onboarding );
 
 		$this->cleanup_on_account_reset();
 		delete_transient( WC_Payments_Account::ONBOARDING_TEST_DRIVE_SETTINGS_FOR_LIVE_ACCOUNT );
@@ -921,13 +914,9 @@ class WC_Payments_Onboarding_Service {
 			// and apply those settings to the live account.
 			WC_Payments::get_account_service()->save_test_drive_settings();
 
-			// Immediately change the account cache to avoid API requests during the time it takes for
-			// the Transact Platform to actually delete the account.
-			WC_Payments::get_account_service()->overwrite_cache_with_no_account();
 			// Delete the currently connected Stripe account.
-			$this->payments_api_client->delete_account( true );
+			WC_Payments::get_account_service()->delete_account( true );
 		} catch ( API_Exception $e ) {
-			WC_Payments::get_account_service()->refresh_account_data();
 			throw new API_Exception( __( 'Failed to disable test drive account.', 'woocommerce-payments' ), 'wcpay-onboarding-account-error', 400 );
 		}
 

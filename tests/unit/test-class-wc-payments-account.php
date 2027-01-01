@@ -123,6 +123,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 
 	public function tear_down() {
 		delete_transient( WC_Payments_Account::ONBOARDING_DISABLED_TRANSIENT );
+		delete_transient( WC_Payments_Account::LOST_TEST_ACCOUNT_LOOKUP_TRANSIENT );
 		delete_transient( WC_Payments_Account::ONBOARDING_TEST_DRIVE_AUTO_START_TOKEN_TRANSIENT . '_1' );
 		delete_transient( WC_Payments_Account::ONBOARDING_TEST_DRIVE_AUTO_START_TOKEN_TRANSIENT . '_' . $this->other_admin_id );
 		delete_option( WC_Payments_Onboarding_Service::TEST_MODE_OPTION );
@@ -837,6 +838,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 			->willReturnCallback(
 				function () use ( &$account ) {
 					$account = [];
+					return [ 'result' => 'success' ];
 				}
 			);
 		$this->mock_onboarding_service
@@ -854,6 +856,282 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 
 		// Act.
 		$this->wcpay_account->maybe_handle_onboarding();
+	}
+
+	public function test_maybe_handle_onboarding_test_mode_to_live_stops_when_the_test_account_cannot_be_deleted() {
+		$this->set_is_admin( true );
+		wp_set_current_user( 1 );
+		$_GET['wcpay-connect']                      = 'connect-from';
+		$_GET['wcpay-disable-onboarding-test-mode'] = 'true';
+		$_REQUEST['_wpnonce']                       = wp_create_nonce( 'wcpay-connect' );
+		$this->mock_jetpack_connection();
+		$this->cache_account_details(
+			[
+				'account_id'        => 'acc_test',
+				'is_live'           => false,
+				'details_submitted' => true,
+				'capabilities'      => [ 'card_payments' => 'requested' ],
+			]
+		);
+		WC_Payments_Onboarding_Service::set_test_mode( true );
+		$this->mock_api_client
+			->method( 'delete_account' )
+			->willThrowException( new API_Exception( 'Timed out', 'wcpay_http_request_failed', 0 ) );
+
+		$this->mock_onboarding_service
+			->expects( $this->never() )
+			->method( 'cleanup_on_account_reset' );
+		$this->mock_redirect_service
+			->expects( $this->never() )
+			->method( 'redirect_to_onboarding_wizard' );
+		$this->mock_redirect_service
+			->expects( $this->once() )
+			->method( 'redirect_to_overview_page_with_error' )
+			->with( [ 'wcpay-reset-account-error' => '1' ] );
+
+		$this->wcpay_account->maybe_handle_onboarding();
+
+		$this->assertTrue( WC_Payments_Onboarding_Service::is_test_mode_enabled() );
+	}
+
+	public function test_lost_test_account_lookup_runs_before_the_onboarding_logic() {
+		$lookup_priority     = has_action( 'admin_init', [ $this->wcpay_account, 'maybe_find_lost_test_account' ] );
+		$onboarding_priority = has_action( 'admin_init', [ $this->wcpay_account, 'maybe_handle_onboarding' ] );
+
+		$this->assertIsInt( $lookup_priority );
+		$this->assertLessThan( $onboarding_priority, $lookup_priority );
+	}
+
+	/**
+	 * @dataProvider data_lost_test_account
+	 *
+	 * @param array $screen            The query parameters of the admin page.
+	 * @param bool  $has_test_account  Whether the server has a test account for the store.
+	 * @param int   $expected_requests How often the server is asked for a test account over two page loads.
+	 * @param bool  $is_found          Whether the store has the account afterwards.
+	 */
+	public function test_onboarding_screens_find_a_lost_test_account( array $screen, bool $has_test_account, int $expected_requests, bool $is_found ) {
+		$this->restore_captured_option_cache_on_tear_down();
+		wp_set_current_user( 1 );
+		$this->set_is_admin( true );
+		$_GET = $screen;
+		$this->mock_jetpack_connection();
+		WC_Payments_Onboarding_Service::set_test_mode( false );
+		$cache = new Database_Cache();
+		$cache->add( Database_Cache::ACCOUNT_KEY, [] );
+		$account = $this->create_account_with_cache( $cache );
+		$this->mock_server_with_test_account( $has_test_account, $expected_requests );
+
+		$refreshes = did_action( 'woocommerce_payments_account_refreshed' );
+
+		$account->maybe_find_lost_test_account();
+		$account->maybe_find_lost_test_account();
+
+		$this->assertSame( $is_found, $account->is_stripe_connected() );
+		$this->assertSame( $is_found, WC_Payments_Onboarding_Service::is_test_mode_enabled() );
+		$this->assertSame( $is_found, WC_Payments::mode()->is_test_mode_onboarding() );
+		$this->assertSame( $is_found ? 1 : 0, did_action( 'woocommerce_payments_account_refreshed' ) - $refreshes );
+	}
+
+	public function data_lost_test_account(): array {
+		$settings = [
+			'page' => 'wc-settings',
+			'tab'  => 'checkout',
+		];
+		$admin    = [ 'page' => 'wc-admin' ];
+		return [
+			'WooCommerce payments settings'  => [ $settings, true, 1, true ],
+			'onboarding in the settings'     => [ $settings + [ 'path' => '/woopayments/onboarding' ], true, 1, true ],
+			'onboarding in the store launch' => [ $admin + [ 'path' => '/launch-your-store/woopayments/onboarding' ], true, 1, true ],
+			'WooPayments connect page'       => [ $admin + [ 'path' => '/payments/connect' ], true, 1, true ],
+			'WooPayments verification page'  => [ $admin + [ 'path' => '/payments/onboarding/kyc' ], true, 1, true ],
+			'there is no test account'       => [ $settings, false, 1, false ],
+			"another gateway's settings"     => [ $settings + [ 'section' => 'bacs' ], true, 0, false ],
+			'settings of an offline gateway' => [ $settings + [ 'path' => '/offline/cod' ], true, 0, false ],
+			'another admin page'             => [ [ 'page' => 'wc-orders' ], true, 0, false ],
+		];
+	}
+
+	public function test_lost_test_account_lookup_waits_while_an_account_is_being_created() {
+		$this->mock_onboarding_service->method( 'is_onboarding_init_in_progress' )->willReturn( true );
+
+		$this->assert_no_lookup();
+	}
+
+	public function test_lost_test_account_lookup_respects_forced_live_onboarding() {
+		add_filter( 'wcpay_test_mode_onboarding', '__return_false' );
+
+		$this->assert_no_lookup();
+	}
+
+	/**
+	 * Open the payments settings of a store that lost its test account, and assert that nothing happens.
+	 */
+	private function assert_no_lookup(): void {
+		$this->restore_captured_option_cache_on_tear_down();
+		wp_set_current_user( 1 );
+		$this->mock_jetpack_connection();
+		WC_Payments_Onboarding_Service::set_test_mode( false );
+		$cache = new Database_Cache();
+		$cache->add( Database_Cache::ACCOUNT_KEY, [] );
+		$this->mock_server_with_test_account( true, 0 );
+
+		$this->create_account_with_cache( $cache )->maybe_find_lost_test_account();
+
+		$this->assertFalse( WC_Payments_Onboarding_Service::is_test_mode_enabled() );
+	}
+
+	public function test_lost_test_account_lookup_ignores_a_live_account() {
+		$this->restore_captured_option_cache_on_tear_down();
+		wp_set_current_user( 1 );
+		$this->mock_jetpack_connection();
+		WC_Payments_Onboarding_Service::set_test_mode( false );
+		$cache = new Database_Cache();
+		$cache->add( Database_Cache::ACCOUNT_KEY, [] );
+		// The server can answer a test mode request with a live account.
+		$this->mock_wcpay_request( Get_Account::class )
+			->method( 'format_response' )
+			->willReturn(
+				new Response(
+					[
+						'account_id' => 'acc_live',
+						'is_live'    => true,
+					]
+				)
+			);
+
+		$this->create_account_with_cache( $cache )->maybe_find_lost_test_account();
+
+		$this->assertFalse( WC_Payments_Onboarding_Service::is_test_mode_enabled() );
+	}
+
+	public function test_onboarding_screens_keep_a_live_account() {
+		$this->restore_captured_option_cache_on_tear_down();
+		wp_set_current_user( 1 );
+		$this->set_is_admin( true );
+		$this->mock_jetpack_connection();
+		WC_Payments_Onboarding_Service::set_test_mode( false );
+		WC_Payments::mode()->test();
+		$cache = new Database_Cache();
+		$cache->add(
+			Database_Cache::ACCOUNT_KEY,
+			[
+				'account_id' => 'acc_live',
+				'is_live'    => true,
+			]
+		);
+		$account = $this->create_account_with_cache( $cache );
+		$this->mock_wcpay_request( Get_Account::class, 0 );
+
+		$account->maybe_find_lost_test_account();
+
+		$this->assertSame( 'acc_live', $account->get_stripe_account_id() );
+		$this->assertFalse( WC_Payments_Onboarding_Service::is_test_mode_enabled() );
+	}
+
+	/**
+	 * @dataProvider data_failed_account_deletion
+	 *
+	 * @param array|null $result The server's answer, or null when the request fails.
+	 */
+	public function test_delete_account_keeps_the_account_when_it_fails( ?array $result ) {
+		$this->restore_captured_option_cache_on_tear_down();
+		$this->mock_jetpack_connection();
+		WC_Payments_Onboarding_Service::set_test_mode( true );
+		$cache = new Database_Cache();
+		$cache->add(
+			Database_Cache::ACCOUNT_KEY,
+			[
+				'account_id' => 'acc_test',
+				'is_live'    => false,
+			]
+		);
+		$account  = $this->create_account_with_cache( $cache );
+		$deletion = $this->mock_api_client->method( 'delete_account' );
+		if ( null === $result ) {
+			$deletion->willThrowException( new API_Exception( 'Timed out', 'wcpay_http_request_failed', 0 ) );
+		} else {
+			$deletion->willReturn( $result );
+		}
+		// The server doesn't answer the refresh either.
+		$this->mock_wcpay_request( Get_Account::class )
+			->method( 'format_response' )
+			->willThrowException( new API_Exception( 'Timed out', 'wcpay_http_request_failed', 0 ) );
+
+		try {
+			$account->delete_account( true );
+			$this->fail( 'Deleting the account should fail.' );
+		} catch ( API_Exception $e ) {
+			$this->assertSame( 'acc_test', $account->get_stripe_account_id() );
+		}
+	}
+
+	/**
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $is_checked_in_same_mode Whether the store looks for the account in the mode it was deleted in.
+	 */
+	public function test_delete_account_succeeds_only_when_the_account_is_gone( bool $is_checked_in_same_mode ) {
+		$this->restore_captured_option_cache_on_tear_down();
+		$this->mock_jetpack_connection();
+		WC_Payments_Onboarding_Service::set_test_mode( true );
+		$cache = new Database_Cache();
+		$cache->add(
+			Database_Cache::ACCOUNT_KEY,
+			[
+				'account_id' => 'acc_test',
+				'is_live'    => false,
+			]
+		);
+		$account = $this->create_account_with_cache( $cache );
+		$this->mock_api_client
+			->method( 'delete_account' )
+			->willThrowException( new API_Exception( 'Timed out', 'wcpay_http_request_failed', 0 ) );
+		if ( ! $is_checked_in_same_mode ) {
+			// As when a site forces live onboarding.
+			WC_Payments::mode()->live_mode_onboarding();
+			$this->expectException( API_Exception::class );
+		}
+		$this->mock_server_with_test_account( ! $is_checked_in_same_mode, 1 );
+
+		$account->delete_account( true );
+
+		$this->assertFalse( $account->is_stripe_connected() );
+	}
+
+	public function data_failed_account_deletion(): array {
+		return [
+			'the request fails'  => [ null ],
+			'the server refuses' => [ [ 'result' => 'error' ] ],
+		];
+	}
+
+	/**
+	 * Answer account requests like the server does: a test account is only returned when asked for in test mode.
+	 *
+	 * @param bool $has_test_account  Whether the store has a test account.
+	 * @param int  $expected_requests How many requests to expect.
+	 */
+	private function mock_server_with_test_account( bool $has_test_account, int $expected_requests ): void {
+		$api_client = $this->createMock( WC_Payments_API_Client::class );
+		$api_client
+			->expects( $this->exactly( $expected_requests ) )
+			->method( 'send_request' )
+			->willReturnCallback(
+				fn( $request ) => $has_test_account && $request->get_params()['test_mode']
+					? [
+						'account_id' => 'acc_test',
+						'is_live'    => false,
+					]
+					: []
+			);
+		add_filter(
+			'wcpay_create_request',
+			fn( $request, $class_name ) => Get_Account::class === $class_name ? new Get_Account( $api_client, $this->createMock( WC_Payments_Http::class ) ) : $request,
+			10,
+			2
+		);
 	}
 
 	public function test_maybe_handle_onboarding_reset_account() {
@@ -892,7 +1170,8 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		$this->mock_api_client
 			->expects( $this->once() )
 			->method( 'delete_account' )
-			->with( false );
+			->with( false )
+			->willReturn( [ 'result' => 'success' ] );
 		$this->mock_redirect_service
 			->expects( $this->once() )
 			->method( 'redirect_to_nox_flow' )
