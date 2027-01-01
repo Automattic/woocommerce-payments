@@ -40,7 +40,7 @@ class GetDispute implements AbilityDefinition {
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get dispute by ID', 'woocommerce-payments' ),
-			'description'         => __( 'Look up a single dispute by ID. Answers \'what evidence is needed for dispute du_X and by when?\'.', 'woocommerce-payments' ),
+			'description'         => __( 'Look up a single dispute by ID. Answers \'what evidence is needed for dispute du_X and by when?\'.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',

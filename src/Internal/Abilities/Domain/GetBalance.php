@@ -43,7 +43,7 @@ class GetBalance extends AbstractWCPayAbility implements AbilityDefinition {
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get balance summary', 'woocommerce-payments' ),
-			'description'         => __( 'Return the balance summary (charges, refunds, disputes, fees, payouts, ending balance) for a currency over a date range.', 'woocommerce-payments' ),
+			'description'         => __( 'Return the balance summary (charges, refunds, disputes, fees, payouts, ending balance) for a currency over a date range.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Tell AI agents which values the filters take, and refuse unknown ones instead of giving a wrong answer.

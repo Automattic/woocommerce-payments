@@ -28,6 +28,11 @@ class GetDisputes extends AbstractWCPayAbility implements AbilityDefinition {
 	private const MAX_PER_PAGE     = 100;
 
 	/**
+	 * Same as DisputeStatus in client/types/disputes.d.ts.
+	 */
+	public const STATUSES = [ 'warning_needs_response', 'warning_under_review', 'warning_closed', 'needs_response', 'under_review', 'charge_refunded', 'won', 'lost' ];
+
+	/**
 	 * Return the ability name.
 	 *
 	 * @return string
@@ -45,21 +50,22 @@ class GetDisputes extends AbstractWCPayAbility implements AbilityDefinition {
 		$filter_properties = [
 			'match'             => [ 'type' => 'string' ],
 			'store_currency_is' => [ 'type' => 'string' ],
-			'date_before'       => [ 'type' => 'string' ],
-			'date_after'        => [ 'type' => 'string' ],
-			'date_between'      => [
-				'type'  => 'array',
-				'items' => [ 'type' => 'string' ],
-			],
 			'search'            => [
-				'type'  => 'array',
-				'items' => [ 'type' => 'string' ],
+				'type'        => 'array',
+				'items'       => [
+					'type' => 'string',
+					'enum' => self::STATUSES,
+				],
+				'description' => __( 'Finds disputes with any of these statuses. It takes no customer and no order; the list of disputes names both.', 'woocommerce-payments' ),
 			],
 			'status_is'         => [
-				'type'        => 'string',
-				'description' => 'Dispute status (warning_needs_response|needs_response|under_review|won|lost|warning_under_review|warning_closed).',
+				'type' => 'string',
+				'enum' => self::STATUSES,
 			],
-			'status_is_not'     => [ 'type' => 'string' ],
+			'status_is_not'     => [
+				'type' => 'string',
+				'enum' => self::STATUSES,
+			],
 			'orderby'           => [ 'type' => 'string' ],
 			'order'             => [
 				'type' => 'string',
@@ -69,13 +75,14 @@ class GetDisputes extends AbstractWCPayAbility implements AbilityDefinition {
 
 		return [
 			'label'               => __( 'List disputes', 'woocommerce-payments' ),
-			'description'         => __( 'List disputes with status and date-range filters. Answers \'which disputes need response?\'.', 'woocommerce-payments' ),
+			'description'         => __( 'List disputes with status and date-range filters. Answers \'which disputes need response?\'.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',
 				'default'              => (object) [],
 				'properties'           => array_merge(
 					self::get_pagination_input_properties( self::DEFAULT_PER_PAGE, self::MAX_PER_PAGE ),
+					self::get_date_filter_properties(),
 					$filter_properties
 				),
 				'additionalProperties' => false,
@@ -110,7 +117,7 @@ class GetDisputes extends AbstractWCPayAbility implements AbilityDefinition {
 	 * @return array|\WP_Error
 	 */
 	public static function execute( $input = null ) {
-		$input             = is_array( $input ) ? $input : [];
+		$input             = self::read_date_filters( $input );
 		$input['page']     = isset( $input['page'] ) ? (int) $input['page'] : 1;
 		$input['per_page'] = isset( $input['per_page'] ) ? (int) $input['per_page'] : self::DEFAULT_PER_PAGE;
 
@@ -119,6 +126,8 @@ class GetDisputes extends AbstractWCPayAbility implements AbilityDefinition {
 			'/wc/v3/payments/disputes',
 			$input
 		);
+
+		$response = self::add_total_count( $response, '/wc/v3/payments/disputes/summary', $input );
 
 		return self::wrap_paginated_response( $response, 'disputes', $input['page'], $input['per_page'] );
 	}

@@ -44,18 +44,21 @@ class GetFraudOutcomes extends AbstractWCPayAbility implements AbilityDefinition
 	 */
 	public static function get_registration_args(): array {
 		$filter_properties = [
-			'status'      => [
+			'status'  => [
 				'type'        => 'string',
 				'enum'        => Rule::FRAUD_OUTCOME_STATUSES,
 				'description' => __( 'Fraud outcome status to filter by (e.g. block, review).', 'woocommerce-payments' ),
 			],
-			'search'      => [
-				'type'  => 'array',
-				'items' => [ 'type' => 'string' ],
+			'search'  => [
+				'type'        => 'array',
+				'items'       => [ 'type' => 'string' ],
+				'description' => __( 'Each term is a part of the customer\'s name, or an order ID written as #123.', 'woocommerce-payments' ),
 			],
-			'search_term' => [ 'type' => 'string' ],
-			'orderby'     => [ 'type' => 'string' ],
-			'order'       => [
+			'orderby' => [
+				'type' => 'string',
+				'enum' => [ 'created', 'date', 'amount', 'currency', 'customer_name', 'order_id' ],
+			],
+			'order'   => [
 				'type' => 'string',
 				'enum' => [ 'asc', 'desc' ],
 			],
@@ -63,7 +66,7 @@ class GetFraudOutcomes extends AbstractWCPayAbility implements AbilityDefinition
 
 		return [
 			'label'               => __( 'List flagged (fraud outcome) transactions', 'woocommerce-payments' ),
-			'description'         => __( 'List transactions flagged by fraud protection for a given outcome status (e.g. block, review).', 'woocommerce-payments' ),
+			'description'         => __( 'List transactions flagged by fraud protection for a given outcome status (e.g. block, review).', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',

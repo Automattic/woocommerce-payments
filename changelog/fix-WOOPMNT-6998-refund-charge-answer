@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Return the refund to AI agents that refund a payment, instead of an empty object.

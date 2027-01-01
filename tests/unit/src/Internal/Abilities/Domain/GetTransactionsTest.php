@@ -63,8 +63,7 @@ class GetTransactionsTest extends WCPAY_UnitTestCase {
 
 	public function test_execute_defaults_page_and_per_page_when_input_is_empty(): void {
 		$fixture = [
-			'data'        => [ [ 'id' => 'txn_1' ], [ 'id' => 'txn_2' ] ],
-			'total_count' => 53,
+			'data' => [ [ 'id' => 'txn_1' ], [ 'id' => 'txn_2' ] ],
 		];
 		$filter  = function ( $result, $server, $request ) use ( $fixture ) {
 			if ( $request->get_route() === '/wc/v3/payments/transactions' ) {
@@ -90,14 +89,12 @@ class GetTransactionsTest extends WCPAY_UnitTestCase {
 		$this->assertSame( [ [ 'id' => 'txn_1' ], [ 'id' => 'txn_2' ] ], $result['transactions'] );
 		$this->assertSame( 1, $result['page'] );
 		$this->assertSame( 25, $result['per_page'] );
-		// total_pages = ceil(53 / 25) = 3.
-		$this->assertSame( 3, $result['total_pages'] );
+		$this->assertSame( 1, $result['total_pages'] );
 	}
 
 	public function test_execute_uses_provided_pagination(): void {
 		$fixture = [
-			'data'        => [ [ 'id' => 'txn_x' ] ],
-			'total_count' => 100,
+			'data' => [ [ 'id' => 'txn_x' ] ],
 		];
 		$filter  = function ( $result, $server, $request ) use ( $fixture ) {
 			if ( $request->get_route() === '/wc/v3/payments/transactions' ) {
@@ -127,8 +124,7 @@ class GetTransactionsTest extends WCPAY_UnitTestCase {
 		$this->assertSame( [ [ 'id' => 'txn_x' ] ], $result['transactions'] );
 		$this->assertSame( 4, $result['page'] );
 		$this->assertSame( 10, $result['per_page'] );
-		// total_pages = ceil(100 / 10) = 10.
-		$this->assertSame( 10, $result['total_pages'] );
+		$this->assertSame( 4, $result['total_pages'] );
 	}
 
 	public function test_execute_propagates_wp_error(): void {

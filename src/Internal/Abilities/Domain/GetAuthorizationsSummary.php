@@ -36,7 +36,7 @@ class GetAuthorizationsSummary implements AbilityDefinition {
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get authorizations summary', 'woocommerce-payments' ),
-			'description'         => __( 'Return the number of uncaptured authorizations and their total when available. For two or more holds, total and currency are null unless WooPayments can confirm that all holds use the same currency.', 'woocommerce-payments' ),
+			'description'         => __( 'Return the number of uncaptured authorizations and their total when available. For two or more holds, total and currency are null unless WooPayments can confirm that all holds use the same currency.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',
