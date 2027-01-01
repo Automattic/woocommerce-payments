@@ -166,6 +166,24 @@ describe( 'ClickTooltip', () => {
 		expect( handleHideMock ).not.toHaveBeenCalled();
 	} );
 
+	it( 'keeps an initially visible tooltip inside its button after a rerender', () => {
+		const { rerender } = render(
+			<ClickTooltip isVisible content="Initial">
+				<span>Trigger</span>
+			</ClickTooltip>
+		);
+
+		rerender(
+			<ClickTooltip isVisible content="Updated">
+				<span>Trigger</span>
+			</ClickTooltip>
+		);
+
+		expect( screen.getByRole( 'button' ) ).toContainElement(
+			screen.getByText( 'Updated' )
+		);
+	} );
+
 	it( 'renders and hides its content when clicked', async () => {
 		const handleHideMock = jest.fn();
 		render(

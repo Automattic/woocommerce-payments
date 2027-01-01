@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useState, useRef, ComponentProps } from 'react';
+import React, { useState, ComponentProps } from 'react';
 import clsx from 'clsx';
 import { noop } from 'lodash';
 import { Icon } from '@wordpress/components';
@@ -117,10 +117,9 @@ export const ClickTooltip: React.FC<
 } ) => {
 	const [ isClicked, setIsClicked ] = useState( false );
 
-	// For interactive tooltips, we pass the tooltip button as the tooltip content's parent element.
-	// This will allow the tooltip content to render with the correct tab index, aiding keyboard navigation.
-	// Otherwise, the tooltip will be appended to the end of the document with an incorrect tab index.
-	const tooltipParentRef = useRef< HTMLButtonElement | null >( null );
+	// Keep interactive content next to its trigger in the keyboard tab order.
+	const [ tooltipParent, setTooltipParent ] =
+		useState< HTMLButtonElement | null >( null );
 
 	const handleMouseClick = () => {
 		setIsClicked( ( val ) => ! val );
@@ -138,11 +137,11 @@ export const ClickTooltip: React.FC<
 			className="wcpay-tooltip__content-wrapper wcpay-tooltip--click__content-wrapper"
 			onClick={ handleMouseClick }
 			type={ 'button' }
-			ref={ tooltipParentRef }
+			ref={ setTooltipParent }
 		>
 			<TooltipBase
 				{ ...props }
-				parentElement={ tooltipParentRef.current || undefined }
+				parentElement={ tooltipParent ?? undefined }
 				onHide={ handleHide }
 				maxWidth={ maxWidth }
 				isVisible={ isVisible || isClicked }
