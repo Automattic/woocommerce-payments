@@ -40,7 +40,7 @@ class GetActiveLoanSummary implements AbilityDefinition {
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get active Capital loan summary', 'woocommerce-payments' ),
-			'description'         => __( 'Return the merchant\'s active Stripe Capital loan summary. Answers \'how much do I still owe on my Capital loan and what is the daily repayment rate?\'. Returns an empty shape if no loan is active.', 'woocommerce-payments' ),
+			'description'         => __( 'Return the merchant\'s active Stripe Capital loan summary. Answers \'how much do I still owe on my Capital loan and what is the daily repayment rate?\'. Returns an empty shape if no loan is active.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',

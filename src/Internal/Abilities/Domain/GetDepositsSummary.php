@@ -21,7 +21,12 @@ defined( 'ABSPATH' ) || exit;
  *
  * @see \WC_REST_Payments_Deposits_Controller::get_deposits_summary()
  */
-class GetDepositsSummary implements AbilityDefinition {
+class GetDepositsSummary extends AbstractWCPayAbility implements AbilityDefinition {
+
+	/**
+	 * A bank payout has a day and no time, stored as midnight UTC.
+	 */
+	protected const HAS_CALENDAR_DAYS = true;
 
 	/**
 	 * Return the ability name.
@@ -40,25 +45,22 @@ class GetDepositsSummary implements AbilityDefinition {
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get payouts summary', 'woocommerce-payments' ),
-			'description'         => __( 'Return aggregate counts and totals of payouts by status and currency. Answers \'how many payouts have I received this month?\'.', 'woocommerce-payments' ),
+			'description'         => __( 'Return aggregate counts and totals of payouts by status and currency. Answers \'how many payouts have I received this month?\'.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',
 				'default'              => (object) [],
-				'properties'           => [
+				'properties'           => self::get_date_filter_properties() + [
 					'match'             => [ 'type' => 'string' ],
 					'store_currency_is' => [ 'type' => 'string' ],
-					'date_before'       => [ 'type' => 'string' ],
-					'date_after'        => [ 'type' => 'string' ],
-					'date_between'      => [
-						'type'  => 'array',
-						'items' => [ 'type' => 'string' ],
-					],
 					'status_is'         => [
-						'type'        => 'string',
-						'description' => 'Payout status (paid|pending|in_transit|canceled|failed).',
+						'type' => 'string',
+						'enum' => GetDeposits::STATUSES,
 					],
-					'status_is_not'     => [ 'type' => 'string' ],
+					'status_is_not'     => [
+						'type' => 'string',
+						'enum' => GetDeposits::STATUSES,
+					],
 				],
 				'additionalProperties' => false,
 			],
@@ -88,6 +90,6 @@ class GetDepositsSummary implements AbilityDefinition {
 	 * @return array|\WP_Error
 	 */
 	public static function execute( $input = null ) {
-		return AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/deposits/summary', is_array( $input ) ? $input : [] );
+		return AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/deposits/summary', self::read_date_filters( $input ) );
 	}
 }

@@ -52,7 +52,7 @@ class GetAuthorizations extends AbstractWCPayAbility implements AbilityDefinitio
 
 		return [
 			'label'               => __( 'List authorizations', 'woocommerce-payments' ),
-			'description'         => __( 'List the authorizations shown under Payments > Transactions > Uncaptured.', 'woocommerce-payments' ),
+			'description'         => __( 'List the authorizations shown under Payments > Transactions > Uncaptured.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',
@@ -102,6 +102,8 @@ class GetAuthorizations extends AbstractWCPayAbility implements AbilityDefinitio
 			'/wc/v3/payments/authorizations',
 			$input
 		);
+
+		$response = self::add_total_count( $response, '/wc/v3/payments/authorizations/summary', $input );
 
 		return self::wrap_paginated_response( $response, 'authorizations', $input['page'], $input['per_page'] );
 	}

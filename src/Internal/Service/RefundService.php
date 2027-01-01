@@ -45,7 +45,14 @@ class RefundService {
 			}
 			$request->set_source( 'woopayments_ability' );
 
-			return $request->send();
+			$refund = $request->send()->to_array();
+
+			// The server puts the whole payment here. Stripe's own refund object has only its ID.
+			if ( isset( $refund['payment_intent']['id'] ) ) {
+				$refund['payment_intent'] = $refund['payment_intent']['id'];
+			}
+
+			return $refund;
 		} catch ( \Throwable $e ) {
 			wc_get_logger()->error(
 				sprintf( 'Refund failed for charge %s: %s', $charge_id, $e->getMessage() ),

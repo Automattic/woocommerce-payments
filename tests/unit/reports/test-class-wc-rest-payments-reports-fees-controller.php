@@ -56,8 +56,8 @@ class WC_REST_Payments_Reports_Fees_Controller_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame(
 			[
-				'/wc/v3/payments/reports/fees',
 				'/wc/v3/payments/reports/fees/summary',
+				'/wc/v3/payments/reports/fees',
 				'/wc/v3/payments/reports/fees/download',
 				'/wc/v3/payments/reports/fees/download/(?P<export_id>[^/\\\\%]+)',
 			],
@@ -76,14 +76,21 @@ class WC_REST_Payments_Reports_Fees_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertFeesRouteRegistered( $routes, '/wc/v3/payments/reports/fees/download/(?P<export_id>[^/\\\\%]+)', 'GET' );
 	}
 
-	public function test_register_routes_returns_early_when_reports_area_disabled() {
+	/**
+	 * The `get-fees-summary` ability needs the summary on every store.
+	 */
+	public function test_register_routes_adds_only_the_summary_when_reports_area_disabled() {
 		add_filter( 'pre_option_' . WC_Payments_Features::REPORTS_AREA_FLAG_NAME, [ $this, 'return_disabled_flag' ] );
+		$this->setExpectedIncorrectUsage( 'register_rest_route' );
 
 		$this->controller->register_routes();
 
 		$routes = rest_get_server()->get_routes();
 
-		$this->assertSame( [], preg_grep( '~/wc/v3/payments/reports/fees~', array_keys( $routes ) ) );
+		$this->assertSame( [ '/wc/v3/payments/reports/fees/summary' ], array_values( preg_grep( '~/wc/v3/payments/reports/fees~', array_keys( $routes ) ) ) );
+
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
+		$this->assertSame( 403, rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/reports/fees/summary' ) )->get_status() );
 	}
 
 	public function test_get_collection_params_registers_fees_filters() {

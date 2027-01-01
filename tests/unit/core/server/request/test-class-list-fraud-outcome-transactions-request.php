@@ -77,6 +77,19 @@ class List_Fraud_Outcome_Transactions_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( WC_Payments_API_Client::FRAUD_OUTCOMES_API . '/status/' . $status, $request->get_api() );
 	}
 
+	/**
+	 * A search that is no list would be skipped, and the answer would have all outcomes.
+	 */
+	public function test_list_fraud_outcome_transactions_request_takes_a_single_search_term() {
+		$rest_request = new WP_REST_Request( 'GET' );
+		$rest_request->set_param( 'status', 'block' );
+		$rest_request->set_param( 'search', 'mercer' );
+
+		$request = List_Fraud_Outcome_Transactions::from_rest_request( $rest_request );
+
+		$this->assertSame( [ 'mercer' ], $request->get_param( 'search' ) );
+	}
+
 	public function test_list_fraud_outcome_transactions_request_format_response() {
 		$first_order = $this->create_order(
 			'pi_local_first',
