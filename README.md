@@ -25,17 +25,6 @@ If you run into errors with `pnpm install` it may be due to node version, try `n
 
 The git hooks run `corepack enable pnpm` when the pnpm on your `PATH` doesn't match the pinned version, so pnpm switches after you pull or change branches. If it doesn't, for example because a standalone pnpm (Homebrew, `~/Library/pnpm`) comes first on your `PATH`, run `corepack enable pnpm` and remove the standalone install.
 
-When running the `composer install/update`, composer may prompt you for a GitHub OAuth token before it can fetch the `subscriptions-core` package from github.
-
-```
-Loading composer repositories with package information
-GitHub API limit (0 calls/hr) is exhausted, could not fetch https://api.github.com/repos/automattic/woocommerce-subscriptions-core. Create a GitHub OAuth token to go over the API rate limit. You can also wait until ? for the rate limit to reset.
-
-Head to https://github.com/settings/tokens/new?scopes=repo&description=Composer+XXXXXX to retrieve a token. It will be stored in "/Users/yourname/.composer/auth.json" for future use by Composer.
-```
-
-To fix this up, follow the link provided in the prompt and paste the token into the terminal window to continue.
-
 ### Extending WooPayments
 
 If you are extending WooPayments, or building on top of it, please refer to the [core docs](includes/core/README.md) and directory (`includes/core`) for guides and recommended ways of doing it.

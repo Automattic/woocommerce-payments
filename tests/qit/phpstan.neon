@@ -5,8 +5,8 @@
 parameters:
     excludePaths:
         analyse:
-            # Built on the bundled subscriptions-core, which QIT can't see
-            # because it skips vendor/. Our dev config excludes them too.
+            # Built on WooCommerce Subscriptions, which QIT's scan can't
+            # see. Our dev config excludes them too.
             - includes/subscriptions
             - includes/compat/subscriptions
 

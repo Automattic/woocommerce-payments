@@ -1,0 +1,4 @@
+Significance: minor
+Type: update
+
+Remove the built-in subscriptions feature, deprecated since 10.2.0, along with the subscriptions library bundled for it. Stores with subscriptions created through it need WooCommerce Subscriptions to keep running and managing them.

@@ -113,10 +113,16 @@ export function updateIsMultiCurrencyEnabled( isEnabled ) {
 	return updateSettingsValues( { is_multi_currency_enabled: isEnabled } );
 }
 
-export function updateIsWCPaySubscriptionsEnabled( isEnabled ) {
-	return updateSettingsValues( {
-		is_wcpay_subscriptions_enabled: isEnabled,
-	} );
+/**
+ * Does nothing: the setting no longer exists. It returns an action no reducer handles, so the store, its saved
+ * settings and its dirty flag stay as they are.
+ *
+ * @deprecated 11.5.0 WooPayments no longer includes a subscriptions feature, and the server ignores this setting.
+ *
+ * @return {Object} An action that changes nothing.
+ */
+export function updateIsWCPaySubscriptionsEnabled() {
+	return { type: 'DEPRECATED_UPDATE_IS_WCPAY_SUBSCRIPTIONS_ENABLED' };
 }
 
 export function updateAccountStatementDescriptor( accountStatementDescriptor ) {

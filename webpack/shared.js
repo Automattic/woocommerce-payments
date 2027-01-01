@@ -40,10 +40,6 @@ module.exports = {
 			'multi-currency-async-renderer':
 				'./includes/multi-currency/client/async-renderer/index.ts',
 			order: './client/order/index.js',
-			'subscription-product-onboarding-modal':
-				'./client/subscription-product-onboarding/modal.js',
-			'subscription-product-onboarding-toast':
-				'./client/subscription-product-onboarding/toast.js',
 			'bnpl-site-messaging':
 				'./client/bnpl-site-messaging/product-and-classic-cart.js',
 			'bnpl-cart-block': './client/bnpl-site-messaging/cart-block.js',
