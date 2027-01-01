@@ -112,7 +112,7 @@
 		"@wordpress/views": "2.0.0",
 		"dataviews-settings-screen": "npm:@wordpress/dataviews@20.0.0",
 		"decimal.js-light": "2.5.1",
-		"intl-tel-input": "17.0.15",
+		"intl-tel-input": "29.5.13",
 		"lodash": "4.18.1"
 	},
 	"devDependencies": {
