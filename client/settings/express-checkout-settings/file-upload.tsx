@@ -3,8 +3,7 @@
  * External dependencies
  */
 import React from 'react';
-import { recordEvent } from 'tracks';
-import apiFetch from '@wordpress/api-fetch';
+import { speak } from '@wordpress/a11y';
 import { __ } from '@wordpress/i18n';
 import { useDispatch } from '@wordpress/data';
 import { useState } from '@wordpress/element';
@@ -16,6 +15,9 @@ import clsx from 'clsx';
  */
 import { BaseControl, Button } from '@wordpress/components';
 import { FileUploadControl } from 'wcpay/components/file-upload';
+import FileUploadError from 'wcpay/components/file-upload/upload-error';
+import './file-upload.scss';
+import { isFileTooLarge, uploadFile } from './upload-file';
 
 interface WooPayFileUploadProps {
 	fieldKey: string;
@@ -45,70 +47,51 @@ const WooPayFileUpload: React.FunctionComponent< WooPayFileUploadProps > = ( {
 
 	const { createErrorNotice } = useDispatch( 'core/notices' );
 
-	const fileSizeExceeded = ( size: number ) => {
-		const fileSizeLimitInBytes = 510000;
-		if ( fileSizeLimitInBytes < size ) {
-			createErrorNotice(
-				__(
-					'The file you have attached is exceeding the maximum limit.',
-					'woocommerce-payments'
-				)
-			);
-
-			return true;
-		}
-	};
-
 	const handleFileChange = async ( key: string, file: File ) => {
 		if ( ! file ) {
 			return;
 		}
 
-		if ( fileSizeExceeded( file.size ) ) {
+		if ( isFileTooLarge( file ) ) {
+			const message = __(
+				'The file you have attached is exceeding the maximum limit.',
+				'woocommerce-payments'
+			);
+			setUploadError( message );
+			speak( message, 'assertive' );
+			void createErrorNotice( message, { speak: false } );
 			return;
 		}
 
+		setUploadError( false );
 		setLoading( true );
 
-		recordEvent( 'wcpay_merchant_settings_file_upload_started', {
-			type: key,
-		} );
-
-		const body = new FormData();
-		body.append( 'file', file );
-		body.append( 'purpose', purpose );
-
 		try {
-			const uploadedFile: unknown = await apiFetch( {
-				path: '/wc/v3/payments/file',
-				method: 'post',
-				body,
+			const uploadedFile = await uploadFile( {
+				file,
+				purpose,
+				trackingKey: key,
 			} );
 
 			if ( uploadedFile ) {
 				// Store uploaded file ID.
-				updateFileID( ( uploadedFile as any ).id );
+				updateFileID( uploadedFile.id );
 			}
 
 			setLoading( false );
 			setUploadError( false );
-
-			recordEvent( 'wcpay_merchant_settings_file_upload_success', {
-				type: key,
-			} );
 		} catch ( err: any ) {
-			recordEvent( 'wcpay_merchant_settings_upload_failed', {
-				message: err.message,
-			} );
-
 			// Remove file ID
 			updateFileID( '' );
 
 			setLoading( false );
 			setUploadError( err.message || '' );
 
-			// Show error notice
-			createErrorNotice( err.message );
+			if ( err.message ) {
+				speak( err.message, 'assertive' );
+			}
+			// Show error notice without double-speaking alongside speak() above.
+			void createErrorNotice( err.message, { speak: false } );
 		}
 	};
 
@@ -152,7 +135,7 @@ const WooPayFileUpload: React.FunctionComponent< WooPayFileUploadProps > = ( {
 					accept={ accept }
 					disabled={ disabled }
 					isDone={ false }
-					error={ error }
+					error={ fileID ? '' : error }
 					onFileChange={ handleFileChange }
 					onFileRemove={ handleFileRemove }
 					showPreview={ true }
@@ -187,6 +170,11 @@ const WooPayFileUpload: React.FunctionComponent< WooPayFileUploadProps > = ( {
 					) }
 				</div>
 			</div>
+			{ fileID && error && (
+				<div className="woopay-settings__update-store-logo-error">
+					<FileUploadError error={ error } />
+				</div>
+			) }
 		</BaseControl>
 	);
 };

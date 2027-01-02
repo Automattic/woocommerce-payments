@@ -11,15 +11,15 @@ import { __, sprintf } from '@wordpress/i18n';
  */
 import './style.scss';
 
-const TIMEOUT_MS = 10000;
-const MAX_CACHE_SIZE = 500;
-const SESSION_CACHE_KEY = 'wcpay_mc_async_config';
-const SESSION_CACHE_TTL_MS = 300000; // 5 minutes, matches Cache-Control max-age.
+const timeoutMs = 10000;
+const maxCacheSize = 500;
+const sessionCacheKey = 'wcpay_mc_async_config';
+const sessionCacheTtlMs = 300000; // 5 minutes, matches Cache-Control max-age.
 
 // Markup that still needs a conversion pass when it shows up in the DOM. Block
 // prices carry no "converted" marker because blocks re-render them, so they are
 // matched unconditionally and reconverted idempotently.
-const PENDING_PRICE_SELECTORS = [
+const pendingPriceSelectors = [
 	'[data-wcpay-price]:not(.wcpay-price-converted)',
 	'[data-wcpay-sr-type]:not(.wcpay-sr-converted)',
 	'.wc-block-components-product-price',
@@ -72,7 +72,7 @@ interface SessionCacheEntry {
 	timestamp: number;
 }
 
-const PRICE_TYPES = [
+const priceTypes = [
 	'product',
 	'shipping',
 	'tax',
@@ -80,7 +80,7 @@ const PRICE_TYPES = [
 	'exchange_rate',
 ] as const;
 
-type PriceType = ( typeof PRICE_TYPES )[ number ];
+type PriceType = ( typeof priceTypes )[ number ];
 
 interface SrTextConfig {
 	sale_original: string;
@@ -198,12 +198,14 @@ class WCPayAsyncPriceRenderer {
 
 		let timeoutId: ReturnType< typeof setTimeout >;
 		try {
-			const timeoutPromise = new Promise< never >( ( _, reject ) => {
-				timeoutId = setTimeout(
-					() => reject( new Error( 'Config fetch timeout' ) ),
-					TIMEOUT_MS
-				);
-			} );
+			const timeoutPromise = new Promise< never >(
+				( resolve, reject ) => {
+					timeoutId = setTimeout(
+						() => reject( new Error( 'Config fetch timeout' ) ),
+						timeoutMs
+					);
+				}
+			);
 
 			this.config = await Promise.race( [
 				this.fetchConfig(),
@@ -249,13 +251,13 @@ class WCPayAsyncPriceRenderer {
 	 */
 	getCachedConfig(): PublicConfig | null {
 		try {
-			const raw = sessionStorage.getItem( SESSION_CACHE_KEY );
+			const raw = sessionStorage.getItem( sessionCacheKey );
 			if ( ! raw ) {
 				return null;
 			}
 			const entry: SessionCacheEntry = JSON.parse( raw );
-			if ( Date.now() - entry.timestamp > SESSION_CACHE_TTL_MS ) {
-				sessionStorage.removeItem( SESSION_CACHE_KEY );
+			if ( Date.now() - entry.timestamp > sessionCacheTtlMs ) {
+				sessionStorage.removeItem( sessionCacheKey );
 				return null;
 			}
 			this.decodeCurrencySymbols( entry.data );
@@ -274,10 +276,7 @@ class WCPayAsyncPriceRenderer {
 				data: config,
 				timestamp: Date.now(),
 			};
-			sessionStorage.setItem(
-				SESSION_CACHE_KEY,
-				JSON.stringify( entry )
-			);
+			sessionStorage.setItem( sessionCacheKey, JSON.stringify( entry ) );
 		} catch {
 			// sessionStorage unavailable or full — silently skip.
 		}
@@ -303,7 +302,7 @@ class WCPayAsyncPriceRenderer {
 				 * The textarea is detached (never in DOM) and used solely to
 				 * leverage the browser's built-in HTML entity decoder.
 				 */
-				textarea.innerHTML = currency.symbol; // eslint-disable-line no-unsanitized/property
+				textarea.innerHTML = currency.symbol;
 				currency.symbol = textarea.value;
 			}
 		}
@@ -407,7 +406,7 @@ class WCPayAsyncPriceRenderer {
 	 * Add an entry to the price cache with size limit.
 	 */
 	setCacheEntry( key: string, value: string ): void {
-		if ( this.cache.size >= MAX_CACHE_SIZE ) {
+		if ( this.cache.size >= maxCacheSize ) {
 			// Remove oldest entry.
 			const firstKey = this.cache.keys().next().value;
 			if ( firstKey !== undefined ) {
@@ -787,7 +786,7 @@ class WCPayAsyncPriceRenderer {
 					}
 
 					const el = node as Element;
-					const matchesAny = PENDING_PRICE_SELECTORS.some(
+					const matchesAny = pendingPriceSelectors.some(
 						( selector ) =>
 							el.matches?.( selector ) ||
 							el.querySelector?.( selector )
@@ -920,7 +919,7 @@ class WCPayAsyncPriceRenderer {
 /**
  * Plain decimal strings accepted by the public API, e.g. '10', '-1.5', '.50'.
  */
-const NUMERIC_STRING = /^-?(\d+(\.\d*)?|\.\d+)$/;
+const numericString = /^-?(\d+(\.\d*)?|\.\d+)$/;
 
 /**
  * Validate an amount passed to the public API.
@@ -938,7 +937,7 @@ const validateAmount = ( amount: unknown, method: string ): number | string => {
 		return amount;
 	}
 
-	if ( typeof amount === 'string' && NUMERIC_STRING.test( amount.trim() ) ) {
+	if ( typeof amount === 'string' && numericString.test( amount.trim() ) ) {
 		return amount.trim();
 	}
 
@@ -1011,11 +1010,11 @@ const createAsyncCurrencyApi = (
 		convert: ( amount, type = 'product' ) => {
 			const value = validateAmount( amount, 'convert' );
 
-			if ( ! ( PRICE_TYPES as readonly string[] ).includes( type ) ) {
+			if ( ! ( priceTypes as readonly string[] ).includes( type ) ) {
 				throw new TypeError(
 					`wcpayAsyncCurrency.convert(): unsupported type ${ JSON.stringify(
 						type
-					) }. Use one of: ${ PRICE_TYPES.join( ', ' ) }.`
+					) }. Use one of: ${ priceTypes.join( ', ' ) }.`
 				);
 			}
 

@@ -306,7 +306,7 @@ describe( 'mapTimelineEvents', () => {
 						currency: 'USD',
 						datetime: 1585751874,
 						deposit: {
-							arrival_date: 1585838274,
+							arrival_date: 1585785600,
 							id: 'dummy_po_5eaada696b281',
 						},
 						fee: 350,
@@ -806,6 +806,26 @@ describe( 'mapTimelineEvents', () => {
 					},
 				] )
 			).toMatchSnapshot();
+		} );
+
+		test( 'gives the calendar day of the payout a financing paydown is in', () => {
+			const [ paydown ] = mapTimelineEvents( [
+				{
+					type: 'financing_paydown',
+					datetime: 1643717044,
+					amount: -11000,
+					loan_id: 'flxln_1KOKzdR4ByxURRrFX9A65q40',
+					deposit: {
+						arrival_date: 1643760000,
+						id: 'dummy_po_5eaada696b281',
+					},
+				},
+			] );
+			const { container } = render( paydown.headline );
+
+			expect( container ).toHaveTextContent(
+				'$110.00 was subtracted from your Feb 2, 2022 payout.'
+			);
 		} );
 
 		test( 'in person payments - tap to pay', () => {

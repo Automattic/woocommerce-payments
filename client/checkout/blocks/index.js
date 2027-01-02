@@ -14,7 +14,6 @@ import { registerCheckoutFilters } from '@woocommerce/blocks-checkout';
  * Internal dependencies
  */
 import { getUPEConfig, getConfig } from 'utils/checkout';
-import { isLinkEnabled } from '../utils/upe';
 import WCPayAPI from '../api';
 import { SavedTokenHandler } from './saved-token-handler';
 import PaymentMethodLabel from './payment-method-label';
@@ -27,6 +26,7 @@ import {
 } from 'wcpay/express-checkout/block-buttons';
 
 import { getDeferredIntentCreationUPEFields } from './payment-elements';
+import { EditorPlaceholder } from './components/editor-placeholder';
 import { startPlaceOrderGuardOnCheckoutBlock } from './guard-place-order';
 import { handleWooPayEmailInput } from '../woopay/email-input-iframe';
 import { recordUserEvent } from 'tracks';
@@ -36,7 +36,6 @@ import { maybePersistAdminWoopayAppearance } from '../woopay/appearance/persist-
 import '../utils/copy-test-number';
 
 const enabledPaymentMethodsConfig = getUPEConfig( 'paymentMethodsConfig' );
-const isStripeLinkEnabled = isLinkEnabled( enabledPaymentMethodsConfig );
 
 // Create an API object, which will be used throughout the checkout.
 const api = new WCPayAPI(
@@ -45,7 +44,6 @@ const api = new WCPayAPI(
 		accountId: getUPEConfig( 'accountId' ),
 		forceNetworkSavedCards: getUPEConfig( 'forceNetworkSavedCards' ),
 		locale: getUPEConfig( 'locale' ),
-		isStripeLinkEnabled,
 	},
 	request
 );
@@ -74,11 +72,11 @@ Object.entries( enabledPaymentMethodsConfig )
 				api,
 				upeConfig.testingInstructions
 			),
-			edit: getDeferredIntentCreationUPEFields(
-				upeName,
-				enabledPaymentMethodsConfig,
-				api,
-				upeConfig.testingInstructions
+			edit: (
+				<EditorPlaceholder
+					paymentMethodId={ upeName }
+					testingInstructions={ upeConfig.testingInstructions }
+				/>
 			),
 			savedTokenComponent: (
 				<SavedTokenHandler

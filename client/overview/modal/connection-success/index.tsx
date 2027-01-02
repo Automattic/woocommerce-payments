@@ -23,7 +23,7 @@ export const ConnectionSuccessModal = () => {
 		setIsDismissed( true );
 
 		// Update the option to mark the modal as dismissed.
-		saveOption( 'wcpay_connection_success_modal_dismissed', true );
+		void saveOption( 'wcpay_connection_success_modal_dismissed', true );
 	};
 
 	return (

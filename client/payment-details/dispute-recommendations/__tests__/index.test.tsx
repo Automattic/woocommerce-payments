@@ -115,7 +115,7 @@ const toggleMore = async ( summary: HTMLElement ) => {
 	};
 	disclosure?.addEventListener( 'toggle', onToggle );
 	try {
-		user.click( summary );
+		await user.click( summary );
 		await waitFor( () => expect( toggled ).toBe( true ) );
 	} finally {
 		disclosure?.removeEventListener( 'toggle', onToggle );

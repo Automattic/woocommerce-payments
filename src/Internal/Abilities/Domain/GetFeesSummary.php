@@ -41,21 +41,22 @@ class GetFeesSummary extends AbstractWCPayAbility implements AbilityDefinition {
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get processing-fee summary', 'woocommerce-payments' ),
-			'description'         => __( 'Return aggregate processing-fee totals (count, fees, net) over a date range. Answers \'how much did I pay in fees this period?\'.', 'woocommerce-payments' ),
+			'description'         => __( 'Return aggregate processing-fee totals (count, fees, net) over a date range. Answers \'how much did I pay in fees this period?\'.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',
 				'default'              => (object) [],
-				'properties'           => [
-					'date_before'         => [ 'type' => 'string' ],
-					'date_after'          => [ 'type' => 'string' ],
-					'date_between'        => [
-						'type'  => 'array',
-						'items' => [ 'type' => 'string' ],
+				'properties'           => self::get_date_filter_properties() + [
+					// With "any", the fixed filter by fee type would let every payment in.
+					'match'               => [
+						'type' => 'string',
+						'enum' => [ 'all' ],
 					],
-					'match'               => [ 'type' => 'string' ],
 					'deposit_id'          => [ 'type' => 'string' ],
-					'payment_method_type' => [ 'type' => 'string' ],
+					'payment_method_type' => [
+						'type'        => 'string',
+						'description' => __( 'Card network or payment method, for example visa or sepa_debit, or several with commas. "card" finds nothing. The sources in get-transactions-summary are the ones this store has.', 'woocommerce-payments' ),
+					],
 				],
 				'additionalProperties' => false,
 			],
@@ -84,7 +85,7 @@ class GetFeesSummary extends AbstractWCPayAbility implements AbilityDefinition {
 	 * @return array|\WP_Error
 	 */
 	public static function execute( $input = null ) {
-		$input = is_array( $input ) ? $input : [];
+		$input = self::read_date_filters( $input );
 
 		return AbilitiesRegistrar::delegate_to_rest_controller(
 			'GET',

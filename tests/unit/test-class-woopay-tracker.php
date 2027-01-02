@@ -7,10 +7,15 @@
 
 use WCPay\WooPay_Tracker;
 
+// Test helpers are not autoloaded.
+require_once __DIR__ . '/helpers/trait-wcpay-checkout-endpoint-fixture.php';
+
 /**
  * WooPay_Tracker unit tests.
  */
 class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
+	use WCPay_Checkout_Endpoint_Fixture;
+
 	/**
 	 * @var WooPay_Tracker
 	 */
@@ -90,6 +95,7 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 
 	public function tearDown(): void {
 		try {
+			$this->tear_down_checkout_endpoint_fixture();
 			WC_Payments::set_database_cache( $this->cache );
 			parent::tearDown();
 		} finally {
@@ -162,17 +168,30 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( $params['is_shopper_tracking_enabled'] );
 	}
 
-	public function test_shopper_tracking_config_is_disabled_when_store_opts_out(): void {
+	/**
+	 * @dataProvider provider_values_without_consent
+	 */
+	public function test_shopper_tracking_config_is_disabled_without_store_consent( ?string $saved_value ): void {
 		$is_woopay_eligible   = true;
 		$is_account_connected = true;
 		$this->setup_woopay_environment( $is_woopay_eligible, $is_account_connected );
-		update_option( 'woocommerce_allow_tracking', 'no' );
+		delete_option( 'woocommerce_allow_tracking' );
+		if ( null !== $saved_value ) {
+			update_option( 'woocommerce_allow_tracking', $saved_value );
+		}
 
 		$config = $this->tracker->add_tracking_config_to_payment_fields( [] );
 		$params = $this->tracker->add_tracking_config_to_express_checkout( [] );
 
 		$this->assertFalse( $config['isShopperTrackingEnabled'] );
 		$this->assertFalse( $params['is_shopper_tracking_enabled'] );
+	}
+
+	public function provider_values_without_consent(): array {
+		return [
+			'opted out'   => [ 'no' ],
+			'never saved' => [ null ],
+		];
 	}
 
 	public function test_ajax_tracks_records_each_batched_event(): void {
@@ -477,6 +496,37 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 'value', $event_obj->test_property );
 		$this->assertEquals( 1234, $event_obj->_ui );
 		$this->assertEquals( $event_name, $event_obj->_en );
+		$this->assertSame( 'extension', $event_obj->wcpay_runtime );
+	}
+
+	public function test_checkout_block_records_a_checkout_page_view(): void {
+		$this->view_checkout_endpoint( [] );
+
+		do_action( 'woocommerce_blocks_enqueue_checkout_block_scripts_after' );
+
+		$this->assertContains( 'checkout_page_view', $this->get_frontend_tracks_event_names() );
+	}
+
+	/**
+	 * @dataProvider provide_endpoints_where_the_checkout_block_shows_no_form
+	 */
+	public function test_checkout_block_records_no_checkout_page_view_on_an_endpoint( string $endpoint ): void {
+		$this->view_checkout_endpoint( [ $endpoint => '7725' ] );
+
+		do_action( 'woocommerce_blocks_enqueue_checkout_block_scripts_after' );
+
+		$this->assertNotContains( 'checkout_page_view', $this->get_frontend_tracks_event_names() );
+	}
+
+	public function provide_endpoints_where_the_checkout_block_shows_no_form(): array {
+		return [
+			'order received' => [ 'order-received' ],
+			'order pay'      => [ 'order-pay' ],
+		];
+	}
+
+	private function get_frontend_tracks_event_names(): array {
+		return array_column( apply_filters( 'wcpay_frontend_tracks', [] ), 'event' );
 	}
 
 	private function setup_woopay_environment( bool $is_woopay_eligible, bool $is_stripe_connected, bool $is_admin = false ): void {
@@ -517,11 +567,9 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 			$screen = WP_Screen::get( self::TRACKER_ADMIN_SCREEN );
 		}
 
-		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited
 		$GLOBALS['current_screen'] = $screen;
 		$GLOBALS['typenow']        = $screen->post_type ?? null;
 		$GLOBALS['taxnow']         = $screen->taxonomy ?? null;
-		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
 	}
 
 	/**

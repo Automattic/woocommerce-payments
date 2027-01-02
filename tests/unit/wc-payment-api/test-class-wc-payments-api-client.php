@@ -11,6 +11,7 @@ use WCPay\Constants\Intent_Status;
 use WCPay\Constants\Order_Status;
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
 use WCPay\Core\Server\Request\Create_Intention;
+use WCPay\Core\Server\Request\List_Fraud_Outcome_Transactions;
 use WCPay\Core\Server\Request\Refund_Charge;
 use WCPay\Database_Cache;
 use WCPay\Exceptions\API_Exception;
@@ -165,6 +166,50 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( '', $charge['order']['ip_address'] );
 		$this->assertSame( '203.0.113.9', $dispute['evidence']['customer_purchase_ip'] );
 		$this->assertSame( '203.0.113.9', $updated['evidence']['customer_purchase_ip'] );
+	}
+
+	/**
+	 * The transactions list takes a single term too. Without it here, the summary would count all transactions.
+	 */
+	public function test_get_transactions_summary_searches_for_a_single_term() {
+		$url = '';
+		$this->mock_http_client->method( 'remote_request' )->willReturnCallback(
+			function ( $data ) use ( &$url ) {
+				$url = $data['url'];
+				return [
+					'body'     => '{"count":1}',
+					'response' => [ 'code' => 200 ],
+				];
+			}
+		);
+
+		$this->payments_api_client->get_transactions_summary( [ 'search' => 'ch_123' ] );
+
+		$query = [];
+		wp_parse_str( wp_parse_url( $url, PHP_URL_QUERY ), $query );
+		$this->assertSame( [ 'ch_123' ], $query['search'] );
+	}
+
+	/**
+	 * The server sends all fraud outcomes at once, so only this method knows how many there are.
+	 */
+	public function test_list_fraud_outcome_transactions_names_the_total_of_all_pages() {
+		$request = $this->getMockBuilder( List_Fraud_Outcome_Transactions::class )
+			->setConstructorArgs( [ $this->createMock( WC_Payments_API_Client::class ), $this->mock_http_client ] )
+			->onlyMethods( [ 'format_response' ] )
+			->getMock();
+		$request->method( 'format_response' )->willReturn( [ 'a', 'b', 'c', 'd', 'e' ] );
+		$request->set_status( 'block' );
+		$request->set_page( 2 );
+		$request->set_page_size( 2 );
+
+		$this->assertSame(
+			[
+				'data'        => [ 'c', 'd' ],
+				'total_count' => 5,
+			],
+			$this->payments_api_client->list_fraud_outcome_transactions( $request )
+		);
 	}
 
 	/**
@@ -925,6 +970,10 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			'Terminal connection token' => [ [ 'secret' => 'some-secret' ] ],
 			'customer description'      => [ [ 'description' => 'Name: some-secret, Guest' ] ],
 			'order key in metadata'     => [ [ 'metadata' => [ 'order_key' => 'some-secret' ] ] ],
+			'search terms'              => [ [ 'search' => [ 'some-secret' ] ] ],
+			'search term'               => [ [ 'search_term' => 'some-secret' ] ],
+			'user email'                => [ [ 'user_email' => 'some-secret' ] ],
+			'download URL'              => [ [ 'download_url' => 'https://example.com/some-secret' ] ],
 		];
 	}
 
@@ -968,13 +1017,18 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				)
 			);
 
-		$this->request_with_logger( $mock_internal_logger, [ [ 'email' => 'customer@example.com' ], 'abc', 'GET' ] );
+		$request_params = [
+			'email'  => 'customer@example.com',
+			'search' => [ 'some-secret' ],
+		];
+		$this->request_with_logger( $mock_internal_logger, [ $request_params, 'abc', 'GET' ] );
 
 		$this->assertNotNull( $captured_context, 'API REQUEST log entry was not captured.' );
 		$this->assertArrayHasKey( 'request', $captured_context );
 		$this->assertArrayHasKey( 'url', $captured_context['request'] );
 		$logged_url = $captured_context['request']['url'];
 		$this->assertStringNotContainsString( 'customer@example.com', rawurldecode( $logged_url ) );
+		$this->assertStringNotContainsString( 'some-secret', $logged_url );
 		parse_str( (string) wp_parse_url( $logged_url, PHP_URL_QUERY ), $query );
 		$this->assertSame(
 			'(redacted)',
@@ -1023,17 +1077,22 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_get_disputes_summary_success() {
 		$this->expect_http_request(
-			'https://public-api.wordpress.com/wpcom/v2/sites/%s/wcpay/disputes/summary?test_mode=0',
+			'https://public-api.wordpress.com/wpcom/v2/sites/%s/wcpay/disputes/summary?test_mode=0&status_is=needs_response&search%5B0%5D=won&search%5B1%5D=lost',
 			'GET',
 			[
 				'data' => [
-					'count' => 12,
+					'count' => 4,
 				],
 			]
 		);
 
-		$disputes_summary = $this->payments_api_client->get_disputes_summary();
-		$this->assertSame( 12, $disputes_summary['data']['count'] );
+		$disputes_summary = $this->payments_api_client->get_disputes_summary(
+			[
+				'status_is' => 'needs_response',
+				'search'    => [ 'won', 'lost' ],
+			]
+		);
+		$this->assertSame( 4, $disputes_summary['data']['count'] );
 	}
 
 	public function test_get_woopay_eligibility_success() {
@@ -1205,9 +1264,12 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			);
 
 		$request = $this->create_intention_request();
+		$start   = microtime( true );
 		$result  = $this->payments_api_client->send_request( $request );
+		$waited  = microtime( true ) - $start;
 
 		$this->assertSame( [ 'result' => 'error' ], $result );
+		$this->assertGreaterThanOrEqual( 1.75, $waited, 'The retries wait 250, 500 and 1,000 ms.' );
 		$this->assert_retries_used_one_idempotency_key( $keys );
 	}
 

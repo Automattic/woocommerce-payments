@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop adding a new window resize listener for the card brand logos each time the classic checkout's payment section is replaced.

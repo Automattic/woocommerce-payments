@@ -1,0 +1,6 @@
+// Nothing loads in the editor, so the skeleton shouldn't shimmer. Same effect
+// as Skeleton's `isStatic` (`.wcpay-skeleton__element--static`), scoped here so
+// the card and APM skeletons don't need a prop for the editor alone.
+.wcpay-editor-placeholder .wcpay-skeleton__element::after {
+	display: none;
+}

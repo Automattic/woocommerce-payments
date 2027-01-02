@@ -303,6 +303,38 @@ class Duplicates_Detection_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertEmpty( $result );
 	}
 
+	public function test_klarna_checkout_gateway_is_a_klarna_duplicate() {
+		$this->set_duplicates( \WCPay\PaymentMethods\Configs\Definitions\KlarnaDefinition::get_id(), 'yes', 'yes' );
+		$this->gateway_from_another_plugin->id = 'kco';
+
+		$result = $this->service->find_duplicates();
+
+		$this->assert_duplicate_groups(
+			[ 'klarna' => [ 'woocommerce_payments_klarna', 'kco' ] ],
+			$result
+		);
+	}
+
+	public function test_find_other_plugin_gateways_ignores_whether_woopayments_offers_the_method() {
+		$this->set_duplicates( \WCPay\PaymentMethods\Configs\Definitions\KlarnaDefinition::get_id(), 'no', 'yes' );
+
+		$this->assertSame( [ 'another_plugin_klarna' ], $this->service->find_other_plugin_gateways( 'klarna' ) );
+	}
+
+	public function test_find_other_plugin_gateways_excludes_woopayments_and_disabled_gateways() {
+		$this->set_duplicates( \WCPay\PaymentMethods\Configs\Definitions\KlarnaDefinition::get_id(), 'yes', 'no' );
+
+		$this->assertSame( [], $this->service->find_other_plugin_gateways( 'klarna' ) );
+	}
+
+	public function test_find_other_plugin_gateways_finds_klarna_checkout() {
+		$this->set_duplicates( \WCPay\PaymentMethods\Configs\Definitions\KlarnaDefinition::get_id(), 'no', 'yes' );
+		$this->gateway_from_another_plugin->id = 'kco';
+
+		$this->assertSame( [ 'kco' ], $this->service->find_other_plugin_gateways( 'klarna' ) );
+		$this->assertSame( [], $this->service->find_other_plugin_gateways( 'ideal' ) );
+	}
+
 	/**
 	 * Compares complete groups independently of how gateways were registered.
 	 *

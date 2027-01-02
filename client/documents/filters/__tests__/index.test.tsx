@@ -5,14 +5,16 @@
  */
 import React from 'react';
 import { act, render, screen, within } from '@testing-library/react';
-import { userEvent as user } from 'jest-utils/user-event-timers';
 import { getHistory, getQuery } from '@woocommerce/navigation';
 
 /**
  * Internal dependencies
  */
 import { DocumentsFilters } from '../';
-import { installScopedBrowserClock } from 'jest-utils/browser-state';
+import {
+	setupUserWithFakeTimers,
+	cleanupUserWithFakeTimers,
+} from 'jest-utils/user-event-timers';
 
 // TODO: this is a bit of a hack as we're mocking an old version of WC, we should relook at this.
 jest.mock( 'wcpay/utils/wc-settings', () => ( {
@@ -28,10 +30,10 @@ function getOptions( select: HTMLElement ) {
 describe( 'Documents filters', () => {
 	let incomingPath: string;
 	let incomingState: ReturnType< typeof getHistory >[ 'location' ][ 'state' ];
-	let browserClock: ReturnType< typeof installScopedBrowserClock >;
+	let user: ReturnType< typeof setupUserWithFakeTimers >;
 
 	beforeEach( async () => {
-		browserClock = installScopedBrowserClock();
+		user = setupUserWithFakeTimers();
 		incomingPath =
 			window.location.pathname +
 			window.location.search +
@@ -52,7 +54,7 @@ describe( 'Documents filters', () => {
 	} );
 
 	afterEach( () =>
-		browserClock.finish( () => {
+		cleanupUserWithFakeTimers( () => {
 			getHistory().replace( incomingPath, incomingState );
 		} )
 	);
@@ -63,7 +65,7 @@ describe( 'Documents filters', () => {
 		);
 		await user.click( screen.getByRole( 'button', { name: filter } ) );
 		// AdvancedFilters schedules focus on the new fieldset with a zero-delay timer.
-		act( () => browserClock.advanceBy( 0 ) );
+		act( () => jest.advanceTimersByTime( 0 ) );
 		expect( screen.getByRole( 'group', { name: filter } ) ).toHaveFocus();
 	}
 

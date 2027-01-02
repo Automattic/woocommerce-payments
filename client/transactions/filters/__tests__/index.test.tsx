@@ -5,7 +5,6 @@
  */
 import React from 'react';
 import { act, render, screen, within } from '@testing-library/react';
-import { userEvent as user } from 'jest-utils/user-event-timers';
 import { getHistory, getQuery } from '@woocommerce/navigation';
 
 /**
@@ -13,7 +12,10 @@ import { getHistory, getQuery } from '@woocommerce/navigation';
  */
 import { TransactionsFilters } from '../';
 import { getAdvancedFilters } from '../config';
-import { installScopedBrowserClock } from 'jest-utils/browser-state';
+import {
+	setupUserWithFakeTimers,
+	cleanupUserWithFakeTimers,
+} from 'jest-utils/user-event-timers';
 import { Transaction } from 'wcpay/data/transactions';
 import PAYMENT_METHOD_IDS, {
 	PAYMENT_METHOD_BRANDS,
@@ -55,10 +57,10 @@ describe( 'Transactions filters', () => {
 	let incomingState: ReturnType< typeof getHistory >[ 'location' ][ 'state' ];
 	let incomingSettings: typeof global.wcSettings;
 	let incomingConfig: PropertyDescriptor | undefined;
-	let browserClock: ReturnType< typeof installScopedBrowserClock >;
+	let user: ReturnType< typeof setupUserWithFakeTimers >;
 
 	beforeEach( async () => {
-		browserClock = installScopedBrowserClock();
+		user = setupUserWithFakeTimers();
 		incomingPath =
 			window.location.pathname +
 			window.location.search +
@@ -108,7 +110,7 @@ describe( 'Transactions filters', () => {
 	} );
 
 	afterEach( () =>
-		browserClock.finish( () => {
+		cleanupUserWithFakeTimers( () => {
 			global.wcSettings = incomingSettings;
 			if ( incomingConfig ) {
 				Object.defineProperty(
@@ -128,7 +130,7 @@ describe( 'Transactions filters', () => {
 			screen.getByRole( 'button', { name: /Add a Filter/i } )
 		);
 		await user.click( screen.getByRole( 'button', { name: filter } ) );
-		act( () => browserClock.advanceBy( 0 ) );
+		act( () => jest.advanceTimersByTime( 0 ) );
 	}
 
 	describe( 'when filtering by date', () => {

@@ -102,6 +102,7 @@ describe( 'Onboarding Form', () => {
 			name: 'Where is your business located?',
 		} );
 		await userEvent.click( field );
+
 		expect( field ).toHaveFocus();
 		await userEvent.keyboard( '{Enter}' );
 
@@ -147,8 +148,8 @@ describe( 'Onboarding Form', () => {
 			const textField = screen.getByLabelText(
 				'Where is your business located?'
 			);
-			textField.focus(); // Workaround for `type` not triggering focus.
-			await userEvent.paste( textField, 'United States' );
+			await userEvent.click( textField );
+			await userEvent.paste( 'United States' );
 
 			expect( setData ).toHaveBeenCalledWith( {
 				country: 'United States',
@@ -165,8 +166,9 @@ describe( 'Onboarding Form', () => {
 				'Where is your business located?'
 			);
 			await userEvent.click( textField );
+
 			expect( textField ).toHaveFocus();
-			await userEvent.paste( textField, 'John' );
+			await userEvent.paste( 'John' );
 
 			expect( validate ).toHaveBeenCalledWith( 'John' );
 		} );
@@ -190,9 +192,11 @@ describe( 'Onboarding Form', () => {
 				'Where is your business located?'
 			);
 			await userEvent.click( textField );
+
 			expect( textField ).toHaveFocus();
 			expect( validate ).not.toHaveBeenCalled();
 			await userEvent.tab();
+
 			expect( textField ).not.toHaveFocus();
 
 			expect( validate.mock.calls ).toStrictEqual( [ [] ] );

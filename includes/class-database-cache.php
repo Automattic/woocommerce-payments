@@ -407,6 +407,7 @@ class Database_Cache implements MultiCurrencyCacheInterface {
 		$cache_contents['fetched']            = time();
 		$cache_contents['errored']            = $errored;
 		$cache_contents['consecutive_errors'] = $consecutive_errors;
+		$cache_contents['version']            = WCPAY_VERSION_NUMBER;
 
 		// Write the in-memory cache.
 		$this->in_memory_cache[ $key ] = $cache_contents;

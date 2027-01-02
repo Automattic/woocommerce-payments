@@ -1,4 +1,4 @@
-/* eslint-disable valid-jsdoc,jsdoc/require-returns-description */
+/* eslint-disable jsdoc/require-returns-description */
 // disabled while we work on getting all the hooks typed.
 
 /**
@@ -315,7 +315,7 @@ export const useGetPaymentMethodStatuses = () =>
 	useSelect( ( select ) => select( STORE_NAME ).getPaymentMethodStatuses() );
 
 /**
- * @return {string[]}
+ * @return {import('wcpay/components/duplicate-notice').PaymentMethodToPluginsMap}
  */
 export const useGetDuplicatedPaymentMethodIds = () =>
 	useSelect( ( select ) =>
@@ -627,6 +627,19 @@ export const useAdvancedFraudProtectionSettings = () => {
 		advancedFraudProtectionSettings,
 		updateAdvancedFraudProtectionSettings,
 	];
+};
+
+/**
+ * @return {import('wcpay/types/wcpay-data-settings-hooks').GenericSettingsHook<boolean>}
+ */
+export const useFraudPreventionProxySupport = () => {
+	const { updateFraudPreventionProxySupport } = useDispatch( STORE_NAME );
+
+	const fraudPreventionProxySupport = useSelect( ( select ) =>
+		select( STORE_NAME ).getFraudPreventionProxySupport()
+	);
+
+	return [ fraudPreventionProxySupport, updateFraudPreventionProxySupport ];
 };
 
 /**

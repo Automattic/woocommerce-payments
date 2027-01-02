@@ -12,6 +12,7 @@ use Jetpack_Tracks_Event;
 use WC_Payments;
 use WC_Payments_Features;
 use WCPay\Constants\Country_Code;
+use WCPay\Internal\Service\TracksRuntimeService;
 use WP_Error;
 
 defined( 'ABSPATH' ) || exit; // block direct access.
@@ -308,7 +309,7 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 		 *
 		 * @param bool $enabled Whether shopper tracking is enabled.
 		 */
-		if ( ! apply_filters( 'wcpay_shopper_tracking_enabled', 'no' !== get_option( 'woocommerce_allow_tracking', '' ) ) ) {
+		if ( ! apply_filters( 'wcpay_shopper_tracking_enabled', 'yes' === get_option( 'woocommerce_allow_tracking' ) ) ) {
 			return false;
 		}
 
@@ -452,6 +453,8 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 		$properties['test_mode']     = WC_Payments::mode()->is_test() ? 1 : 0;
 		$properties['wcpay_version'] = WCPAY_VERSION_NUMBER;
 
+		$properties[ TracksRuntimeService::PROPERTY ] = TracksRuntimeService::RUNTIME;
+
 		// Add client's user agent to the event properties.
 		if ( ! empty( $_SERVER['HTTP_USER_AGENT'] ) ) {
 			$properties['_via_ua'] = sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) );
@@ -552,6 +555,15 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 	 * Record a Tracks event that the blocks checkout page has loaded.
 	 */
 	public function blocks_checkout_start() {
+		// The Checkout block fires this on the receipt and pay pages too, then shows the classic page instead.
+		if ( is_wc_endpoint_url( 'order-received' ) ) {
+			return;
+		}
+
+		if ( is_wc_endpoint_url( 'order-pay' ) ) {
+			return;
+		}
+
 		$is_woopay_enabled = WC_Payments_Features::is_woopay_enabled();
 		$this->maybe_record_wcpay_shopper_event(
 			'checkout_page_view',

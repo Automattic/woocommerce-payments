@@ -22,21 +22,11 @@ import {
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
-// Workaround for mocking @wordpress/data.
-// See https://github.com/WordPress/gutenberg/issues/15031
-jest.mock( '@wordpress/data', () => ( {
-	createRegistryControl: jest.fn(),
-	dispatch: jest.fn( () => ( {
-		setIsMatching: jest.fn(),
-		onLoad: jest.fn(),
-		onHistoryChange: jest.fn(),
-	} ) ),
-	registerStore: jest.fn(),
-	select: jest.fn(),
-	useDispatch: jest.fn( () => ( { createNotice: jest.fn() } ) ),
-	withDispatch: jest.fn( () => jest.fn() ),
-	withSelect: jest.fn( () => jest.fn() ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: jest.fn( () => ( { createNotice: jest.fn() } ) ),
+	} )
+);
 
 jest.mock( 'wcpay/data/authorizations', () => ( {
 	useAuthorizationsSummary: jest.fn(),
@@ -126,7 +116,7 @@ describe( 'TransactionsPage', () => {
 			isLoading: false,
 			isSaving: false,
 			isDirty: false,
-			saveSettings: () => null,
+			saveSettings: () => Promise.resolve( true ),
 		} );
 
 		mockUseTransactions.mockReturnValue( {

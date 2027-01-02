@@ -1,0 +1,5 @@
+Significance: patch
+Type: dev
+Comment: Lint: the multi-currency client is linted with the rest of the client, and TypeScript checks its three TypeScript files.
+
+

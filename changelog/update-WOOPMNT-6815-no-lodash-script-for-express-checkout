@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Stop loading the lodash script on product, cart and checkout pages for the express checkout buttons, which only used three small helpers from it.

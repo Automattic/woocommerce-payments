@@ -18,7 +18,7 @@ export type SettingsState = {
 	isLoading: boolean;
 	isSaving: boolean;
 	isDirty: boolean;
-	saveSettings: () => void;
+	saveSettings: ( keys?: string[] ) => Promise< boolean >;
 };
 
 interface FraudProtectionRule {

@@ -7,6 +7,8 @@
 
 namespace WCPay\Internal\Abilities\Domain;
 
+use WCPay\Core\Server\Request\Request_Utils;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -15,6 +17,11 @@ defined( 'ABSPATH' ) || exit;
  * @internal Plugin-internal base for classes in this Domain namespace.
  */
 abstract class AbstractWCPayAbility {
+
+	/**
+	 * Whether the dates that the ability filters by are calendar days in UTC, as those of payouts, and not times in the life of the store.
+	 */
+	protected const HAS_CALENDAR_DAYS = false;
 
 	/**
 	 * Build a paginated collection-output schema.
@@ -82,6 +89,98 @@ abstract class AbstractWCPayAbility {
 	}
 
 	/**
+	 * Build the date filter input properties for inclusion in an ability's
+	 * `input_schema['properties']` array. `read_date_filters()` reads them.
+	 *
+	 * @return array
+	 */
+	protected static function get_date_filter_properties(): array {
+		$day     = static::HAS_CALENDAR_DAYS
+			? __( 'A day (YYYY-MM-DD) counts whole and is a calendar day in UTC, as the date of a payout is.', 'woocommerce-payments' )
+			: __( 'A day (YYYY-MM-DD) counts whole and is a day in the store\'s timezone.', 'woocommerce-payments' );
+		$formats = ' ' . $day . ' ' . __( 'A date with a time (YYYY-MM-DD HH:MM:SS, or ISO 8601 with seconds, such as 2026-12-27T10:00:00+02:00) is in UTC unless it names an offset.', 'woocommerce-payments' );
+
+		return [
+			'date_before'  => [
+				'type'        => 'string',
+				'description' => __( 'Upper bound, included.', 'woocommerce-payments' ) . $formats,
+			],
+			'date_after'   => [
+				'type'        => 'string',
+				'description' => __( 'Lower bound, included.', 'woocommerce-payments' ) . $formats,
+			],
+			'date_between' => [
+				'type'        => 'array',
+				'items'       => [ 'type' => 'string' ],
+				'description' => __( 'Two-element range [start, end], both included.', 'woocommerce-payments' ) . $formats,
+			],
+		];
+	}
+
+	/**
+	 * Write the date filters as the REST routes take them, `Y-m-d H:i:s` in UTC.
+	 *
+	 * Without this, a day is refused or counts as its midnight, which leaves out the last day.
+	 *
+	 * @param mixed $input Input of the ability.
+	 * @return array
+	 */
+	protected static function read_date_filters( $input ): array {
+		$input = is_array( $input ) ? $input : [];
+
+		if ( isset( $input['date_after'] ) ) {
+			$input['date_after'] = self::read_date( $input['date_after'], false );
+		}
+
+		if ( isset( $input['date_before'] ) ) {
+			$input['date_before'] = self::read_date( $input['date_before'], true );
+		}
+
+		if ( isset( $input['date_between'] ) && is_array( $input['date_between'] ) && 2 === count( $input['date_between'] ) ) {
+			[ $start, $end ] = array_values( $input['date_between'] );
+			$range           = [ self::read_date( $start, false ), self::read_date( $end, true ) ];
+
+			// The server takes a range the wrong way round, but its days have to be completed in their order.
+			$input['date_between'] = $range[0] <= $range[1] ? $range : [ self::read_date( $end, false ), self::read_date( $start, true ) ];
+		}
+
+		return $input;
+	}
+
+	/**
+	 * Write a bound of a date filter as `Y-m-d H:i:s` in UTC. What has none of the documented forms is returned unchanged.
+	 *
+	 * @param mixed $date           Date as the caller wrote it.
+	 * @param bool  $is_upper_bound Whether a day counts to its last second, and not from its first.
+	 * @return mixed
+	 */
+	private static function read_date( $date, bool $is_upper_bound ) {
+		if (
+			! is_string( $date )
+			|| ! preg_match( '/\A(\d{4})-(\d{2})-(\d{2})(.+)?\z/', $date, $parts )
+			|| ! checkdate( (int) $parts[2], (int) $parts[3], (int) $parts[1] )
+		) {
+			return $date;
+		}
+
+		if ( isset( $parts[4] ) ) {
+			return rest_get_date_with_gmt( $date, true )[1] ?? $date;
+		}
+
+		$bound = $date . ( $is_upper_bound ? ' 23:59:59' : ' 00:00:00' );
+		if ( static::HAS_CALENDAR_DAYS ) {
+			return $bound;
+		}
+
+		try {
+			return Request_Utils::format_transaction_date_by_timezone( $bound, 'UTC', $is_upper_bound );
+		} catch ( \Exception $e ) {
+			// December 31, 9999, the end of an open range, has no next day to reckon with.
+			return $bound;
+		}
+	}
+
+	/**
 	 * Compute total_pages from a total count + per_page.
 	 *
 	 * @param int $total    Total result count.
@@ -96,12 +195,49 @@ abstract class AbstractWCPayAbility {
 	}
 
 	/**
+	 * Set `total_count` to the length of the whole list, from which `wrap_paginated_response()` takes the number of pages.
+	 *
+	 * Most list routes send no total, and the one for payouts counts only the rows of the page. A page that is not full
+	 * shows where the list ends. Only the others cost a second request.
+	 *
+	 * @param array|\WP_Error $response      Response of the list route.
+	 * @param string          $summary_route Route that counts the same list.
+	 * @param array           $input         Input of the ability, with `page` and `per_page`.
+	 * @return array|\WP_Error The response with its total, or the error of either route.
+	 */
+	protected static function add_total_count( $response, string $summary_route, array $input ) {
+		if ( is_wp_error( $response ) || ! is_array( $response['data'] ?? null ) ) {
+			return $response;
+		}
+
+		$rows = count( $response['data'] );
+		$seen = $rows > 0 ? ( $input['page'] - 1 ) * $input['per_page'] + $rows : 0;
+		if ( $rows < $input['per_page'] && ( $rows > 0 || 1 === $input['page'] ) ) {
+			$response['total_count'] = $seen;
+			return $response;
+		}
+
+		$summary = \WCPay\Internal\Abilities\AbilitiesRegistrar::delegate_to_rest_controller( 'GET', $summary_route, $input );
+		if ( is_wp_error( $summary ) ) {
+			return $summary;
+		}
+		if ( ! isset( $summary['count'] ) ) {
+			return new \WP_Error( 'wcpay_missing_total', __( 'The number of pages is not known. Try again.', 'woocommerce-payments' ) );
+		}
+
+		// A row can leave the list between the two requests.
+		$response['total_count'] = max( $seen, (int) $summary['count'] );
+		return $response;
+	}
+
+	/**
 	 * Wrap a controller's raw list response in the WC 10.9 paginated envelope.
 	 *
 	 * The WCPay REST controllers return either:
 	 *  (a) a flat list `[ item, item, ... ]` (older controllers), or
 	 *  (b) `{ data: [ item, ... ], total_count: N }` (modern controllers
-	 *      using the `Paginated` request class).
+	 *      using the `Paginated` request class, whose total comes from
+	 *      `add_total_count()`).
 	 *
 	 * This helper normalizes both shapes into:
 	 *   `{ <collection_key>: [...], total_pages, page, per_page }`.

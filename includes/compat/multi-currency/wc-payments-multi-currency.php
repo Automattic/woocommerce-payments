@@ -8,23 +8,6 @@
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Whether this is the Multi-Currency setup flow.
- */
-function wcpay_multi_currency_onboarding_check() {
-	$is_setup_page = false;
-
-	// Skip checking the HTTP referer if it is a cron job.
-	if ( ! defined( 'DOING_CRON' ) ) {
-		$http_referer = sanitize_text_field( wp_unslash( $_SERVER['HTTP_REFERER'] ?? '' ) );
-		if ( ! empty( $http_referer ) ) {
-			$is_setup_page = strpos( $http_referer, 'multi-currency-setup' ) !== false;
-		}
-	}
-
-	return $is_setup_page && current_user_can( 'manage_woocommerce' );
-}
-
-/**
  * Returns the MultiCurrency singleton.
  *
  * This function is declared unconditionally, on purpose: PHP hoists top-level function declarations
@@ -61,20 +44,11 @@ function WC_Payments_Multi_Currency() { // phpcs:ignore WordPress.NamingConventi
 // MultiCurrency here would autoload it even where the feature is off, fataling during an old/new file
 // mix while a manual update is in progress. This is the same predicate as MultiCurrency::is_enabled();
 // keep the two in sync.
-if ( ! WC_Payments_Features::is_customer_multi_currency_enabled() && ! wcpay_multi_currency_onboarding_check() ) {
+if ( ! WC_Payments_Features::is_customer_multi_currency_enabled() && ! WC_Payments_Features::is_multi_currency_setup() ) {
 	return;
 }
 
 add_action( 'plugins_loaded', 'WC_Payments_Multi_Currency', 12 );
-
-register_deactivation_hook( WCPAY_PLUGIN_FILE, 'wcpay_multi_currency_deactivated' );
-
-/**
- * Plugin deactivation hook.
- */
-function wcpay_multi_currency_deactivated() {
-	WCPay\MultiCurrency\MultiCurrency::remove_woo_admin_notes();
-}
 
 if ( ! function_exists( 'wc_get_currency_switcher_markup' ) ) {
 	/**

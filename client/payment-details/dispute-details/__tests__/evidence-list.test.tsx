@@ -28,9 +28,11 @@ jest.mock( 'wcpay/data/files', () => ( {
 	useFiles: jest.fn(),
 } ) );
 
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: jest.fn( () => ( { createNotice: mockCreateNotice } ) ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: jest.fn( () => ( { createNotice: mockCreateNotice } ) ),
+	} )
+);
 
 const mockApiFetch = apiFetch as jest.MockedFunction< typeof apiFetch >;
 const mockUseFiles = useFiles as jest.MockedFunction< typeof useFiles >;

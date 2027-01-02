@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Show the express checkout buttons sooner on the classic cart and checkout pages, by preparing them while the cart details load.

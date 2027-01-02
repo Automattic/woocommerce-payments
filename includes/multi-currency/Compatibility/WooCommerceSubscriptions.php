@@ -320,15 +320,6 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 			return false;
 		}
 
-		// WCPay Subs does a check against the product price and the total, we need to return the actual product price for this check.
-		// That method takes a WC_Subscription, so it cannot be running while the class is not loaded, and the backtrace
-		// need not be inspected: without this, every price read walks the stack on stores that load no subscriptions code.
-		if ( $this->utils->is_class_loaded( 'WC_Subscription' )
-			&& $this->utils->is_call_in_backtrace( [ 'WC_Payments_Subscription_Service->get_recurring_item_data_for_subscription' ] )
-			&& $this->utils->is_call_in_backtrace( [ 'WC_Product->get_price' ] ) ) {
-			return false;
-		}
-
 		return $should_convert;
 	}
 

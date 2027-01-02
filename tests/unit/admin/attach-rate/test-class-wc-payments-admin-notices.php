@@ -40,8 +40,8 @@ class WC_Payments_Admin_Notices_Test extends WCPAY_UnitTestCase {
 			set_transient( self::ELIGIBILITY_TRANSIENT, '1', HOUR_IN_SECONDS );
 			$this->assertSame( '1', get_transient( 'wcpay_one_and_done_eligible' ) );
 
-			/** Each WooCommerce order action receives the order ID first. */
-			do_action( $action, $order->get_id(), $order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
+			// Each WooCommerce order action receives the order ID first.
+			do_action( $action, $order->get_id(), $order );
 
 			$this->assertFalse( get_transient( 'wcpay_one_and_done_eligible' ), $action );
 		}
@@ -79,8 +79,7 @@ class WC_Payments_Admin_Notices_Test extends WCPAY_UnitTestCase {
 
 			$_SERVER['REQUEST_URI'] = '/wp-admin/admin.php?' . http_build_query( $_GET, '', '&' );
 
-			/** Initializes a WordPress admin request. */
-			do_action( 'admin_init' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
+			do_action( 'admin_init' );
 			$this->fail( 'Dismissing the notice should redirect.' );
 		} catch ( RuntimeException $exception ) {
 			$this->assertSame( $redirect, $exception );
@@ -111,8 +110,8 @@ class WC_Payments_Admin_Notices_Test extends WCPAY_UnitTestCase {
 		}
 
 		try {
-			$GLOBALS['wp_scripts'] = new WP_Scripts(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Isolate asset registration.
-			$GLOBALS['wp_styles']  = new WP_Styles(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Isolate asset registration.
+			$GLOBALS['wp_scripts'] = new WP_Scripts();
+			$GLOBALS['wp_styles']  = new WP_Styles();
 
 			$available = [];
 			add_action(
@@ -124,8 +123,7 @@ class WC_Payments_Admin_Notices_Test extends WCPAY_UnitTestCase {
 				},
 				9
 			);
-			/** Registers and enqueues assets for a WordPress admin screen. */
-			do_action( 'admin_enqueue_scripts', 'index.php' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
+			do_action( 'admin_enqueue_scripts', 'index.php' );
 
 			$this->assertSame(
 				[

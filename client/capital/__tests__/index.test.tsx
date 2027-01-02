@@ -121,9 +121,43 @@ describe( 'CapitalPage', () => {
 		const { container } = render( <CapitalPage /> );
 
 		expect(
+			within( container ).getByText( /Viewing test loans\./ )
+		).toBeInTheDocument();
+		expect(
 			screen.getByRole( 'heading', { name: 'All loans' } )
 		).toBeInTheDocument();
-		expect( container ).toMatchSnapshot();
+		expect(
+			screen.getByText( 'Active loan overview' )
+		).toBeInTheDocument();
+
+		const [ , loanRow ] = screen.getAllByRole( 'row' );
+		expect(
+			Array.from( loanRow.children, ( cell ) => cell.textContent )
+		).toEqual( [
+			'Oct 28, 2024',
+			'Active',
+			'$1,000.00',
+			'$100.00',
+			'15%',
+			'-',
+		] );
+		expect( within( loanRow ).getByText( 'Active' ) ).toHaveClass(
+			'chip-warning'
+		);
+		expect(
+			within( loanRow ).getByRole( 'link', { name: 'Oct 28, 2024' } )
+		).toHaveAttribute(
+			'href',
+			'admin.php?page=wc-admin&path=%2Fpayments%2Ftransactions&type=charge&filter=advanced&loan_id_is=financingoffer_1QEpQ2J5cIRIG92xWoVJJE3S'
+		);
+		expect(
+			Array.from(
+				container.querySelectorAll(
+					'.woocommerce-table__summary-item'
+				),
+				( item ) => item.textContent
+			)
+		).toEqual( [ '1loan', '$1,000.00total', '$100.00fixed fees' ] );
 	} );
 
 	it( 'shows loading state when loans are being fetched', () => {

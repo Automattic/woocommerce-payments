@@ -39,6 +39,7 @@ import StripeSpinner from 'wcpay/components/stripe-spinner';
 import { getAdminUrl, isInTestModeOnboarding } from 'wcpay/utils';
 import { EmbeddedConnectNotificationBanner } from 'wcpay/embedded-components';
 import SpotlightPromotion from 'promotions/spotlight';
+import KlarnaAutoEnablementNotice from 'promotions/klarna-auto-enablement';
 
 const OverviewPageError = () => {
 	const queryParams = getQuery();
@@ -200,7 +201,6 @@ const OverviewPage = () => {
 		setTestDriveSuccessDisplayed( true );
 	}
 
-	// eslint-disable-next-line valid-jsdoc
 	/**
 	 * Configure custom banner behaviour so the banner isn't shown when there are no action items.
 	 * We'll use notificationBannerMessage for that.
@@ -261,6 +261,9 @@ const OverviewPage = () => {
 
 	return (
 		<Page isNarrow className="wcpay-overview">
+			<ErrorBoundary>
+				<KlarnaAutoEnablementNotice />
+			</ErrorBoundary>
 			<OverviewPageError />
 			<JetpackIdcNotice />
 			{ showLoanOfferError && (

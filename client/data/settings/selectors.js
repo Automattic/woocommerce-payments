@@ -178,10 +178,6 @@ export const getIsWCPaySubscriptionsEligible = ( state ) => {
 	return getSettings( state ).is_wcpay_subscriptions_eligible || false;
 };
 
-export const getIsSubscriptionsPluginActive = ( state ) => {
-	return getSettings( state ).is_subscriptions_plugin_active || false;
-};
-
 export const getIsWooPayEnabled = ( state ) => {
 	return getSettings( state ).is_woopay_enabled || false;
 };
@@ -206,6 +202,11 @@ export const getCurrentProtectionLevel = ( state ) => {
 
 export const getAdvancedFraudProtectionSettings = ( state ) => {
 	return getSettings( state ).advanced_fraud_protection_settings || EMPTY_ARR;
+};
+
+export const getFraudPreventionProxySupport = ( state ) => {
+	const value = getSettings( state ).fraud_prevention_proxy_support;
+	return undefined === value ? true : value;
 };
 
 export const getShowWooPayIncompatibilityNotice = ( state ) => {

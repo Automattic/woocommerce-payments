@@ -180,17 +180,25 @@ export function updateDepositScheduleMonthlyAnchor(
 	} );
 }
 
-export function* saveSettings() {
+export function* saveSettings( keys ) {
 	let error = null;
 	try {
 		const settings = select( STORE_NAME ).getSettings();
+		const data =
+			Array.isArray( keys ) && keys.length > 0
+				? Object.fromEntries(
+						keys
+							.filter( ( key ) => key in settings )
+							.map( ( key ) => [ key, settings[ key ] ] )
+					)
+				: settings;
 
 		yield updateIsSavingSettings( true, null );
 
 		const response = yield apiFetch( {
 			path: `${ NAMESPACE }/settings`,
 			method: 'post',
-			data: settings,
+			data,
 		} );
 
 		// otherwise mid-save edits linger in the store with `isDirty` falsely false
@@ -208,12 +216,11 @@ export function* saveSettings() {
 			__( 'Error saving settings.', 'woocommerce-payments' )
 		);
 
-		// Surface the raw server error as a second notice only when we can't show it
+		// Surface the error reason as a second notice only when we can't show it
 		// inline next to a specific field (i.e. the response has no per-field details).
-		if ( error.server_error && ! error.data?.details ) {
-			yield dispatch( 'core/notices' ).createErrorNotice(
-				error.server_error
-			);
+		const errorDetail = error.server_error || error.message;
+		if ( errorDetail && ! error.data?.details ) {
+			yield dispatch( 'core/notices' ).createErrorNotice( errorDetail );
 		}
 	} finally {
 		yield updateIsSavingSettings( false, error );
@@ -251,6 +258,12 @@ export function updateProtectionLevel( level ) {
 export function updateAdvancedFraudProtectionSettings( settings ) {
 	return updateSettingsValues( {
 		advanced_fraud_protection_settings: settings,
+	} );
+}
+
+export function updateFraudPreventionProxySupport( enabled ) {
+	return updateSettingsValues( {
+		fraud_prevention_proxy_support: enabled,
 	} );
 }
 

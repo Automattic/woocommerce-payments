@@ -26,6 +26,16 @@ class WC_Payments_Subscriptions_Migrator_Test extends WCPAY_UnitTestCase {
 		$this->mock_api_client = $this->createMock( WC_Payments_API_Client::class );
 	}
 
+	public function test_the_file_loads_without_woocommerce_subscriptions() {
+		// The test suite always has the parent class, so load the file in a process without it.
+		$result = PHPUnit_Utils::run_in_fresh_process(
+			'define( "ABSPATH", "/" ); require $argv[1]; echo "loaded";',
+			( new ReflectionClass( WC_Payments_Subscriptions_Migrator::class ) )->getFileName()
+		);
+
+		$this->assertSame( 'loaded', $result );
+	}
+
 	public function test_payments_subscriptions_migrate_simple() {
 		$mock_subscription          = new WC_Subscription();
 		$mock_wcpay_subscription_id = 'wcpay_subscription_id_12345';
@@ -76,5 +86,34 @@ class WC_Payments_Subscriptions_Migrator_Test extends WCPAY_UnitTestCase {
 
 		$migrated_subscription = new WC_Subscription( $mock_subscription->get_id() );
 		$this->assertSame( 'wcpay_subscription_id_12345', $migrated_subscription->get_meta( '_migrated_wcpay_subscription_id' ) );
+	}
+
+	/**
+	 * A store that activates WooCommerce Subscriptions keeps the built-in subscriptions option on, and must still
+	 * find the migration tool.
+	 */
+	public function test_migration_tool_is_offered_while_the_built_in_subscriptions_option_is_on() {
+		update_option( '_wcpay_feature_subscriptions', '1' );
+		$migrator = $this->getMockBuilder( WC_Payments_Subscriptions_Migrator::class )
+			->setConstructorArgs( [ $this->mock_api_client ] )
+			->onlyMethods( [ 'get_stripe_billing_subscription_count', 'is_migrating' ] )
+			->getMock();
+		$migrator->method( 'get_stripe_billing_subscription_count' )->willReturn( 1 );
+		$migrator->method( 'is_migrating' )->willReturn( false );
+
+		$tools = $migrator->add_manual_migration_tool( [] );
+		delete_option( '_wcpay_feature_subscriptions' );
+
+		$this->assertArrayHasKey( 'migrate_wcpay_subscriptions', $tools );
+	}
+
+	public function test_migration_tool_is_not_offered_without_stripe_billing_subscriptions() {
+		$migrator = $this->getMockBuilder( WC_Payments_Subscriptions_Migrator::class )
+			->setConstructorArgs( [ $this->mock_api_client ] )
+			->onlyMethods( [ 'get_stripe_billing_subscription_count' ] )
+			->getMock();
+		$migrator->method( 'get_stripe_billing_subscription_count' )->willReturn( 0 );
+
+		$this->assertSame( [], $migrator->add_manual_migration_tool( [] ) );
 	}
 }

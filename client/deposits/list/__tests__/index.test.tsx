@@ -3,7 +3,7 @@
 /**
  * External dependencies
  */
-import React, { act } from 'react';
+import React from 'react';
 import { render, screen, within } from '@testing-library/react';
 import { getHistory } from '@woocommerce/navigation';
 import user from '@testing-library/user-event';
@@ -42,7 +42,7 @@ jest.mock( '@woocommerce/data', () => {
 const mockDeposits = [
 	{
 		id: 'po_mock1',
-		date: '2020-01-02 17:46:02',
+		date: '2020-01-02 00:00:00',
 		type: 'deposit',
 		amount: 2000,
 		status: 'paid',
@@ -417,9 +417,7 @@ describe( 'Deposits list', () => {
 			} );
 
 			const { getByRole } = render( <DepositsList /> );
-			await act( async () => {
-				await user.click( getByRole( 'button', { name: 'Export' } ) );
-			} );
+			await user.click( getByRole( 'button', { name: 'Export' } ) );
 
 			expect( confirmExport ).toHaveBeenCalledTimes( 1 );
 			expect( confirmExport ).toHaveBeenCalledWith(

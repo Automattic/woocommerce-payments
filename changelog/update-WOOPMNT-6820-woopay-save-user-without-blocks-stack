@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Load the WooPay save-my-info script on the classic checkout without the WooCommerce Blocks checkout scripts, which it only needs on the block checkout. On the classic checkout and pay for order pages, WooPayments no longer loads the Blocks checkout packages, `wp-components`, `wp-notices` or the `wc/store/*` data stores, so extensions that use them there must declare them as dependencies.

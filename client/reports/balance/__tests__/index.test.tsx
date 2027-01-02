@@ -53,11 +53,13 @@ jest.mock( '@wordpress/a11y', () => ( {
 		mockSpeak( message, politeness ),
 } ) );
 
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: () => ( {
-		createNotice: mockCreateNotice,
-	} ),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: () => ( {
+			createNotice: mockCreateNotice,
+		} ),
+	} )
+);
 
 jest.mock( '@woocommerce/csv-export', () => {
 	const actual = jest.requireActual( '@woocommerce/csv-export' );
@@ -562,11 +564,13 @@ describe( 'BalanceReport', () => {
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Export' } )
 		);
+
 		expect( mockDownloadCSVFile ).not.toHaveBeenCalled();
 
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Reload report' } )
 		);
+
 		expect( onReload ).toHaveBeenCalledWith( period );
 	} );
 
@@ -817,7 +821,7 @@ describe( 'BalanceReport', () => {
 		// The active Date chip is expanded by default — the mount effect opens
 		// the chips row DataViews keeps collapsed for non-primary filters.
 		// The chip renders as a focusable summary, not a role-queryable
-		// control, so this pins the DataViews 14 class name on purpose (it
+		// control, so this pins the DataViews class name on purpose (it
 		// pairs with the openFiltersRowWorkaround selector coupling).
 		expect(
 			dataView.querySelector( '.dataviews-filters__summary-chip' )
@@ -1469,19 +1473,15 @@ describe( 'BalanceReport Tracks', () => {
 				screen.queryByRole( 'button', { name: label } )
 			).not.toBeInTheDocument();
 
-			await act( async () => {
-				await userEvent.click(
-					screen.getByRole( 'button', {
-						name: /Date between \(inc\):/,
-					} )
-				);
-			} );
+			await userEvent.click(
+				screen.getByRole( 'button', {
+					name: /Date between \(inc\):/,
+				} )
+			);
 			const filterPopover = await screen.findByRole( 'dialog' );
 			const presetButton = await within( filterPopover ).findByRole(
 				'button',
-				{
-					name: label,
-				}
+				{ name: label, pressed: false }
 			);
 
 			expectPresetButtonBefore(
@@ -1542,19 +1542,15 @@ describe( 'BalanceReport Tracks', () => {
 				{ onReload: jest.fn() }
 			);
 
-			await act( async () => {
-				await userEvent.click(
-					screen.getByRole( 'button', {
-						name: /Date between \(inc\):/,
-					} )
-				);
-			} );
+			await userEvent.click(
+				screen.getByRole( 'button', {
+					name: /Date between \(inc\):/,
+				} )
+			);
 			const filterPopover = await screen.findByRole( 'dialog' );
 			const presetButton = await within( filterPopover ).findByRole(
 				'button',
-				{
-					name: label,
-				}
+				{ name: label, pressed: true }
 			);
 
 			expect( presetButton ).toHaveAttribute( 'aria-pressed', 'true' );
@@ -1571,6 +1567,48 @@ describe( 'BalanceReport Tracks', () => {
 		}
 	);
 
+	it( 'applies a range picked in the calendar only once both ends are picked', async () => {
+		mockBalanceDateFilterState( {
+			value: {
+				operator: 'between',
+				value: [ '2026-04-01', '2026-04-30' ],
+			},
+		} );
+		renderBalanceReportWithDateFilterNow(
+			new Date( '2026-05-15T12:00:00.000Z' ),
+			{ onReload: jest.fn() }
+		);
+		await userEvent.click(
+			screen.getByRole( 'button', { name: /Date between \(inc\):/ } )
+		);
+		const filterPopover = await screen.findByRole( 'dialog' );
+
+		await userEvent.click(
+			within( filterPopover ).getByRole( 'button', {
+				name: /April 5, 2026/,
+			} )
+		);
+
+		expect( mockSetBalanceDateFilterValue ).not.toHaveBeenCalled();
+		expect(
+			within( filterPopover ).queryByRole( 'button', {
+				name: 'Previous month',
+				pressed: true,
+			} )
+		).not.toBeInTheDocument();
+
+		await userEvent.click(
+			within( filterPopover ).getByRole( 'button', {
+				name: /April 9, 2026/,
+			} )
+		);
+
+		expect( mockSetBalanceDateFilterValue ).toHaveBeenCalledWith( {
+			operator: 'between',
+			value: [ '2026-04-05', '2026-04-09' ],
+		} );
+	} );
+
 	it( 'does not mark Custom disabled as the selected range changes', async () => {
 		const now = new Date( '2026-05-15T12:00:00.000Z' );
 		const onReload = jest.fn();
@@ -1585,13 +1623,11 @@ describe( 'BalanceReport Tracks', () => {
 			onReload,
 		} );
 
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'button', {
-					name: /Date between \(inc\):/,
-				} )
-			);
-		} );
+		await userEvent.click(
+			screen.getByRole( 'button', {
+				name: /Date between \(inc\):/,
+			} )
+		);
 		let filterPopover = await screen.findByRole( 'dialog' );
 		expect(
 			within( filterPopover ).getByRole( 'button', {
@@ -1652,25 +1688,22 @@ describe( 'BalanceReport Tracks', () => {
 				onReload,
 			} );
 
-			await act( async () => {
-				await userEvent.click(
-					screen.getByRole( 'button', {
-						name: /Date between \(inc\):/,
-					} )
-				);
-			} );
+			await userEvent.click(
+				screen.getByRole( 'button', {
+					name: /Date between \(inc\):/,
+				} )
+			);
 			const filterPopover = await screen.findByRole( 'dialog' );
 			const nativePreset = within( filterPopover ).getByRole( 'button', {
 				name: nativeLabel,
 			} );
 			const customPreset = await within( filterPopover ).findByRole(
 				'button',
-				{
-					name: customLabel,
-				}
+				{ name: customLabel, pressed: false }
 			);
 
 			await userEvent.click( nativePreset );
+
 			expect( nativePreset ).toHaveAttribute( 'aria-pressed', 'true' );
 
 			const clock = installScopedBrowserClock( {
@@ -1696,6 +1729,7 @@ describe( 'BalanceReport Tracks', () => {
 			expect(
 				await within( rerenderedPopover ).findByRole( 'button', {
 					name: customLabel,
+					pressed: true,
 				} )
 			).toHaveAttribute( 'aria-pressed', 'true' );
 			expect(

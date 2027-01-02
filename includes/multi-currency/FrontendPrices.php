@@ -835,12 +835,19 @@ class FrontendPrices {
 	/**
 	 * Returns the price range for a variation.
 	 *
-	 * @param array $variation_prices The variation's prices.
+	 * @param array|mixed $variation_prices The variation's prices.
 	 *
-	 * @return array The converted variation's prices.
+	 * @return array|mixed The converted variation's prices.
 	 */
 	public function get_variation_price_range( $variation_prices ) {
+		if ( ! is_array( $variation_prices ) ) {
+			return $variation_prices;
+		}
+
 		foreach ( $variation_prices as $price_type => $prices ) {
+			if ( ! is_array( $prices ) ) {
+				continue;
+			}
 			foreach ( $prices as $variation_id => $price ) {
 				$variation_prices[ $price_type ][ $variation_id ] = $this->get_product_price_string( $price );
 			}

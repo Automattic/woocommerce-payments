@@ -81,17 +81,6 @@ class Utils {
 	}
 
 	/**
-	 * Checks whether a class is already loaded, without ever triggering autoloading.
-	 *
-	 * @param string $class_name The class name to check.
-	 *
-	 * @return bool True if the class is loaded, false if not.
-	 */
-	public function is_class_loaded( string $class_name ): bool {
-		return class_exists( $class_name, false );
-	}
-
-	/**
 	 * Checks the query_vars array for a particular pagename and variable to be set.
 	 *
 	 * @param array $pages Array of the pagenames to check for.
@@ -102,7 +91,7 @@ class Utils {
 	public function is_page_with_vars( array $pages, array $vars ): bool {
 		global $wp;
 
-		if ( $wp->query_vars && isset( $wp->query_vars['pagename'] ) && in_array( $wp->query_vars['pagename'], $pages, true ) ) {
+		if ( isset( $wp->query_vars['pagename'] ) && in_array( $wp->query_vars['pagename'], $pages, true ) ) {
 			foreach ( $vars as $var ) {
 				if ( isset( $wp->query_vars[ $var ] ) ) {
 					return true;

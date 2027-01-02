@@ -14,7 +14,7 @@ import GroupedSelectControl, { GroupedSelectControlProps } from '..';
 // search box can log an un-awaited act() console error, which fails the test.
 const openAndSearch = async ( searchText: string ) => {
 	await userEvent.click( screen.getByRole( 'button' ) );
-	fireEvent.change( screen.getByRole( 'textbox' ), {
+	fireEvent.change( screen.getByRole( 'combobox' ), {
 		target: { value: searchText },
 	} );
 };
@@ -132,7 +132,7 @@ describe( 'Grouped Select Control', () => {
 		const select = screen.getByRole( 'button' );
 		await userEvent.click( select );
 
-		const input = screen.getByRole( 'textbox' );
+		const input = screen.getByRole( 'combobox' );
 
 		fireEvent.change( input, { target: { value: '1' } } );
 		expect( screen.getByText( 'Option 1' ) ).toBeInTheDocument();
@@ -145,7 +145,7 @@ describe( 'Grouped Select Control', () => {
 		const select = screen.getByRole( 'button' );
 		await userEvent.click( select );
 
-		const input = screen.getByRole( 'textbox' );
+		const input = screen.getByRole( 'combobox' );
 
 		fireEvent.change( input, { target: { value: 'z' } } );
 		expect( screen.queryByText( 'Option 1' ) ).not.toBeInTheDocument();
@@ -178,9 +178,12 @@ describe( 'Grouped Select Control', () => {
 
 		await userEvent.keyboard( '{ArrowDown}{ArrowDown}' );
 
-		expect(
-			screen.getByRole( 'option', { name: 'Option 3' } )
-		).toHaveClass( 'is-highlighted' );
+		const highlighted = screen.getByRole( 'option', { name: 'Option 3' } );
+		expect( highlighted ).toHaveClass( 'is-highlighted' );
+		expect( screen.getByRole( 'combobox' ) ).toHaveAttribute(
+			'aria-activedescendant',
+			highlighted.id
+		);
 
 		await userEvent.keyboard( '{Enter}' );
 
@@ -189,6 +192,75 @@ describe( 'Grouped Select Control', () => {
 				selectedItem: options[ 4 ],
 			} )
 		);
+	} );
+
+	it( 'returns focus to the field after picking an option from the search results', async () => {
+		renderControl( { searchable: true } );
+
+		await openAndSearch( 'Option' );
+		await userEvent.keyboard( '{ArrowDown}{Enter}' );
+
+		expect( screen.getByRole( 'button' ) ).toHaveFocus();
+	} );
+
+	it( 'returns focus to the field when the menu is closed with Escape', async () => {
+		renderControl( { searchable: true } );
+
+		const select = screen.getByRole( 'button' );
+		await userEvent.click( select );
+		await userEvent.keyboard( '{Escape}' );
+
+		expect( select ).toHaveFocus();
+		expect( onChange ).not.toHaveBeenCalled();
+	} );
+
+	it( 'returns focus to the field after clicking an option', async () => {
+		renderControl( { searchable: true } );
+
+		const select = screen.getByRole( 'button' );
+		await userEvent.click( select );
+		await userEvent.click(
+			screen.getByRole( 'option', { name: 'Option 1' } )
+		);
+
+		expect( select ).toHaveFocus();
+	} );
+
+	// Safari doesn't focus a button on click, so closing the menu from the
+	// field would otherwise leave focus on the page body. fireEvent.click
+	// clicks without moving focus, as Safari does.
+	it( 'returns focus to the field when the menu is closed by clicking the field', async () => {
+		renderControl( { searchable: true } );
+
+		const select = screen.getByRole( 'button' );
+		await userEvent.click( select );
+		fireEvent.click( select );
+
+		expect( screen.queryByRole( 'combobox' ) ).not.toBeInTheDocument();
+		expect( select ).toHaveFocus();
+	} );
+
+	it( 'leaves focus on the element clicked outside the open menu', async () => {
+		render(
+			<>
+				<GroupedSelectControl
+					label="Group select"
+					options={ options }
+					onChange={ onChange }
+					searchable
+				/>
+				<input aria-label="Other field" />
+			</>
+		);
+
+		await userEvent.click( screen.getByRole( 'button' ) );
+		const otherField = screen.getByRole( 'textbox', {
+			name: 'Other field',
+		} );
+		await userEvent.click( otherField );
+
+		expect( screen.queryByRole( 'combobox' ) ).not.toBeInTheDocument();
+		expect( otherField ).toHaveFocus();
 	} );
 
 	it( 'selects the clicked option among duplicate names in search results', async () => {
@@ -243,7 +315,7 @@ describe( 'Grouped Select Control', () => {
 
 		await userEvent.click( screen.getByRole( 'button' ) );
 		await userEvent.keyboard( '{ArrowDown}{ArrowDown}{ArrowDown}' );
-		fireEvent.change( screen.getByRole( 'textbox' ), {
+		fireEvent.change( screen.getByRole( 'combobox' ), {
 			target: { value: 'Option' },
 		} );
 
@@ -271,6 +343,27 @@ describe( 'Grouped Select Control', () => {
 		).toBeInTheDocument();
 	} );
 
+	it( 'exposes the search field as a combobox that tracks the highlighted option', async () => {
+		renderControl( { searchable: true } );
+
+		await userEvent.click( screen.getByRole( 'button' ) );
+
+		const input = screen.getByRole( 'combobox', { name: 'Group select' } );
+		expect( input ).toHaveAttribute(
+			'aria-controls',
+			screen.getByRole( 'listbox' ).id
+		);
+		expect( input ).not.toHaveAttribute( 'aria-activedescendant' );
+
+		fireEvent.change( input, { target: { value: 'Option 1' } } );
+		await userEvent.keyboard( '{ArrowDown}' );
+
+		expect( input ).toHaveAttribute(
+			'aria-activedescendant',
+			screen.getByRole( 'option', { name: 'Option 1' } ).id
+		);
+	} );
+
 	it( 'restores visibility state after clearing search', async () => {
 		renderControl( { searchable: true } );
 
@@ -284,7 +377,7 @@ describe( 'Grouped Select Control', () => {
 		expect( screen.queryByText( 'Option 1' ) ).not.toBeInTheDocument();
 		expect( screen.queryByText( 'Option 3' ) ).toBeInTheDocument();
 
-		const input = screen.getByRole( 'textbox' );
+		const input = screen.getByRole( 'combobox' );
 		fireEvent.change( input, { target: { value: 'z' } } );
 		expect( screen.queryByText( 'Option 5' ) ).toBeInTheDocument();
 		expect( screen.queryByText( 'Option 3' ) ).not.toBeInTheDocument();

@@ -270,7 +270,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 		$this->assertSame( [ 'renewal-buyer@example.org' ], (array) $messages[0]['to'] );
 		$this->assert_email_links_to_payable_renewal( $messages[0]['message'], $saved_renewal );
 
-		do_action( 'woocommerce_subscription_failing_payment_method_updated_' . $amazon_pay_gateway_id, $subscription, $saved_renewal ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action( 'woocommerce_subscription_failing_payment_method_updated_' . $amazon_pay_gateway_id, $subscription, $saved_renewal );
 
 		$saved_subscription = new WC_Order( $subscription->get_id() );
 		$this->assertSame( [ $previous_token->get_id(), $token->get_id() ], array_map( 'intval', $saved_subscription->get_payment_tokens() ) );
@@ -329,7 +329,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 		add_filter( 'pre_wp_mail', $capture, 10, 2 );
 
 		try {
-			do_action( 'woocommerce_scheduled_subscription_payment_' . $gateway_id, $renewal_order->get_total(), $renewal_order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+			do_action( 'woocommerce_scheduled_subscription_payment_' . $gateway_id, $renewal_order->get_total(), $renewal_order );
 		} finally {
 			remove_filter( 'pre_wp_mail', $capture, 10 );
 			remove_filter( 'woocommerce_mail_callback_params', $identify, 10 );
@@ -341,7 +341,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 				if ( null === $original ) {
 					unset( $wp_filter[ $hook ] );
 				} else {
-					$wp_filter[ $hook ] = $original; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+					$wp_filter[ $hook ] = $original;
 				}
 			}
 		}

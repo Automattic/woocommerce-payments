@@ -15,6 +15,7 @@ use WCPay\Core\Server\Request\Get_Account;
 use WCPay\Core\Server\Request;
 use WCPay\Core\Server\Request\Update_Account;
 use WCPay\Exceptions\API_Exception;
+use WCPay\Internal\Service\SettingsScreenService;
 use WCPay\Logger;
 use WCPay\Database_Cache;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyAccountInterface;
@@ -153,6 +154,8 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		add_action( 'updated_option', [ $this, 'possibly_update_wcpay_account_locale' ], 10, 3 );
 		// If the fetch fails, the store keeps its saved account data and stays connected.
 		add_action( 'woocommerce_woocommerce_payments_updated', [ $this, 'refresh_cache' ] );
+		// That action doesn't fire on a downgrade. Run after it (`init`, priority 10), so an update fetches the account only once.
+		add_action( 'init', [ $this, 'maybe_refresh_cache_after_version_change' ], 11 );
 		// Hook into the recurring store setup sync action and do the store setup sync.
 		add_action( self::STORE_SETUP_SYNC_ACTION, [ $this, 'store_setup_sync' ] );
 		// Also do a store setup sync when the client is updated to a new version.
@@ -171,6 +174,22 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	 */
 	public function refresh_cache(): void {
 		$this->refresh_account_data();
+	}
+
+	/**
+	 * Refreshes the saved account data if another plugin version saved it, as after a downgrade.
+	 */
+	public function maybe_refresh_cache_after_version_change(): void {
+		$cache_contents = get_option( Database_Cache::ACCOUNT_KEY );
+		if ( ! is_array( $cache_contents ) || WCPAY_VERSION_NUMBER === ( $cache_contents['version'] ?? null ) ) {
+			return;
+		}
+
+		// Save the version first, and fetch only if that worked. Otherwise every request would fetch the account.
+		$cache_contents['version'] = WCPAY_VERSION_NUMBER;
+		if ( update_option( Database_Cache::ACCOUNT_KEY, $cache_contents, false ) ) {
+			$this->refresh_cache();
+		}
 	}
 
 	/**
@@ -959,8 +978,13 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 			'section' => 'woocommerce_payments',
 		];
 
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only route matching.
+		$is_classic_settings = count( $params ) === count( array_intersect_assoc( $_GET, $params ) );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only route matching.
+		$is_new_settings = SettingsScreenService::is_settings_screen_request( wp_unslash( $_GET ) );
+
 		// We're not in the WooPayments settings page, don't redirect.
-		if ( count( $params ) !== count( array_intersect_assoc( $_GET, $params ) ) ) { // phpcs:disable WordPress.Security.NonceVerification.Recommended
+		if ( ! $is_classic_settings && ! $is_new_settings ) {
 			return false;
 		}
 
@@ -3027,7 +3051,7 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 
 			// Other WooPayments details.
 			'plugin'                                      => [
-				'version'              => defined( 'WCPAY_VERSION_NUMBER' ) ? explode( '-', WCPAY_VERSION_NUMBER, 2 )[0] : '',
+				'version'              => explode( '-', WC_Payments::get_code_version(), 2 )[0],
 				'activation_timestamp' => get_option( 'wcpay_activation_timestamp', null ),
 			],
 
@@ -3269,7 +3293,7 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		);
 
 		// We're not using Tracker::track_admin() here because
-		// WC_Pay\record_tracker_events() is never triggered due to the redirects.
+		// Tracker::record_admin_events() is never triggered due to the redirects.
 		wc_admin_record_tracks_event( $name, $properties );
 
 		Logger::info( 'Tracks event: ' . $name . ' with data: ' . wp_json_encode( WC_Payments_Utils::redact_array( $properties, [ 'woo_country_code' ] ) ) );

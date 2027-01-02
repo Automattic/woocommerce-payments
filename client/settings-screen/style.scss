@@ -1,0 +1,362 @@
+// The payment method lists, laid out as the designs show them: toggle, text, fees, then the logo.
+.wcpay-settings-screen__controls {
+	.payment-methods-list {
+		margin-block-end: 0;
+
+		.payment-method-item,
+		.payment-method-item:not( :last-child ),
+		.payment-method-item:first-child {
+			box-shadow: none;
+		}
+	}
+
+	.payment-method-item {
+		padding: var( --wpds-dimension-padding-lg ) 0;
+		box-shadow: none;
+
+		&:last-child {
+			padding-block-end: 0;
+		}
+	}
+
+	.payment-method-item__row {
+		display: grid;
+		grid-template-columns: auto minmax( 0, 1fr ) auto auto;
+		grid-auto-flow: dense;
+		// The classic row paints white; here it sits on the card's surface, like its token colors.
+		background: none;
+		column-gap: var( --wpds-dimension-gap-lg );
+		row-gap: var( --wpds-dimension-gap-sm );
+		align-items: start;
+	}
+
+	.payment-method-item__checkbox {
+		grid-column: 1;
+		grid-row: 1;
+		align-self: start;
+		padding-block-start: 2px;
+	}
+
+	.payment-method-item__text-container,
+	.payment-method-item__text-container > div:not( [class*='payment-method'] ),
+	.payment-method-item__subgroup {
+		display: contents;
+	}
+
+	.payment-method-item__label--mobile {
+		display: none;
+	}
+
+	.payment-method-item__label--desktop {
+		display: inline-block;
+	}
+
+	.payment-method-item__label-container {
+		grid-column: 2;
+	}
+
+	.payment-method-item__label {
+		color: var( --wpds-color-foreground-content-neutral );
+		font-weight: var( --wpds-typography-font-weight-default );
+		font-size: var( --wpds-typography-font-size-md );
+	}
+
+	.payment-method-item__description {
+		color: var( --wpds-color-foreground-content-neutral-weak );
+		line-height: var( --wpds-typography-line-height-sm );
+	}
+
+	// The designs use smaller descriptions in the longer payment methods list.
+	.wcpay-settings-screen__payment-methods-tab
+		.payment-method-item__description {
+		font-size: var( --wpds-typography-font-size-sm );
+		line-height: var( --wpds-typography-line-height-xs );
+	}
+
+	// A payment method's description runs under its fees, as far as the logo.
+	.payment-method__list-item {
+		.payment-method-item__label-container {
+			display: contents;
+		}
+
+		.payment-method-item__label {
+			grid-column: 2;
+			grid-row: 1;
+			margin: 0;
+		}
+
+		.payment-method-item__description {
+			grid-column: 2 / 4;
+			margin: 0;
+			padding: 0;
+		}
+
+		.payment-method-item__icon {
+			grid-row: 1 / span 2;
+		}
+	}
+
+	.payment-method-item__icon {
+		grid-column: 4;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 40px;
+		height: auto;
+		margin: 0;
+
+		img,
+		svg {
+			width: 40px;
+			height: auto;
+			max-width: 100%;
+		}
+
+		// Match the 40x40 icons' baked rx=4 rounded corners.
+		img.payment-method__icon {
+			border-radius: 4px;
+		}
+	}
+
+	.payment-method__fees {
+		grid-column: 3;
+		grid-row: 1;
+		align-self: start;
+		margin: 0;
+		white-space: normal;
+	}
+
+	@include breakpoint( '<660px' ) {
+		.payment-method-item__row {
+			grid-template-columns: auto minmax( 0, 1fr ) auto;
+		}
+
+		.payment-method__fees {
+			grid-column: 2;
+			grid-row: 2;
+		}
+
+		.payment-method__list-item .payment-method-item__description {
+			grid-column: 2;
+		}
+
+		.payment-method-item__icon {
+			grid-column: 3;
+		}
+
+		.payment-method-item__label .chip {
+			white-space: normal;
+		}
+	}
+
+	// The express checkouts' Customize and Read more buttons sit under their description.
+	.express-checkout .payment-method-item__action {
+		grid-column: 2;
+		justify-self: start;
+		margin: 0;
+	}
+
+	.payment-method-item > .wcpay-inline-notice {
+		margin-inline-start: 52px;
+		margin-inline-end: 56px;
+	}
+}
+
+.wcpay-settings-screen__border-radius {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+
+	.components-range-control {
+		flex: 1;
+	}
+
+	.components-number-control {
+		width: 80px;
+	}
+}
+
+.wcpay-settings-screen__border-radius-suffix {
+	padding-inline-end: 12px;
+	color: var( --wp-admin-theme-color );
+}
+
+// The existing rule cards, in the order of the designs: title, how the filter protects, then its controls and notices.
+.wcpay-settings-screen__account-avs-notice {
+	margin-block-end: 16px;
+}
+
+.wcpay-settings-screen__fraud-rules {
+	.fraud-protection-rule-card .wcpay-card-body {
+		display: flex;
+		flex-direction: column;
+		gap: var( --wpds-dimension-gap-lg );
+
+		// The gap spaces the children, so drop the card body's margins.
+		> * {
+			margin-block: 0;
+		}
+
+		> h4 {
+			order: -2;
+			margin-block-end: var( --wpds-dimension-gap-sm );
+			font-family: var( --wpds-typography-font-family-heading );
+			font-size: var( --wpds-typography-font-size-lg );
+			font-weight: var( --wpds-typography-font-weight-emphasis );
+			line-height: var( --wpds-typography-line-height-sm );
+		}
+
+		> .fraud-protection-rule-description {
+			order: -1;
+
+			p {
+				margin: 0;
+				color: var( --wpds-color-foreground-content-neutral-weak );
+			}
+		}
+
+		> .wcpay-inline-notice {
+			order: 1;
+		}
+	}
+}
+
+// The column WooCommerce's settings screen uses for its pages, so the sub-pages line up with the main page.
+// Positioned so visually hidden text stays inside the Page's scroll area.
+.wcpay-settings-screen__subpage {
+	position: relative;
+	box-sizing: border-box;
+	margin-inline: auto;
+	max-width: 680px;
+	width: 100%;
+
+	&:focus {
+		outline: none;
+	}
+}
+
+// Placeholder for `@wordpress/ui` `ItemGroup` (pending WordPress/gutenberg#86676).
+.wcpay-settings-screen__item-group {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+
+	&--account {
+		margin-block-end: var( --wpds-dimension-gap-sm );
+	}
+}
+
+.wcpay-settings-screen__item-group-row {
+	margin: 0;
+	padding-block: var( --wpds-dimension-padding-md, 12px );
+
+	&:first-child {
+		padding-block-start: 0;
+	}
+
+	&:last-child {
+		padding-block-end: 0;
+	}
+}
+
+.wcpay-settings-screen__item-group-row-content {
+	flex-wrap: wrap;
+}
+
+.wcpay-settings-screen__item-group-text {
+	flex: 1 1 180px;
+	min-width: 0;
+}
+
+.wcpay-settings-screen__item-group-value {
+	flex-wrap: wrap;
+	max-width: 100%;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.wcpay-settings-screen__connection-action {
+	flex-shrink: 0;
+	white-space: normal;
+}
+
+.wcpay-settings-screen__email-confirm,
+.wcpay-settings-screen__email-error {
+	margin-block-start: 12px;
+}
+
+.wcpay-settings-screen__manual-capture-notice,
+.wcpay-settings-screen__stripe-billing-notice,
+.wcpay-settings-screen__protection-level-notice {
+	margin-block-start: 12px;
+}
+
+.wcpay-settings-screen__protection-level-configure {
+	margin-block-start: 12px;
+}
+
+// `Text` has no tone prop, so muted text uses the design token directly.
+.wcpay-settings-screen__card-description,
+.wcpay-settings-screen__item-muted {
+	color: var( --wpds-color-foreground-content-neutral-weak, $gray-700 );
+}
+
+.wcpay-settings-screen__fee-details {
+	inline-size: var( --wpds-dimension-surface-width-sm, 320px );
+	max-inline-size: var( --available-width );
+}
+
+.wcpay-settings-screen__fee-details-content {
+	max-block-size: calc(
+		var( --available-height ) - 2 *
+			var( --wpds-dimension-padding-lg, 16px ) - 2 *
+			var( --wpds-border-width-xs, 1px ) + 2 *
+			var( --wpds-dimension-padding-xs, 4px )
+	);
+	margin: calc( -1 * var( --wpds-dimension-padding-xs, 4px ) );
+	padding: var( --wpds-dimension-padding-xs, 4px );
+	overflow-y: auto;
+}
+
+.wcpay-settings-screen__fee-list {
+	margin: 0;
+}
+
+.wcpay-settings-screen__fee-row {
+	padding-block: var( --wpds-dimension-padding-sm, 8px );
+}
+
+.wcpay-settings-screen__fee-row > dd {
+	margin: 0;
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+
+.wcpay-settings-screen__fee-list--base:focus:not( :focus-visible ) {
+	outline: none;
+}
+
+.wcpay-settings-screen__fee-details .wcpay-settings-screen__item-muted {
+	color: var( --wpds-color-foreground-content-neutral-weak, $gray-700 );
+}
+
+.wcpay-settings-screen__fee-row:not( :last-child ) {
+	border-block-end: var( --wpds-border-width-xs, 1px ) solid
+		var( --wpds-color-stroke-surface-neutral-weak, #f0f0f0 );
+}
+
+.wcpay-settings-screen__button-style-notices {
+	&:has( .wcpay-inline-notice ) {
+		margin-block-start: 12px;
+	}
+
+	.wcpay-form-busy-state {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.wcpay-inline-notice.components-notice {
+		margin: 0;
+	}
+}

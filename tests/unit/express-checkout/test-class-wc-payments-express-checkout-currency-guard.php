@@ -121,19 +121,19 @@ class WC_Payments_Express_Checkout_Currency_Guard_Test extends WCPAY_UnitTestCas
 
 		try {
 			WC_Payments_Express_Checkout_Currency_Guard::register();
-			do_action( $hook, $order, $req ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Exercise the checkout action registered above.
+			do_action( $hook, $order, $req );
 			$this->fail( 'Expected the registered checkout guard to reject a currency mismatch.' );
 		} catch ( RouteException $e ) {
 			$this->assertSame( 'wcpay_express_checkout_currency_mismatch', $e->getErrorCode() );
 		} finally {
 			// WordPress leaves the action on its stack when a callback throws.
-			$wp_current_filter = $hook_stack; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$wp_current_filter = $hook_stack;
 			unset( $wp_filter[ $hook ], $wp_actions[ $hook ] );
 			if ( null !== $callbacks ) {
-				$wp_filter[ $hook ] = $callbacks; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				$wp_filter[ $hook ] = $callbacks;
 			}
 			if ( null !== $action_runs ) {
-				$wp_actions[ $hook ] = $action_runs; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				$wp_actions[ $hook ] = $action_runs;
 			}
 		}
 	}

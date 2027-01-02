@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Let AI agents read the summary of fees on every store, and offer them the balance only while the Reports area is on.

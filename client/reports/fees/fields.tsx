@@ -13,7 +13,10 @@ import type { Field } from '@wordpress/dataviews/wp';
  */
 import type { ReportsFee } from 'wcpay/data/reports/hooks';
 import { getDetailsURL } from 'wcpay/components/details-link';
-import { formatDateTimeFromString } from 'wcpay/utils/date-time';
+import {
+	formatDateTimeFromString,
+	formatPayoutDate,
+} from 'wcpay/utils/date-time';
 import { formatStringValue, getAdminUrl } from 'wcpay/utils';
 import { formatExplicitCurrency } from 'multi-currency/interface/functions';
 import { displayMethod, displayType } from './strings';
@@ -175,7 +178,7 @@ export const getFeesFields = ( {
 			render: ( { item }: { item: ReportsFee } ) => (
 				<>
 					{ item.deposit_date
-						? formatDateTimeFromString( item.deposit_date )
+						? formatPayoutDate( item.deposit_date )
 						: EMPTY }
 				</>
 			),

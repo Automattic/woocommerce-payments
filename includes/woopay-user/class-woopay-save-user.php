@@ -7,6 +7,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
+use WCPay\Internal\PluginManagement\AssetLocator;
 use WCPay\WooPay\WooPay_Session;
 use WCPay\WooPay\WooPay_Utilities;
 
@@ -56,7 +57,7 @@ class WooPay_Save_User {
 			return;
 		}
 
-		$style_url = plugins_url( 'dist/woopay.css', WCPAY_PLUGIN_FILE );
+		$style_url = AssetLocator::get_url( 'dist/woopay.css' );
 
 		WC_Payments_Utils::register_style(
 			'WCPAY_WOOPAY',
@@ -65,7 +66,15 @@ class WooPay_Save_User {
 			\WC_Payments::get_file_version( 'dist/woopay.css' ),
 			'all'
 		);
-		WC_Payments::register_script_with_dependencies( 'WCPAY_WOOPAY', 'dist/woopay' );
+		// The section reads `wcSettings`, which the classic checkout loads for nothing else.
+		$dependencies = [ 'wc-settings' ];
+		// Where the checkout block renders, the section also reads `wc.blocksCheckout` and the `wc/store/*` stores. The
+		// block loads those scripts anyway; declaring them keeps them ahead of this one and satisfies WooCommerce's
+		// dependency check. The block does not render on the order-pay and order-received endpoints.
+		if ( has_block( 'woocommerce/checkout' ) && ! is_wc_endpoint_url() ) {
+			array_push( $dependencies, 'wc-blocks-checkout', 'wc-blocks-data-store' );
+		}
+		WC_Payments::register_script_with_dependencies( 'WCPAY_WOOPAY', 'dist/woopay', $dependencies );
 
 		$account_data = WC_Payments::get_account_service()->get_cached_account_data();
 

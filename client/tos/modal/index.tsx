@@ -205,7 +205,7 @@ const TosModal = () => {
 			setAcceptanceError( false );
 			setIsBusy( true );
 			await makeTosAcceptanceRequest( { accept: true } );
-			maybeTrackStripeConnected();
+			void maybeTrackStripeConnected();
 			closeTosModal();
 		} catch ( err ) {
 			setAcceptanceError( true );

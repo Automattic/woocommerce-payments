@@ -4,7 +4,6 @@
  * External dependencies
  */
 import { act, render, screen, within } from '@testing-library/react';
-import { userEvent as user } from 'jest-utils/user-event-timers';
 import { getHistory, getQuery } from '@woocommerce/navigation';
 
 /**
@@ -12,7 +11,10 @@ import { getHistory, getQuery } from '@woocommerce/navigation';
  */
 import { DepositsFilters } from '../';
 import { filters } from '../config';
-import { installScopedBrowserClock } from 'jest-utils/browser-state';
+import {
+	setupUserWithFakeTimers,
+	cleanupUserWithFakeTimers,
+} from 'jest-utils/user-event-timers';
 
 // TODO: this is a bit of a hack as we're mocking an old version of WC, we should relook at this.
 jest.mock( 'wcpay/utils/wc-settings', () => ( {
@@ -29,10 +31,10 @@ describe( 'Deposits filters', () => {
 	let incomingPath;
 	let incomingState;
 	let incomingCurrencyFilter;
-	let browserClock;
+	let user;
 
 	beforeEach( async () => {
-		browserClock = installScopedBrowserClock();
+		user = setupUserWithFakeTimers();
 		incomingPath =
 			window.location.pathname +
 			window.location.search +
@@ -54,7 +56,7 @@ describe( 'Deposits filters', () => {
 	} );
 
 	afterEach( () =>
-		browserClock.finish( () => {
+		cleanupUserWithFakeTimers( () => {
 			Object.assign( filters[ 0 ], incomingCurrencyFilter );
 			getHistory().replace( incomingPath, incomingState );
 		} )
@@ -203,6 +205,6 @@ describe( 'Deposits filters', () => {
 			screen.getByRole( 'button', { name: /Add a Filter/i } )
 		);
 		await user.click( screen.getByRole( 'button', { name: filter } ) );
-		act( () => browserClock.advanceBy( 0 ) );
+		act( () => jest.advanceTimersByTime( 0 ) );
 	}
 } );

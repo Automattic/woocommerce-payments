@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Set the site timezone explicitly in the client tests.

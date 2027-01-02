@@ -9,6 +9,10 @@ import React from 'react';
 /**
  * Internal dependencies
  */
+import {
+	setupUserWithFakeTimers,
+	cleanupUserWithFakeTimers,
+} from 'jest-utils/user-event-timers';
 import DisputeAwaitingResponseDetails from '../dispute-awaiting-response-details';
 import { useDisputeAccept } from 'wcpay/data/disputes';
 import type { ChargeBillingDetails, ChargeDispute } from 'wcpay/types/charges';
@@ -28,26 +32,6 @@ jest.mock( 'wcpay/data/disputes', () => ( {
 		doAccept: mockDisputeDoAccept,
 		isLoading: false,
 	} ) ),
-} ) );
-
-jest.mock( '@wordpress/data', () => ( {
-	// Slice stores self-register on import; stub the registration APIs.
-	createReduxStore: jest.fn(),
-	register: jest.fn(),
-	combineReducers: jest.fn(),
-	createRegistryControl: jest.fn(),
-	dispatch: jest.fn( () => ( {
-		setIsMatching: jest.fn(),
-		onLoad: jest.fn(),
-	} ) ),
-	registerStore: jest.fn(),
-	select: jest.fn(),
-	useDispatch: jest.fn( () => ( {
-		createErrorNotice: jest.fn(),
-	} ) ),
-	useSelect: jest.fn( () => ( { getNotices: jest.fn() } ) ),
-	withDispatch: jest.fn( () => jest.fn() ),
-	withSelect: jest.fn( () => jest.fn() ),
 } ) );
 
 jest.mock( 'tracks', () => ( {
@@ -460,6 +444,7 @@ describe( 'DisputeAwaitingResponseDetails - Visa Compliance', () => {
 
 		// Click to open modal
 		await userEvent.click( acceptButton );
+
 		expect( mockDisputeDoAccept ).not.toHaveBeenCalled();
 
 		// Check modal is displayed
@@ -484,6 +469,7 @@ describe( 'DisputeAwaitingResponseDetails - Visa Compliance', () => {
 			{ name: /Accept dispute/i }
 		);
 		await userEvent.click( confirmButton );
+
 		expect( mockUseDisputeAccept ).toHaveBeenLastCalledWith(
 			expect.objectContaining( {
 				id: 'dp_visa_compliance_1',
@@ -630,7 +616,7 @@ describe( 'DisputeAwaitingResponseDetails - Klarna Inquiry', () => {
 		};
 		const customer = getBaseBillingDetails();
 
-		const clock = installScopedBrowserClock();
+		const user = setupUserWithFakeTimers();
 		try {
 			renderWithContext(
 				<DisputeAwaitingResponseDetails
@@ -660,8 +646,8 @@ describe( 'DisputeAwaitingResponseDetails - Klarna Inquiry', () => {
 				} )
 			).toEqual( [ refundButton, challenge ] );
 
-			userEvent.hover( challenge );
-			await act( async () => clock.runAllTimersAsync() );
+			await user.hover( challenge );
+			await act( async () => jest.runAllTimersAsync() );
 			expect( screen.getByRole( 'tooltip' ) ).toHaveTextContent(
 				'Challenge available if the inquiry escalates to a dispute'
 			);
@@ -669,7 +655,7 @@ describe( 'DisputeAwaitingResponseDetails - Klarna Inquiry', () => {
 				'Challenge available if the inquiry escalates to a dispute'
 			);
 		} finally {
-			await clock.finish( () => undefined );
+			await cleanupUserWithFakeTimers();
 		}
 	} );
 

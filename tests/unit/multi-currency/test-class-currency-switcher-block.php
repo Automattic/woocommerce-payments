@@ -66,6 +66,14 @@ class WCPay_Multi_Currency_Currency_Switcher_Block_Tests extends WCPAY_UnitTestC
 		$this->currency_switcher_block->init_hooks();
 	}
 
+	public function test_init_block_widget_can_run_twice() {
+		// WordPress reports a second registration as incorrect usage, which fails the test.
+		$this->currency_switcher_block->init_block_widget();
+		$this->currency_switcher_block->init_block_widget();
+
+		$this->assertTrue( WP_Block_Type_Registry::get_instance()->is_registered( 'woocommerce-payments/multi-currency-switcher' ) );
+	}
+
 	/**
 	 * @dataProvider block_widget_attributes_provider
 	 */

@@ -19,7 +19,7 @@ interface DuplicateNoticeProps {
 	dismissedNotices: PaymentMethodToPluginsMap;
 	setDismissedDuplicateNotices: (
 		notices: PaymentMethodToPluginsMap
-	) => null;
+	) => void;
 }
 
 function DuplicateNotice( {
@@ -43,7 +43,7 @@ function DuplicateNotice( {
 		}
 
 		setDismissedDuplicateNotices( updatedNotices );
-		saveOption(
+		void saveOption(
 			'wcpay_duplicate_payment_method_notices_dismissed',
 			updatedNotices
 		);

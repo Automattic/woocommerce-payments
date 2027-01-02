@@ -381,7 +381,7 @@ class WC_Payments_Fraud_Service {
 		$response = wp_remote_get(
 			$url,
 			[
-				'user-agent' => 'WCPay/' . WCPAY_VERSION_NUMBER . '; ' . get_bloginfo( 'url' ),
+				'user-agent' => 'WCPay/' . WC_Payments::get_code_version() . '; ' . get_bloginfo( 'url' ),
 			]
 		);
 

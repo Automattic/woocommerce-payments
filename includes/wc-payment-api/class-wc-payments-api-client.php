@@ -122,6 +122,10 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		'order_key',
 		// Return URLs include the order key.
 		'return_url',
+		'search',
+		'search_term',
+		'user_email',
+		'download_url',
 	];
 
 	const EVENT_AUTHORIZED            = 'authorized';
@@ -308,7 +312,7 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 	public function get_transactions_summary( $filters = [], $deposit_id = null ) {
 		// Map Order # terms to the actual charge id to be used in the server.
 		if ( ! empty( $filters['search'] ) ) {
-			$filters['search'] = WC_Payments_Utils::map_search_orders_to_charge_ids( $filters['search'] );
+			$filters['search'] = WC_Payments_Utils::map_search_orders_to_charge_ids( (array) $filters['search'] );
 		}
 
 		$query = array_merge(
@@ -337,10 +341,9 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		$page_size = $request->get_param( 'pagesize' );
 
 		// Handles the pagination.
-		$fraud_outcomes = array_slice( $fraud_outcomes, ( max( $page, 1 ) - 1 ) * $page_size, $page_size );
-
 		return [
-			'data' => $fraud_outcomes,
+			'data'        => array_slice( $fraud_outcomes, ( max( $page, 1 ) - 1 ) * $page_size, $page_size ),
+			'total_count' => count( $fraud_outcomes ),
 		];
 	}
 
@@ -637,7 +640,7 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 	 * @throws API_Exception - Exception thrown on request failure.
 	 */
 	public function get_disputes_summary( array $filters = [] ): array {
-		return $this->request( [ $filters ], self::DISPUTES_API . '/summary', self::GET );
+		return $this->request( $filters, self::DISPUTES_API . '/summary', self::GET );
 	}
 
 	/**
@@ -2795,7 +2798,7 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 			}
 
 			// Use exponential backoff to not overload backend.
-			usleep( self::API_RETRIES_BACKOFF_MSEC * ( 2 ** $retries ) );
+			usleep( self::API_RETRIES_BACKOFF_MSEC * 1000 * ( 2 ** $retries ) );
 			++$retries;
 		}
 

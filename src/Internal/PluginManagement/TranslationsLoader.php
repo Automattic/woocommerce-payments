@@ -8,6 +8,7 @@
 namespace WCPay\Internal\PluginManagement;
 
 use DateTime;
+use WC_Payments;
 use WCPay\Internal\Logger;
 use WCPay\Internal\Proxy\HooksProxy;
 
@@ -71,7 +72,8 @@ class TranslationsLoader {
 				$merged_translations     = array_merge( isset( $transient->translations ) ? $transient->translations : [], $translations );
 				$transient->translations = $merged_translations;
 			}
-		} catch ( \Exception $ex ) {
+		} catch ( \Throwable $ex ) {
+			// \Throwable, not \Exception: an unexpected response shape can raise a TypeError on PHP 8.
 			$this->logger->error( 'Error with loading WooPayments translations from WordPress.com. Reason: ' . $ex->getMessage() );
 			return $transient;
 		}
@@ -112,7 +114,7 @@ class TranslationsLoader {
 		];
 
 		$request_body['plugins'][ $plugin_name ] = [
-			'version' => WCPAY_VERSION_NUMBER,
+			'version' => WC_Payments::get_code_version(),
 		];
 
 		$raw_response = wp_remote_post(
@@ -136,7 +138,7 @@ class TranslationsLoader {
 
 		$response = json_decode( wp_remote_retrieve_body( $raw_response ), true );
 
-		if ( array_key_exists( 'success', $response ) && false === $response['success'] ) {
+		if ( ! is_array( $response ) || ( array_key_exists( 'success', $response ) && false === $response['success'] ) ) {
 			// The shape of response is not known, so more specific error message can't be provided in exception. Logging the response body for debuggin purposes.
 			$this->logger->debug(
 				sprintf( 'Unexpected response body: %s', var_export( $response, true ) ) // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export -- That's debug message which will only be logged when debuging is enabled.
@@ -144,7 +146,7 @@ class TranslationsLoader {
 			throw new \Exception( 'Unexpected response body.' );
 		}
 
-		$language_packs = $response['data'][ $plugin_name ];
+		$language_packs = $response['data'][ $plugin_name ] ?? [];
 
 		$translations = [];
 

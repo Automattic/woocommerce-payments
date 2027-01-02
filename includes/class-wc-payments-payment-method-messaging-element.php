@@ -5,6 +5,8 @@
  * @package WooCommerce\Payments
  */
 
+use WCPay\Internal\PluginManagement\AssetLocator;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -52,7 +54,7 @@ class WC_Payments_Payment_Method_Messaging_Element {
 		WC_Payments::register_script_with_dependencies( 'WCPAY_BNPL_SITE_MESSAGING', 'dist/bnpl-site-messaging', [ 'stripe' ] );
 		wp_register_style(
 			'wcpay-bnpl-site-messaging',
-			plugins_url( 'dist/bnpl-site-messaging.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'dist/bnpl-site-messaging.css' ),
 			[],
 			WC_Payments::get_file_version( 'dist/bnpl-site-messaging.css' )
 		);
@@ -145,6 +147,9 @@ class WC_Payments_Payment_Method_Messaging_Element {
 
 		if ( $product ) {
 			$script_data['shouldShowPMME'] = WC_Payments_Utils::is_any_bnpl_method_available( array_values( $bnpl_payment_methods ), $country, $currency_code, $product_price );
+			// The product page answers availability for a new quantity or variation from these, instead of
+			// asking `wcpay_check_bnpl_availability` on each change.
+			$script_data['bnplAmountRanges'] = WC_Payments_Utils::get_bnpl_amount_ranges( array_values( $bnpl_payment_methods ), $country, $currency_code );
 		}
 
 		// Create a script tag with config.

@@ -108,6 +108,32 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( [ 'card', 'bancontact' ], $unselected_settings['upe_enabled_payment_method_ids'] ?? null );
 	}
 
+	public function test_upgrades_follow_the_code_version_and_not_the_reported_one() {
+		$this->restore_captured_option_cache_on_tear_down();
+		$headers = new ReflectionProperty( WC_Payments::class, 'plugin_headers' );
+		$headers->setAccessible( true );
+		$original_headers = WC_Payments::get_plugin_headers();
+		$headers->setValue( null, array_merge( $original_headers, [ 'Version' => '99.0.0-beta.1' ] ) );
+		update_option( 'woocommerce_woocommerce_payments_version', '98.0.0' );
+
+		try {
+			WC_Payments::install_actions();
+		} finally {
+			$headers->setValue( null, $original_headers );
+		}
+
+		$this->assertSame( '99.0.0-beta.1', get_option( 'woocommerce_woocommerce_payments_version' ) );
+	}
+
+	public function test_a_second_start_adds_no_hooks() {
+		global $wp_filter;
+		$callback_count = count( $wp_filter['init']->callbacks, COUNT_RECURSIVE );
+
+		WC_Payments::init();
+
+		$this->assertSame( $callback_count, count( $wp_filter['init']->callbacks, COUNT_RECURSIVE ) );
+	}
+
 	/**
 	 * @dataProvider cart_block_bnpl_capability_statuses
 	 *
@@ -116,7 +142,7 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_cart_block_only_enqueues_bnpl_script_for_active_method( $status, $should_enqueue ) {
 		$previous_post   = $GLOBALS['post'] ?? null;
-		$GLOBALS['post'] = get_post( // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Simulate a cart block for this test.
+		$GLOBALS['post'] = get_post(
 			self::factory()->post->create( [ 'post_content' => '<!-- wp:woocommerce/cart /-->' ] )
 		);
 
@@ -141,7 +167,7 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 			$this->assertTrue( wp_style_is( 'WCPAY_CART_BLOCK', 'enqueued' ) );
 			$this->assertStringEndsWith( '/dist/cart-block.css', wp_styles()->registered['WCPAY_CART_BLOCK']->src );
 		} finally {
-			$GLOBALS['post'] = $previous_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the cart page context.
+			$GLOBALS['post'] = $previous_post;
 			wp_dequeue_script( 'WCPAY_CART' );
 			wp_deregister_script( 'WCPAY_CART' );
 			wp_dequeue_script( 'WCPAY_BNPL_CART_BLOCK' );
@@ -318,7 +344,6 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 			$this->assertArrayHasKey( '/wc/v3/payments/onboarding/fields', $routes );
 		} finally {
 			$wp_rest_server = $previous_server;
-			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring the screen snapshot taken above.
 			$current_screen = $previous_screen;
 		}
 	}
@@ -339,7 +364,7 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 		WC_Payments::maybe_register_woopay_hooks();
 
 		// Trigger the addition of the disable nonce filter when appropriate.
-		apply_filters( 'rest_request_before_callbacks', [], [], new WP_REST_Request() ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle
+		apply_filters( 'rest_request_before_callbacks', [], [], new WP_REST_Request() );
 	}
 
 	private function set_woopay_enabled( $is_enabled ) {
@@ -355,7 +380,7 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 		WC_Payments::maybe_register_woopay_hooks();
 
 		// Trigger the addition of the disable nonce filter when appropriate.
-		apply_filters( 'rest_request_before_callbacks', [], [], new WP_REST_Request() ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle
+		apply_filters( 'rest_request_before_callbacks', [], [], new WP_REST_Request() );
 	}
 
 	public function test_set_woopayments_gateways_before_other_gateways_when_not_in_ordering() {
@@ -435,10 +460,42 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 			WC_Payments::register_script_with_dependencies( $handle, 'tests/unit/fixtures/script-assets/no-manifest-script', [ 'jquery' ] );
 
 			$this->assertNull( wp_scripts()->registered[ $handle ]->textdomain );
-			$this->assertSame( [ 'jquery' ], wp_scripts()->registered[ $handle ]->deps );
+			$this->assertNotContains( 'wp-i18n', wp_scripts()->registered[ $handle ]->deps );
 		} finally {
 			wp_deregister_script( $handle );
 		}
+	}
+
+	/**
+	 * @dataProvider wordpress_versions_and_their_polyfill
+	 *
+	 * @param string   $wp_version   WordPress version.
+	 * @param string[] $dependencies Expected dependencies.
+	 */
+	public function test_register_script_with_dependencies_adds_wp_polyfill_only_where_it_covers_the_bundles( $wp_version, $dependencies ) {
+		$handle              = 'wcpay-test-polyfill-script';
+		$original_wp_version = $GLOBALS['wp_version'];
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- restored below.
+		$GLOBALS['wp_version'] = $wp_version;
+
+		try {
+			WC_Payments::register_script_with_dependencies( $handle, 'tests/unit/fixtures/script-assets/no-manifest-script', [ 'jquery' ] );
+
+			$this->assertSame( $dependencies, wp_scripts()->registered[ $handle ]->deps );
+		} finally {
+			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- restores the real version.
+			$GLOBALS['wp_version'] = $original_wp_version;
+			wp_deregister_script( $handle );
+		}
+	}
+
+	public function wordpress_versions_and_their_polyfill() {
+		return [
+			'WordPress 6.0'   => [ '6.0', [ 'jquery', 'wp-polyfill' ] ],
+			'WordPress 6.3.5' => [ '6.3.5', [ 'jquery', 'wp-polyfill' ] ],
+			'WordPress 6.4'   => [ '6.4', [ 'jquery' ] ],
+			'WordPress 7.2'   => [ '7.2', [ 'jquery' ] ],
+		];
 	}
 
 	public function test_register_script_with_dependencies_leaves_a_handle_registered_by_another_plugin_untouched() {
@@ -490,5 +547,16 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 			}
 			$previous_position = $position;
 		}
+	}
+
+	public function test_init_starts_the_sessions_even_when_it_stops_early() {
+		remove_all_filters( 'woocommerce_session_handler' );
+
+		// It already ran in the test setup, so everything else stays as it is.
+		WC_Payments::init();
+
+		$callbacks = array_column( $GLOBALS['wp_filter']['woocommerce_session_handler']->callbacks[20], 'function' );
+		$this->assertSame( [ WooPay_Session::class, 'add_woopay_store_api_session_handler' ], $callbacks[0] );
+		$this->assertInstanceOf( WC_Payments_Payment_Request_Session::class, $callbacks[1][0] );
 	}
 }

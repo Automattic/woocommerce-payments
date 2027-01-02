@@ -201,7 +201,7 @@ function renderRefundConfirmationModal(
 	refundAmount: number
 ): void {
 	if ( ! canRefund ) {
-		dispatch( 'core/notices' ).createErrorNotice(
+		void dispatch( 'core/notices' ).createErrorNotice(
 			__( 'Order cannot be refunded', 'woocommerce-payments' )
 		);
 		// Saving the order as Refunded would make WooCommerce record a full refund that never
@@ -218,7 +218,7 @@ function renderRefundConfirmationModal(
 		return;
 	}
 	if ( refundAmount <= 0 ) {
-		dispatch( 'core/notices' ).createErrorNotice(
+		void dispatch( 'core/notices' ).createErrorNotice(
 			__( 'Invalid Refund Amount', 'woocommerce-payments' )
 		);
 		return;

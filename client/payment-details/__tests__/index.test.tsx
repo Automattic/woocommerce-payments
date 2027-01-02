@@ -16,25 +16,12 @@ import { overrideProperty } from 'jest-utils/browser-state';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 import type { Dispute } from 'wcpay/types/disputes';
 
-// Workaround for mocking @wordpress/data.
-// See https://github.com/WordPress/gutenberg/issues/15031
-jest.mock( '@wordpress/data', () => ( {
-	// Slice stores self-register on import; stub the registration APIs.
-	createReduxStore: jest.fn(),
-	register: jest.fn(),
-	createRegistryControl: jest.fn(),
-	dispatch: jest.fn( () => ( {
-		setIsMatching: jest.fn(),
-		onLoad: jest.fn(),
-	} ) ),
-	registerStore: jest.fn(),
-	select: jest.fn(),
-	combineReducers: jest.fn(),
-	useDispatch: jest.fn( () => ( { createNotice: jest.fn() } ) ),
-	withDispatch: jest.fn( () => jest.fn() ),
-	withSelect: jest.fn( () => jest.fn() ),
-	useSelect: jest.fn(),
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: jest.fn( () => ( { createNotice: jest.fn() } ) ),
+		useSelect: jest.fn(),
+	} )
+);
 
 const mockHistoryReplace = jest.fn();
 jest.mock( '@woocommerce/navigation', () => ( {

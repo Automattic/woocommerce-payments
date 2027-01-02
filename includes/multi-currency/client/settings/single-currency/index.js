@@ -10,7 +10,6 @@ import moment from 'moment';
 /**
  * Internal dependencies
  */
-import CurrencyPreview from './currency-preview';
 import './style.scss';
 import {
 	ExternalLink,
@@ -21,12 +20,6 @@ import {
 	TextControl,
 	RadioControl,
 } from '@wordpress/components';
-import {
-	decimalCurrencyCharmOptions,
-	decimalCurrencyRoundingOptions,
-	zeroDecimalCurrencyCharmOptions,
-	zeroDecimalCurrencyRoundingOptions,
-} from './constants';
 import {
 	useCurrencies,
 	useCurrencySettings,
@@ -42,6 +35,13 @@ import {
 import FormBusyState from 'wcpay/components/form-busy-state';
 import interpolateComponents from '@automattic/interpolate-components';
 import useConfirmNavigation from 'wcpay/utils/use-confirm-navigation';
+import {
+	decimalCurrencyCharmOptions,
+	decimalCurrencyRoundingOptions,
+	zeroDecimalCurrencyCharmOptions,
+	zeroDecimalCurrencyRoundingOptions,
+} from './constants';
+import CurrencyPreview from './currency-preview';
 
 const CurrencySettingsDescription = () => (
 	<>
@@ -111,6 +111,7 @@ const SingleCurrencySettings = () => {
 
 	useEffect( () => {
 		if ( currencySettings[ currency ] ) {
+			// eslint-disable-next-line react-hooks/set-state-in-effect -- Fills the form when the saved settings arrive.
 			setExchangeRateType(
 				currencySettings[ currency ].exchange_rate_type ||
 					initialExchangeRateType
@@ -196,6 +197,7 @@ const SingleCurrencySettings = () => {
 
 		// Update the rate to display it in the Currency list if is set as manual
 		if ( ! isNaN( manualRate ) ) {
+			// eslint-disable-next-line react-hooks/immutability -- The list reads the rate from this object.
 			enabledCurrencies[ targetCurrency.code ].rate =
 				Number( manualRate );
 		}
@@ -349,6 +351,7 @@ const SingleCurrencySettings = () => {
 															mixedString:
 																sprintf(
 																	__(
+																		// eslint-disable-next-line max-len
 																		"Make your %s prices consistent by rounding them up after they're converted. {{learnMoreLink}}Learn more{{/learnMoreLink}}",
 																		'woocommerce-payments'
 																	),
@@ -356,7 +359,7 @@ const SingleCurrencySettings = () => {
 																),
 															components: {
 																learnMoreLink: (
-																	// @ts-expect-error: children is provided when interpolating the component
+																	// eslint-disable-next-line max-len
 																	<ExternalLink href="https://woocommerce.com/document/woopayments/currencies/multi-currency-setup/#price-rounding" />
 																),
 															},
@@ -397,6 +400,7 @@ const SingleCurrencySettings = () => {
 															mixedString:
 																sprintf(
 																	__(
+																		// eslint-disable-next-line max-len
 																		'Reduce the converted price for a specific amount. {{learnMoreLink}}Learn more{{/learnMoreLink}}',
 																		'woocommerce-payments'
 																	),
@@ -404,7 +408,7 @@ const SingleCurrencySettings = () => {
 																),
 															components: {
 																learnMoreLink: (
-																	// @ts-expect-error: children is provided when interpolating the component
+																	// eslint-disable-next-line max-len
 																	<ExternalLink href="https://woocommerce.com/document/woopayments/currencies/multi-currency-setup/#charm-pricing" />
 																),
 															},

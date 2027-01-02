@@ -775,12 +775,6 @@ parameters:
 			path: includes/class-wc-payments.php
 
 		-
-			rawMessage: 'Call to function is_countable() with array will always evaluate to true.'
-			identifier: function.alreadyNarrowedType
-			count: 1
-			path: includes/class-wc-payments.php
-
-		-
 			rawMessage: 'Call to method __construct() of internal class WCPay\Onboarding_Experiment from outside its root namespace WCPay.'
 			identifier: method.internalClass
 			count: 1
@@ -820,12 +814,6 @@ parameters:
 			rawMessage: 'Return type of method WC_Payments::get_onboarding_experiment() has typehint with internal class WCPay\Onboarding_Experiment.'
 			identifier: return.internalClass
 			count: 2
-			path: includes/class-wc-payments.php
-
-		-
-			rawMessage: 'Static method WC_Payments::should_load_stripe_billing_integration() is unused.'
-			identifier: method.unused
-			count: 1
 			path: includes/class-wc-payments.php
 
 		-
@@ -1121,12 +1109,6 @@ parameters:
 			identifier: argument.type
 			count: 2
 			path: includes/express-checkout/class-wc-payments-express-checkout-button-helper.php
-
-		-
-			rawMessage: 'Parameter #2 $callback of function array_filter expects (callable(mixed): bool)|null, ''strlen'' given.'
-			identifier: argument.type
-			count: 1
-			path: includes/fraud-prevention/class-buyer-fingerprinting-service.php
 
 		-
 			rawMessage: Negated boolean expression is always false.
@@ -1591,12 +1573,6 @@ parameters:
 			path: includes/woopay/class-woopay-session.php
 
 		-
-			rawMessage: 'Method WCPay\WooPay\WooPay_Session::create_woopay_nonce() never returns false so it can be removed from the return type.'
-			identifier: return.unusedType
-			count: 1
-			path: includes/woopay/class-woopay-session.php
-
-		-
 			rawMessage: 'Method WCPay\WooPay\WooPay_Session::get_inner_block() never returns null so it can be removed from the return type.'
 			identifier: return.unusedType
 			count: 1
@@ -1717,6 +1693,12 @@ parameters:
 			path: src/Internal/LoggerContext.php
 
 		-
+			rawMessage: 'Call to function method_exists() with ''Automattic\\Jetpack\\Sync\\Actions'' and ''do_only_first…'' will always evaluate to true.'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: src/Internal/PluginManagement/JetpackSettings.php
+
+		-
 			rawMessage: 'Call to function is_wp_error() with array will always evaluate to false.'
 			identifier: function.impossibleType
 			count: 2
@@ -1757,9 +1739,3 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: src/Internal/Service/Level3Service.php
-
-		-
-			rawMessage: 'Call to function method_exists() with ''Automattic\\Jetpack\\Sync\\Actions'' and ''do_only_first…'' will always evaluate to true.'
-			identifier: function.alreadyNarrowedType
-			count: 1
-			path: woocommerce-payments.php

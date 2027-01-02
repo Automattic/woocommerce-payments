@@ -14,6 +14,9 @@ use WCPay\Core\Server\Request;
 use WCPay\Database_Cache;
 use WCPay\Inline_Script_Payloads\Woo_Payments_Payment_Method_Definitions;
 use WCPay\Inline_Script_Payloads\Woo_Payments_Payment_Methods_Config;
+use WCPay\Internal\PluginManagement\AssetLocator;
+use WCPay\Internal\PluginManagement\PluginsScreen;
+use WCPay\Internal\Service\KlarnaAutoEnablementService;
 use WCPay\Logger;
 use WCPay\PaymentMethods\Configs\Definitions\LinkDefinition;
 use WCPay\WooPay\WooPay_Utilities;
@@ -171,6 +174,7 @@ class WC_Payments_Admin {
 		add_action( 'admin_init', [ $this, 'maybe_redirect_from_payments_admin_child_pages' ], 16 );
 		add_action( 'admin_enqueue_scripts', [ $this, 'register_payments_scripts' ], 9 );
 		add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_payments_scripts' ], 9 );
+		add_action( 'wcpay_settings_screen_register_scripts', [ $this, 'add_settings_screen_data' ] );
 		add_action( 'woocommerce_admin_order_totals_after_total', [ $this, 'show_woopay_payment_method_name_admin' ] );
 		add_action( 'woocommerce_admin_order_totals_after_total', [ $this, 'display_wcpay_transaction_fee' ] );
 		add_action( 'admin_init', [ $this, 'redirect_deposits_to_payouts' ] );
@@ -663,7 +667,7 @@ class WC_Payments_Admin {
 
 		WC_Payments_Utils::enqueue_style(
 			'wcpay-admin-css',
-			plugins_url( 'assets/css/admin.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'assets/css/admin.css' ),
 			[],
 			WC_Payments::get_file_version( 'assets/css/admin.css' ),
 			'all'
@@ -701,7 +705,7 @@ class WC_Payments_Admin {
 
 		WC_Payments_Utils::register_style(
 			'WCPAY_DASH_APP',
-			plugins_url( 'dist/index.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'dist/index.css' ),
 			[ 'wc-components' ],
 			WC_Payments::get_file_version( 'dist/index.css' ),
 			'all'
@@ -712,7 +716,7 @@ class WC_Payments_Admin {
 
 		WC_Payments_Utils::register_style(
 			'WCPAY_TOS',
-			plugins_url( 'dist/tos.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'dist/tos.css' ),
 			[],
 			WC_Payments::get_file_version( 'dist/tos.css' ),
 			'all'
@@ -722,7 +726,7 @@ class WC_Payments_Admin {
 
 		WC_Payments_Utils::register_style(
 			'WCPAY_ADMIN_ORDER_ACTIONS',
-			plugins_url( 'dist/order.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'dist/order.css' ),
 			[],
 			WC_Payments::get_file_version( 'dist/order.css' ),
 			'all'
@@ -736,36 +740,15 @@ class WC_Payments_Admin {
 			'before'
 		);
 
-		wp_localize_script(
-			'WCPAY_ADMIN_SETTINGS',
-			'wcpayExpressCheckoutParams',
-			[
-				'stripe' => [
-					'publishableKey' => $this->account->get_publishable_key( WC_Payments::mode()->is_test() ),
-					'accountId'      => $this->account->get_stripe_account_id(),
-					'locale'         => WC_Payments_Utils::convert_to_stripe_locale( get_locale() ),
-				],
-			]
-		);
+		wp_localize_script( 'WCPAY_ADMIN_SETTINGS', 'wcpayExpressCheckoutParams', $this->get_express_checkout_preview_params() );
 
 		wp_set_script_translations( 'WCPAY_ADMIN_SETTINGS', 'woocommerce-payments' );
 
 		WC_Payments_Utils::register_style(
 			'WCPAY_ADMIN_SETTINGS',
-			plugins_url( 'dist/settings.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'dist/settings.css' ),
 			[ 'wc-components' ],
 			WC_Payments::get_file_version( 'dist/settings.css' ),
-			'all'
-		);
-
-		WC_Payments::register_script_with_dependencies( 'WCPAY_PLUGINS_PAGE', 'dist/plugins-page', [ 'wp-api-request', 'wp-components' ] );
-		wp_set_script_translations( 'WCPAY_PLUGINS_PAGE', 'woocommerce-payments' );
-
-		WC_Payments_Utils::register_style(
-			'WCPAY_PLUGINS_PAGE',
-			plugins_url( 'dist/plugins-page.css', WCPAY_PLUGIN_FILE ),
-			[ 'wp-components', 'wc-components' ],
-			WC_Payments::get_file_version( 'dist/plugins-page.css' ),
 			'all'
 		);
 
@@ -774,7 +757,7 @@ class WC_Payments_Admin {
 
 		WC_Payments_Utils::register_style(
 			'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT',
-			plugins_url( 'dist/wc-payments-settings-spotlight.css', WCPAY_PLUGIN_FILE ),
+			AssetLocator::get_url( 'dist/wc-payments-settings-spotlight.css' ),
 			[],
 			WC_Payments::get_file_version( 'dist/wc-payments-settings-spotlight.css' ),
 			'all'
@@ -866,22 +849,6 @@ class WC_Payments_Admin {
 
 		$screen = get_current_screen();
 
-		// Only enqueue the scripts on the plugins page.
-		if ( in_array( $screen->id, [ 'plugins' ], true ) ) {
-			// Localize before actually enqueuing to avoid unnecessary settings generation.
-			// Most importantly, the destructive error transient handling.
-			wp_localize_script(
-				'WCPAY_PLUGINS_PAGE',
-				'wcpayPluginsSettings',
-				$this->get_plugins_page_js_settings()
-			);
-
-			wp_enqueue_script( 'WCPAY_PLUGINS_PAGE' );
-			wp_enqueue_style( 'WCPAY_PLUGINS_PAGE' );
-
-			add_action( 'admin_footer', [ $this, 'load_plugins_page_wrapper' ] );
-		}
-
 		if ( in_array( $screen->id, [ 'shop_order', 'woocommerce_page_wc-orders' ], true ) ) {
 			$order = wc_get_order();
 
@@ -944,21 +911,48 @@ class WC_Payments_Admin {
 		}
 	}
 
+
 	/**
-	 * Outputs the wrapper for the plugin modal
-	 * Contents are loaded by React script
+	 * Adds the account data the existing settings controls need to the settings screen's script.
+	 *
+	 * @param mixed $handle The settings screen's script handle.
+	 */
+	public function add_settings_screen_data( $handle ): void {
+		if ( ! is_string( $handle ) || ! wp_script_is( $handle, 'registered' ) ) {
+			return;
+		}
+		wp_add_inline_script( $handle, new Woo_Payments_Payment_Method_Definitions(), 'before' );
+		wp_localize_script( $handle, 'wcpaySettings', $this->get_js_settings() );
+		wp_localize_script( $handle, 'wcpayExpressCheckoutParams', $this->get_express_checkout_preview_params() );
+	}
+
+	/**
+	 * Gets the Stripe details the settings pages need to preview the express checkout buttons.
+	 *
+	 * @return array
+	 */
+	private function get_express_checkout_preview_params(): array {
+		return [
+			'stripe' => [
+				'publishableKey' => $this->account->get_publishable_key( WC_Payments::mode()->is_test() ),
+				'accountId'      => $this->account->get_stripe_account_id(),
+				'locale'         => WC_Payments_Utils::convert_to_stripe_locale( get_locale() ),
+			],
+		];
+	}
+
+	/**
+	 * Outputs the element that the deactivation survey renders into.
+	 *
+	 * @deprecated 11.5.0 Use PluginsScreen::render_survey_container() instead.
 	 *
 	 * @return void
 	 */
 	public function load_plugins_page_wrapper() {
-		wc_get_template(
-			'plugins-page/plugins-page-wrapper.php',
-			[],
-			'',
-			WCPAY_ABSPATH . 'templates/'
-		);
-	}
+		wc_deprecated_function( __METHOD__, '11.5.0', 'PluginsScreen::render_survey_container' );
 
+		wcpay_get_container()->get( PluginsScreen::class )->render_survey_container();
+	}
 
 	/**
 	 * Get the WCPay settings to be sent to JS.
@@ -1107,6 +1101,7 @@ class WC_Payments_Admin {
 			'isInstantDepositNoticeDismissed'    => get_option( 'wcpay_instant_deposit_notice_dismissed', false ),
 			'instantDepositsPreviouslyEligible'  => get_option( 'wcpay_instant_deposits_previously_eligible', false ),
 			'dismissedDuplicateNotices'          => get_option( 'wcpay_duplicate_payment_method_notices_dismissed', [] ),
+			'klarnaAutoEnablementNotice'         => $this->get_klarna_auto_enablement_notice(),
 			'isConnectionSuccessModalDismissed'  => get_option( WC_Payments_Onboarding_Service::ONBOARDING_CONNECTION_SUCCESS_MODAL_OPTION, false ),
 			'isOverviewSurveySubmitted'          => get_option( 'wcpay_survey_payment_overview_submitted', false ),
 			'trackingInfo'                       => $this->account->get_tracking_info(),
@@ -1139,21 +1134,17 @@ class WC_Payments_Admin {
 	}
 
 	/**
-	 * Get the WCPay plugins page settings to be sent to JS.
+	 * Returns the data of the notices telling merchants that Klarna was turned on automatically, if they should show.
 	 *
-	 * @return array
+	 * @return array|null
 	 */
-	private function get_plugins_page_js_settings(): array {
-		$plugins_page_settings = [
-			'exitSurveyLastShown' => get_option( 'wcpay_exit_survey_last_shown', null ),
-		];
-
-		/**
-		 * Filter the plugins page settings.
-		 *
-		 * @since 7.8.0
-		 */
-		return apply_filters( 'wcpay_plugins_page_js_settings', $plugins_page_settings );
+	private function get_klarna_auto_enablement_notice(): ?array {
+		try {
+			return wcpay_get_container()->get( KlarnaAutoEnablementService::class )->get_notice_data();
+		} catch ( \Throwable $e ) {
+			Logger::error( 'Failed to get the Klarna auto-enablement notice: ' . $e->getMessage() );
+			return null;
+		}
 	}
 
 	/**
@@ -1355,7 +1346,7 @@ class WC_Payments_Admin {
 		?>
 		<div class="wc-payment-gateway-method-name-woopay-wrapper">
 			<?php echo esc_html_e( 'Paid with', 'woocommerce-payments' ) . ' '; ?>
-			<img alt="WooPay" src="<?php echo esc_url_raw( plugins_url( 'assets/images/payment-methods/woo-short.svg', WCPAY_PLUGIN_FILE ) ); ?>">
+			<img alt="WooPay" src="<?php echo esc_url_raw( AssetLocator::get_url( 'assets/images/payment-methods/woo-short.svg' ) ); ?>">
 			<?php
 			if ( $order->get_meta( 'last4' ) ) {
 				echo esc_html_e( 'Card ending in', 'woocommerce-payments' ) . ' ';

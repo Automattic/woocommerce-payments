@@ -9,6 +9,11 @@ defined( 'ABSPATH' ) || exit;
 
 use WCPay\Exceptions\API_Exception;
 
+// The parent class comes with the subscriptions code. Where that is not loaded, there is nothing to migrate.
+if ( ! class_exists( 'WCS_Background_Repairer' ) ) {
+	return;
+}
+
 require_once __DIR__ . '/class-wc-payments-subscription-migration-log-handler.php';
 
 /**
@@ -530,15 +535,17 @@ class WC_Payments_Subscriptions_Migrator extends WCS_Background_Repairer {
 	 *
 	 * This tool is only loaded on stores that have:
 	 *  - WC Subscriptions extension activated
-	 *  - Subscriptions with WooPayments feature disabled
 	 *  - Existing WCPay Subscriptions that can be migrated
+	 *
+	 * The built-in subscriptions option is not checked: it stays on after a store activates WC Subscriptions,
+	 * and the extension then runs these subscriptions.
 	 *
 	 * @param array $tools List of WC debug tools.
 	 *
 	 * @return array List of WC debug tools.
 	 */
 	public function add_manual_migration_tool( $tools ) {
-		if ( WC_Payments_Features::is_wcpay_subscriptions_enabled() || ! class_exists( 'WC_Subscriptions' ) ) {
+		if ( ! class_exists( 'WC_Subscriptions' ) ) {
 			return $tools;
 		}
 

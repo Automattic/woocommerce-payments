@@ -73,7 +73,7 @@ const RedirectToTransactionDetails: React.FC< { query: { id: string } } > = ( {
 		const { url, fellBack } = resolveDisputeRedirect( dispute );
 
 		if ( fellBack ) {
-			createInfoNotice(
+			void createInfoNotice(
 				__(
 					"We couldn't open that dispute directly. Find it in your disputes list below.",
 					'woocommerce-payments'

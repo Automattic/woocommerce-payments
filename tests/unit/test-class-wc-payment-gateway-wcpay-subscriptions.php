@@ -1475,7 +1475,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		wp_deregister_script( 'WCPAY_SUBSCRIPTION_EDIT_PAGE' );
 		wp_dequeue_script( 'WCPAY_SUBSCRIPTION_EDIT_PAGE' );
 
-		do_action( 'woocommerce_admin_order_data_after_billing_address', $subscription ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action( 'woocommerce_admin_order_data_after_billing_address', $subscription );
 
 		$this->assertTrue( wp_script_is( 'WCPAY_SUBSCRIPTION_EDIT_PAGE', 'registered' ) );
 		$this->assertTrue( wp_script_is( 'WCPAY_SUBSCRIPTION_EDIT_PAGE', 'enqueued' ) );
@@ -1567,7 +1567,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	public function test_update_subscription_token_from_wcpay_to_wcpay() {
 		$subscription = WC_Helper_Order::create_order( self::USER_ID );
 		$token1       = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID );
-		$token2       = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID );
+		$token2       = WC_Helper_Token::create_token( 'pm_new', self::USER_ID );
 
 		$subscription->set_payment_method( $this->wcpay_gateway->id );
 		$subscription->update_meta_data( '_payment_method_id', $token1->get_token() );
@@ -1579,7 +1579,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame( $token2->get_id(), end( $subscription_tokens ) );
 		$this->assertSame( $updated, true );
-		$this->assertSame( $token2->get_token(), $subscription->get_meta_data( '_payment_method_id' )[0]->get_data()['value'] );
+		$this->assertSame( $token2->get_token(), $subscription->get_meta( '_payment_method_id' ) );
 	}
 
 	public function test_update_subscription_token_from_non_wcpay_to_wcpay() {
@@ -1851,77 +1851,8 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 			$classes
 		);
 
-		$modern = PHPUnit_Utils::run_in_fresh_process(
-			<<<'PHP'
-			define( 'ABSPATH', $argv[1] );
-			define( 'WPINC', 'wp-includes' );
-			define( 'WCPAY_PLUGIN_FILE', $argv[2] . '/woocommerce-payments.php' );
-			define( 'WP_PLUGIN_DIR', dirname( $argv[2] ) );
-			define( 'WPMU_PLUGIN_DIR', ABSPATH . 'wp-content/mu-plugins' );
-			define( 'WP_PLUGIN_URL', 'https://example.test/wp-content/plugins' );
-
-			foreach ( [ 'compat', 'plugin', 'load', 'functions', 'link-template' ] as $file ) {
-				require ABSPATH . WPINC . '/' . $file . '.php';
-			}
-			require $argv[2] . '/vendor/autoload.php';
-			foreach ( array_slice( $argv, 3 ) as $file ) {
-				require_once $file;
-			}
-
-			class WC_Subscriptions_Data_Copier {}
-
-			$wp_plugin_paths = [];
-			$options = [
-				'woocommerce_woocommerce_payments_settings' => [ 'enabled' => 'yes', 'saved_cards' => 'yes' ],
-				'wcpay_check_subscriptions_eligibility_after_onboarding' => '0',
-				'_wcpay_feature_subscriptions'   => '1',
-				'_wcpay_feature_stripe_billing'  => '0',
-			];
-			foreach ( $options as $option => $value ) {
-				add_filter( 'pre_option_' . $option, static function () use ( $value ) {
-					return $value;
-				} );
-			}
-
-			// Registration needs typed collaborators. The metadata callbacks do not use their state.
-			$dependency = static function ( string $class ) {
-				return ( new ReflectionClass( $class ) )->newInstanceWithoutConstructor();
-			};
-			$token_service = $dependency( WC_Payments_Token_Service::class );
-			$card = new \WCPay\Payment_Methods\UPE_Payment_Method( $token_service, \WCPay\PaymentMethods\Configs\Definitions\CardDefinition::class );
-			$gateway = new WC_Payment_Gateway_WCPay(
-				$dependency( WC_Payments_API_Client::class ),
-				$dependency( WC_Payments_Account::class ),
-				$dependency( WC_Payments_Customer_Service::class ),
-				$token_service,
-				$dependency( WC_Payments_Action_Scheduler_Service::class ),
-				$card,
-				[ 'card' => $card ],
-				$dependency( WC_Payments_Order_Service::class ),
-				$dependency( \WCPay\Duplicate_Payment_Prevention_Service::class ),
-				$dependency( WC_Payments_Localization_Service::class ),
-				$dependency( WC_Payments_Fraud_Service::class ),
-				$dependency( \WCPay\Duplicates_Detection_Service::class )
-			);
-			$gateway->init_hooks();
-
-			$data = [
-				'_new_order_tracking_complete' => 'yes',
-				'_intent_id'                   => 'pi_old_payment',
-				'_payment_method_id'           => 'pm_reusable',
-			];
-			$renewal_hook = 'wc_subscriptions_renewal_order_data';
-			$object_hook = 'wc_subscriptions_object_data';
-
-			echo json_encode( [
-				$gateway->supports( 'subscriptions' ),
-				has_action( 'init', [ $gateway, 'maybe_update_properties_with_country' ] ),
-				has_filter( $renewal_hook, [ $gateway, 'remove_data_renewal_order' ] ),
-				has_filter( $object_hook, [ $gateway, 'remove_single_payment_data' ] ),
-				apply_filters( $renewal_hook, $data, null, null ),
-				apply_filters( $object_hook, $data ),
-			], JSON_THROW_ON_ERROR );
-			PHP,
+		$modern = PHPUnit_Utils::run_file_in_fresh_process(
+			'gateway-subscription-hooks.php',
 			ABSPATH,
 			dirname( __DIR__, 2 ),
 			...$class_paths

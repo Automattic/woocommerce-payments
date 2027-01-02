@@ -43,7 +43,10 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	/**
 	 * The HPOS order edit screen, where the order actions script is enqueued.
 	 */
-	const ORDER_EDIT_SCREEN_ID = 'woocommerce_page_wc-orders';
+	const ORDER_EDIT_SCREEN_ID   = 'woocommerce_page_wc-orders';
+	const SETTINGS_SCREEN_HANDLE = 'wcpay-settings-screen-test';
+	const TEST_PUBLISHABLE_KEY   = 'pk_test_settings_screen';
+	const TEST_STRIPE_ACCOUNT_ID = 'acct_test_settings_screen';
 
 	/**
 	 * An order paid in US dollars on an account that settles in Hong Kong dollars, which WooCommerce also shows as "$".
@@ -148,17 +151,15 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 
 		$screen = WP_Screen::get( self::SCREEN_ID );
 
-		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited
 		unset( $GLOBALS['theorder'] );
 		$GLOBALS['menu']           = null;
 		$GLOBALS['submenu']        = null;
 		$GLOBALS['current_screen'] = $screen;
 		$GLOBALS['typenow']        = $screen->post_type;
 		$GLOBALS['taxnow']         = $screen->taxonomy;
-		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
 
 		if ( ! did_action( 'current_screen' ) ) {
-			do_action( 'current_screen', $GLOBALS['current_screen'] ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+			do_action( 'current_screen', $GLOBALS['current_screen'] );
 		}
 
 		$this->mock_api_client = $this->getMockBuilder( WC_Payments_API_Client::class )
@@ -786,6 +787,54 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		}
 	}
 
+	public function test_settings_page_passes_klarna_auto_enablement_notice_to_the_client() {
+		$gateway          = WC_Payments::get_gateway();
+		$enabled_ids      = $gateway->get_option( 'upe_enabled_payment_method_ids' );
+		$previous_globals = array_intersect_key(
+			$GLOBALS,
+			[
+				'current_tab'     => true,
+				'current_section' => true,
+			]
+		);
+		$gateway->update_option( 'upe_enabled_payment_method_ids', [ 'card', 'klarna' ] );
+		update_option(
+			'wcpay_klarna_auto_enablement_promo',
+			[
+				'status'         => 'activated',
+				'plugin_version' => '11.4.0',
+			]
+		);
+		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['current_tab']     = 'checkout';
+		$GLOBALS['current_section'] = 'woocommerce_payments';
+		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
+		wp_register_script( 'WCPAY_ADMIN_SETTINGS', false, [], '1.0', true );
+		wp_register_style( 'WCPAY_ADMIN_SETTINGS', false, [], '1.0' );
+
+		try {
+			$this->payments_admin->enqueue_payments_scripts();
+
+			$settings = $this->get_localized_object( 'WCPAY_ADMIN_SETTINGS', 'wcpaySettings' );
+			$this->assertNotNull( $settings, 'The settings script should have been localized.' );
+			$this->assertSame( [ 'pluginVersion' => '11.4.0' ], $settings['klarnaAutoEnablementNotice'] ?? null );
+		} finally {
+			$gateway->update_option( 'upe_enabled_payment_method_ids', $enabled_ids );
+			delete_option( 'wcpay_klarna_auto_enablement_promo' );
+			foreach ( [ 'current_tab', 'current_section' ] as $name ) {
+				if ( array_key_exists( $name, $previous_globals ) ) {
+					$GLOBALS[ $name ] = $previous_globals[ $name ]; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				} else {
+					unset( $GLOBALS[ $name ] );
+				}
+			}
+			wp_dequeue_script( 'WCPAY_ADMIN_SETTINGS' );
+			wp_dequeue_style( 'WCPAY_ADMIN_SETTINGS' );
+			wp_deregister_script( 'WCPAY_ADMIN_SETTINGS' );
+			wp_deregister_style( 'WCPAY_ADMIN_SETTINGS' );
+		}
+	}
+
 	public function test_transaction_fee_shows_its_currency_code_when_it_differs_from_the_order_currency() {
 		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::SETTLEMENT_CURRENCY );
 
@@ -953,7 +1002,7 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 
 	public function test_order_edit_payment_via_keeps_card_title_in_payment_method_dropdown(): void {
 		$order = $this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, [ 'type' => 'link' ] );
-		do_action( 'woocommerce_admin_order_data_after_order_details', $order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action( 'woocommerce_admin_order_data_after_order_details', $order );
 
 		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
 
@@ -996,7 +1045,7 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		$subscription = $this->createPartialMock( WC_Order::class, [ 'get_type', 'get_payment_method' ] );
 		$subscription->method( 'get_type' )->willReturn( 'shop_subscription' );
 		$subscription->method( 'get_payment_method' )->willReturn( WC_Payment_Gateway_WCPay::GATEWAY_ID );
-		$GLOBALS['theorder'] = $subscription; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['theorder'] = $subscription;
 		$this->mock_order_service->method( 'get_payment_method_details' )->willReturn( [ 'type' => 'link' ] );
 
 		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
@@ -1007,7 +1056,7 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	public function test_order_edit_payment_via_keeps_card_title_while_saving_the_order(): void {
 		$order = $this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, [ 'type' => 'link' ] );
 		remove_all_actions( 'woocommerce_process_shop_order_meta' );
-		do_action( 'woocommerce_process_shop_order_meta', $order->get_id(), $order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action( 'woocommerce_process_shop_order_meta', $order->get_id(), $order );
 
 		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
 
@@ -1018,7 +1067,7 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		$this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, [ 'type' => 'link' ] );
 		$this->payments_admin->init_hooks();
 
-		$title = apply_filters( 'woocommerce_gateway_title', 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		$title = apply_filters( 'woocommerce_gateway_title', 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
 
 		$this->assertSame( 'Link', $title );
 	}
@@ -1035,7 +1084,7 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		$order = WC_Helper_Order::create_order();
 		$order->set_payment_method( $payment_method );
 		$order->save();
-		$GLOBALS['theorder'] = $order; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['theorder'] = $order;
 
 		$this->mock_order_service->method( 'get_payment_method_details' )->with( $order )->willReturn( $payment_method_details );
 
@@ -1088,12 +1137,12 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		$gateways_controller->payment_gateways[] = $registered_gateway;
 
 		$theorder_backup     = $GLOBALS['theorder'] ?? null;
-		$GLOBALS['theorder'] = $order; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['theorder'] = $order;
 		// The screen mock from set_up() can't stand in: since WordPress 7.0 get_current_screen() returns null for
 		// anything that isn't a WP_Screen, and a real one keeps the test valid on every supported version.
 		// Swapping the global directly (unlike set_current_screen()) leaves $taxnow and $typenow alone.
 		$current_screen_backup     = $GLOBALS['current_screen'] ?? null;
-		$GLOBALS['current_screen'] = WP_Screen::get( self::ORDER_EDIT_SCREEN_ID ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['current_screen'] = WP_Screen::get( self::ORDER_EDIT_SCREEN_ID );
 
 		wp_register_script( 'WCPAY_ADMIN_ORDER_ACTIONS', false, [], '1.0', true );
 		wp_register_style( 'WCPAY_ADMIN_ORDER_ACTIONS', false, [], '1.0' );
@@ -1116,12 +1165,60 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 			);
 		} finally {
 			$gateways_controller->payment_gateways = $registered_gateways_backup;
-			$GLOBALS['theorder']                   = $theorder_backup; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-			$GLOBALS['current_screen']             = $current_screen_backup; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$GLOBALS['theorder']                   = $theorder_backup;
+			$GLOBALS['current_screen']             = $current_screen_backup;
 			wp_dequeue_script( 'WCPAY_ADMIN_ORDER_ACTIONS' );
 			wp_dequeue_style( 'WCPAY_ADMIN_ORDER_ACTIONS' );
 			wp_deregister_script( 'WCPAY_ADMIN_ORDER_ACTIONS' );
 			wp_deregister_style( 'WCPAY_ADMIN_ORDER_ACTIONS' );
+		}
+	}
+
+	public function test_settings_screen_register_scripts_attaches_definitions_and_globals_without_classic_styles(): void {
+		$this->mock_account->method( 'get_publishable_key' )->willReturn( self::TEST_PUBLISHABLE_KEY );
+		$this->mock_account->method( 'get_stripe_account_id' )->willReturn( self::TEST_STRIPE_ACCOUNT_ID );
+
+		remove_all_actions( 'wcpay_settings_screen_register_scripts' );
+		$this->payments_admin->init_hooks();
+
+		wp_register_script( self::SETTINGS_SCREEN_HANDLE, 'https://example.com/settings-screen.js', [], '1.0', true );
+		wp_register_style( 'WCPAY_ADMIN_SETTINGS', 'https://example.com/settings.css', [], '1.0' );
+
+		try {
+			do_action( 'wcpay_settings_screen_register_scripts', self::SETTINGS_SCREEN_HANDLE );
+
+			$before = wp_scripts()->get_data( self::SETTINGS_SCREEN_HANDLE, 'before' );
+			$this->assertIsArray( $before );
+			$this->assertStringContainsString( 'window.wooPaymentsPaymentMethodDefinitions', implode( "\n", $before ) );
+
+			$settings = $this->get_localized_object( self::SETTINGS_SCREEN_HANDLE, 'wcpaySettings' );
+			$this->assertIsArray( $settings );
+
+			$express_params = $this->get_localized_object( self::SETTINGS_SCREEN_HANDLE, 'wcpayExpressCheckoutParams' );
+			$this->assertIsArray( $express_params );
+			$this->assertSame( 'pk_test_settings_screen', $express_params['stripe']['publishableKey'] );
+			$this->assertSame( 'acct_test_settings_screen', $express_params['stripe']['accountId'] );
+
+			$this->assertFalse( wp_style_is( 'WCPAY_ADMIN_SETTINGS', 'enqueued' ) );
+		} finally {
+			remove_all_actions( 'wcpay_settings_screen_register_scripts' );
+			wp_dequeue_script( self::SETTINGS_SCREEN_HANDLE );
+			wp_deregister_script( self::SETTINGS_SCREEN_HANDLE );
+			wp_dequeue_style( 'WCPAY_ADMIN_SETTINGS' );
+			wp_deregister_style( 'WCPAY_ADMIN_SETTINGS' );
+		}
+	}
+
+	public function test_settings_screen_register_scripts_ignores_unregistered_handle(): void {
+		$this->mock_account->expects( $this->never() )->method( 'get_publishable_key' );
+		wp_register_style( 'WCPAY_ADMIN_SETTINGS', 'https://example.com/settings.css', [], '1.0' );
+
+		try {
+			$this->payments_admin->add_settings_screen_data( 'unregistered-handle' );
+			$this->assertFalse( wp_style_is( 'WCPAY_ADMIN_SETTINGS', 'enqueued' ) );
+		} finally {
+			wp_dequeue_style( 'WCPAY_ADMIN_SETTINGS' );
+			wp_deregister_style( 'WCPAY_ADMIN_SETTINGS' );
 		}
 	}
 

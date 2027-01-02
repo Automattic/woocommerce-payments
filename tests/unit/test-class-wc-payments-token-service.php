@@ -1179,7 +1179,7 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 	private function call_filter_while_deleting_user( array $tokens, string $gateway_id ): array {
 		global $wp_current_filter;
 
-		$wp_current_filter[] = 'delete_user'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Makes doing_action( 'delete_user' ) true without running its callbacks.
+		$wp_current_filter[] = 'delete_user';
 		try {
 			return $this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, $gateway_id );
 		} finally {

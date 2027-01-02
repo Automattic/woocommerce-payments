@@ -11,6 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use WCPay\Core\Mode;
 use WCPay\Core\Server\Request;
+use WCPay\Internal\PluginManagement\AssetLocator;
 use WCPay\Migrations\Allowed_Payment_Request_Button_Types_Update;
 use WCPay\Payment_Methods\UPE_Payment_Method;
 use WCPay\WooPay_Tracker;
@@ -330,13 +331,36 @@ class WC_Payments {
 	 * Entry point to the initialization logic.
 	 */
 	public static function init() {
+		include_once __DIR__ . '/class-wc-payments-features.php';
+		include_once __DIR__ . '/woopay/class-woopay-session.php';
+		include_once __DIR__ . '/class-wc-payments-payment-request-session.php';
+
+		self::init_services();
+
+		// These two start even when the rest stops early, for example because WooCommerce is too old.
+		// WooPay_Session needs to start as soon as possible. Check https://github.com/Automattic/woocommerce-payments/issues/4759.
+		WooPay_Session::init();
+		// The other only acts on product-page express checkout requests: Store API calls with its session nonce header, and its marked receipt URL.
+		( new WC_Payments_Payment_Request_Session() )->init();
+	}
+
+	/**
+	 * Starts everything that needs WooCommerce, if its version and the environment allow it.
+	 */
+	private static function init_services() {
+		static $is_initialized = false;
+
 		// in TeamCity tests, there might be multiple instances of WC_Payments initialized.
 		// This prevents the hooks from being registered multiple times, which can cause issues.
-		if ( defined( 'WCPAY_VERSION_NUMBER' ) ) {
+		if ( $is_initialized ) {
 			return;
 		}
+		$is_initialized = true;
 
-		define( 'WCPAY_VERSION_NUMBER', self::get_plugin_headers()['Version'] );
+		// The version WooPayments reports: to people, in telemetry, and in the URLs of its assets.
+		if ( ! defined( 'WCPAY_VERSION_NUMBER' ) ) {
+			define( 'WCPAY_VERSION_NUMBER', self::get_plugin_headers()['Version'] );
+		}
 
 		include_once __DIR__ . '/class-wc-payments-utils.php';
 		include_once __DIR__ . '/class-wc-payments-styles-cache.php';
@@ -441,6 +465,7 @@ class WC_Payments {
 		include_once __DIR__ . '/compat/subscriptions/trait-wc-payment-gateway-wcpay-subscriptions.php';
 		include_once __DIR__ . '/class-wc-payments-session-service.php';
 		include_once __DIR__ . '/class-wc-payments-redirect-service.php';
+		include_once __DIR__ . '/class-wc-payments-vat-redirect-service.php';
 		include_once __DIR__ . '/class-wc-payments-account.php';
 		include_once __DIR__ . '/class-wc-payments-customer-service.php';
 		include_once __DIR__ . '/class-logger.php';
@@ -580,6 +605,7 @@ class WC_Payments {
 		// Initialise hooks.
 		self::$session_service->init_hooks();
 		self::$woopay_tracker->init_hooks();
+		wcpay_get_container()->get( \WCPay\Internal\Service\TracksRuntimeService::class )->init_hooks();
 		self::$order_service->init_hooks();
 		self::$order_success_page->init_hooks();
 		self::$action_scheduler_service->init_hooks();
@@ -648,7 +674,11 @@ class WC_Payments {
 
 		wcpay_get_container()->get( \WCPay\Internal\Service\PaymentMethodCapabilityRequestService::class )->init_hooks();
 
-		wcpay_get_container()->get( \WCPay\Internal\Service\SettingsRedirectService::class )->init_hooks();
+		wcpay_get_container()->get( \WCPay\Internal\Service\AdminRedirectService::class )->init_hooks();
+		wcpay_get_container()->get( \WCPay\Internal\Service\SettingsScreenService::class )->init_hooks();
+		( new \WCPay\WC_Payments_VAT_Redirect_Service() )->init_hooks();
+
+		wcpay_get_container()->get( \WCPay\Internal\Service\KlarnaAutoEnablementService::class )->init_hooks();
 
 		self::$apple_pay_registration = new WC_Payments_Apple_Pay_Registration( self::$api_client, self::$account, self::get_gateway() );
 		self::$apple_pay_registration->init_hooks();
@@ -827,7 +857,7 @@ class WC_Payments {
 			// Use tracks loader only in admin screens because it relies on WC_Tracks loaded by WC_Admin.
 			include_once WCPAY_ABSPATH . 'includes/admin/tracks/tracks-loader.php';
 
-			$wcpay_status = new WC_Payments_Status( self::get_gateway(), self::get_wc_payments_http(), self::get_account_service() );
+			$wcpay_status = new WC_Payments_Status( self::get_gateway(), self::get_wc_payments_http(), self::get_account_service(), self::$database_cache );
 			$wcpay_status->init_hooks();
 
 			$wcpay_order_frt_meta_box = new WCPay\Fraud_Prevention\Order_Fraud_And_Risk_Meta_Box( self::$order_service );
@@ -932,6 +962,18 @@ class WC_Payments {
 			);
 		}
 		return self::$plugin_headers;
+	}
+
+	/**
+	 * Returns the WooPayments version this code is at, for upgrades and for requests to servers: both compare it with
+	 * release versions.
+	 *
+	 * It can carry a suffix, such as `11.3.0-test-1`, so compare it with `version_compare()`.
+	 *
+	 * @return string
+	 */
+	public static function get_code_version(): string {
+		return self::get_plugin_headers()['Version'];
 	}
 
 	/**
@@ -1167,7 +1209,7 @@ class WC_Payments {
 		}
 
 		return new $api_client_class(
-			'WooCommerce Payments/' . WCPAY_VERSION_NUMBER,
+			'WooCommerce Payments/' . self::get_code_version(),
 			$http_class,
 			self::$db_helper
 		);
@@ -1195,8 +1237,9 @@ class WC_Payments {
 	 * @return string The cache buster value to use for the given file.
 	 */
 	public static function get_file_version( $file ): string {
-		if ( defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG && file_exists( WCPAY_ABSPATH . $file ) ) {
-			return (string) filemtime( WCPAY_ABSPATH . trim( $file, '/' ) );
+		$path = AssetLocator::get_path( $file );
+		if ( defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG && file_exists( $path ) ) {
+			return (string) filemtime( $path );
 		}
 		return WCPAY_VERSION_NUMBER;
 	}
@@ -1221,10 +1264,10 @@ class WC_Payments {
 	 */
 	public static function register_script_with_dependencies( string $handler, string $script, array $dependencies = [] ) {
 		$script_file                  = $script . '.js';
-		$script_src_url               = plugins_url( $script_file, WCPAY_PLUGIN_FILE );
-		$script_asset_path            = WCPAY_ABSPATH . $script . '.asset.php';
+		$script_src_url               = AssetLocator::get_url( $script_file );
+		$script_asset_path            = AssetLocator::get_path( $script . '.asset.php' );
 		$script_asset                 = file_exists( $script_asset_path ) ? require $script_asset_path : [ 'dependencies' => [] ]; // nosemgrep: audit.php.lang.security.file.inclusion-arg -- server generated path is used.
-		$script_asset['dependencies'] = array_merge( $script_asset['dependencies'], $dependencies );
+		$script_asset['dependencies'] = array_merge( $script_asset['dependencies'], $dependencies, WC_Payments_Utils::get_bundle_polyfill_dependencies() );
 		$registered                   = wp_register_script(
 			$handler,
 			$script_src_url,
@@ -1547,7 +1590,7 @@ class WC_Payments {
 	 * Handles upgrade routines.
 	 */
 	public static function install_actions() {
-		if ( version_compare( WCPAY_VERSION_NUMBER, get_option( 'woocommerce_woocommerce_payments_version' ), '>' ) ) {
+		if ( version_compare( self::get_code_version(), get_option( 'woocommerce_woocommerce_payments_version' ), '>' ) ) {
 			/**
 			 * Fires after WooPayments has been updated to a newer version.
 			 *
@@ -1562,7 +1605,7 @@ class WC_Payments {
 	 * Updates the plugin version in db.
 	 */
 	public static function update_plugin_version() {
-		update_option( 'woocommerce_woocommerce_payments_version', WCPAY_VERSION_NUMBER );
+		update_option( 'woocommerce_woocommerce_payments_version', self::get_code_version() );
 	}
 
 	/**
@@ -1590,9 +1633,6 @@ class WC_Payments {
 			require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-set-up-stripelink.php';
 			WC_Payments_Notes_Set_Up_StripeLink::set_gateway( self::get_gateway() );
 			WC_Payments_Notes_Set_Up_StripeLink::possibly_add_note();
-
-			require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-stripe-billing-deprecation.php';
-			WC_Payments_Notes_Stripe_Billing_Deprecation::possibly_add_note();
 
 			require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-canceled-auth-remediation.php';
 			WC_Payments_Notes_Canceled_Auth_Remediation::possibly_add_note();
@@ -1665,6 +1705,9 @@ class WC_Payments {
 
 			require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-canceled-auth-remediation.php';
 			WC_Payments_Notes_Canceled_Auth_Remediation::possibly_delete_note();
+
+			require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-klarna-auto-enabled.php';
+			WC_Payments_Notes_Klarna_Auto_Enabled::possibly_delete_note();
 		}
 	}
 
@@ -2010,7 +2053,7 @@ class WC_Payments {
 			// Enqueue cart block styles.
 			WC_Payments_Utils::enqueue_style(
 				'WCPAY_CART_BLOCK',
-				plugins_url( 'dist/cart-block.css', WCPAY_PLUGIN_FILE ),
+				AssetLocator::get_url( 'dist/cart-block.css' ),
 				[],
 				self::get_file_version( 'dist/cart-block.css' ),
 				'all'
@@ -2068,8 +2111,8 @@ class WC_Payments {
 	 * @return void
 	 */
 	public static function enqueue_dev_runtime_scripts() {
-		if ( ( defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG ) && file_exists( WCPAY_ABSPATH . 'dist/runtime.js' ) ) {
-			wp_enqueue_script( 'WCPAY_RUNTIME', plugins_url( 'dist/runtime.js', WCPAY_PLUGIN_FILE ), [], self::get_file_version( 'dist/runtime.js' ), true );
+		if ( ( defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG ) && file_exists( AssetLocator::get_path( 'dist/runtime.js' ) ) ) {
+			wp_enqueue_script( 'WCPAY_RUNTIME', AssetLocator::get_url( 'dist/runtime.js' ), [], self::get_file_version( 'dist/runtime.js' ), true );
 		}
 	}
 
@@ -2122,7 +2165,7 @@ class WC_Payments {
 			'WCPAY_ASSETS',
 			'wcpayAssets',
 			[
-				'url' => plugins_url( '/dist/', WCPAY_PLUGIN_FILE ),
+				'url' => AssetLocator::get_url( 'dist/' ),
 			]
 		);
 	}
@@ -2183,6 +2226,11 @@ class WC_Payments {
 	 * @see WC_Payments_Features::is_wcpay_subscriptions_eligible() for eligibility criteria.
 	 */
 	public static function maybe_disable_wcpay_subscriptions_on_update() {
+		// Requests that activate plugins run without a subscriptions engine, so they can't tell whether the store has subscriptions.
+		if ( ! function_exists( 'wcs_get_subscriptions' ) ) {
+			return;
+		}
+
 		if ( WC_Payments_Features::is_wcpay_subscriptions_enabled() && ( class_exists( 'WC_Subscriptions' ) || ! WC_Payments_Features::is_wcpay_subscriptions_eligible() ) ) {
 			update_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '0' );
 		}
@@ -2252,45 +2300,6 @@ class WC_Payments {
 		}
 
 		return $http_class;
-	}
-
-	/**
-	 * Determines whether we should load Stripe Billing integration classes.
-	 *
-	 * Return true when:
-	 *  - the WCPay Subscriptions feature is enabled & the Woo Subscriptions plugin isn't active, or
-	 *  - Woo Subscriptions plugin is active and Stripe Billing is enabled or there are Stripe Billing Subscriptions.
-	 *
-	 * @see WC_Payments_Features::should_use_stripe_billing()
-	 *
-	 * @return bool
-	 */
-	private static function should_load_stripe_billing_integration() {
-		if ( WC_Payments_Features::should_use_stripe_billing() ) {
-			return true;
-		}
-
-		if ( ! function_exists( 'wcs_get_orders_with_meta_query' ) ) {
-			return false;
-		}
-
-		// If there are any Stripe Billing Subscriptions, we should load the Stripe Billing integration classes. eg while a migration is in progress, or to support legacy subscriptions.
-		$result = wcs_get_orders_with_meta_query(
-			[
-				'status'     => 'any',
-				'return'     => 'ids',
-				'type'       => 'shop_subscription',
-				'limit'      => 1, // We only need to know if there are any - at least 1.
-				'meta_query' => [ // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-					[
-						'key'     => '_wcpay_subscription_id',
-						'compare' => 'EXISTS',
-					],
-				],
-			]
-		);
-
-		return (bool) ( is_countable( $result ) ? count( $result ) : 0 );
 	}
 
 	/**

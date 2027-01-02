@@ -12,6 +12,7 @@ use WC_Payments_Order_Service;
 use WC_Payments_Utils;
 use WCPay\Constants\Fraud_Meta_Box_Type;
 use WCPay\Fraud_Prevention\Models\Rule;
+use WCPay\Internal\PluginManagement\AssetLocator;
 
 /**
  * Class Order_Fraud_And_Risk_Meta_Box
@@ -85,15 +86,15 @@ class Order_Fraud_And_Risk_Meta_Box {
 
 		$icons = [
 			'green_check_mark' => [
-				'url' => plugins_url( 'assets/images/icons/check-green.svg', WCPAY_PLUGIN_FILE ),
+				'url' => AssetLocator::get_url( 'assets/images/icons/check-green.svg' ),
 				'alt' => __( 'Green check mark', 'woocommerce-payments' ),
 			],
 			'orange_shield'    => [
-				'url' => plugins_url( 'assets/images/icons/shield-stroke-orange.svg', WCPAY_PLUGIN_FILE ),
+				'url' => AssetLocator::get_url( 'assets/images/icons/shield-stroke-orange.svg' ),
 				'alt' => __( 'Orange shield outline', 'woocommerce-payments' ),
 			],
 			'red_shield'       => [
-				'url' => plugins_url( 'assets/images/icons/shield-stroke-red.svg', WCPAY_PLUGIN_FILE ),
+				'url' => AssetLocator::get_url( 'assets/images/icons/shield-stroke-red.svg' ),
 				'alt' => __( 'Red shield outline', 'woocommerce-payments' ),
 			],
 		];
@@ -301,11 +302,11 @@ class Order_Fraud_And_Risk_Meta_Box {
 
 		$icon = $actionable
 			? [
-				'url' => plugins_url( 'assets/images/icons/shield-stroke-orange.svg', WCPAY_PLUGIN_FILE ),
+				'url' => AssetLocator::get_url( 'assets/images/icons/shield-stroke-orange.svg' ),
 				'alt' => __( 'Orange shield outline', 'woocommerce-payments' ),
 			]
 			: [
-				'url' => plugins_url( 'assets/images/icons/check-green.svg', WCPAY_PLUGIN_FILE ),
+				'url' => AssetLocator::get_url( 'assets/images/icons/check-green.svg' ),
 				'alt' => __( 'Green check mark', 'woocommerce-payments' ),
 			];
 

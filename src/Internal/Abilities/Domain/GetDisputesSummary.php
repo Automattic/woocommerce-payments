@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @see \WC_REST_Payments_Disputes_Controller::get_disputes_summary()
  */
-class GetDisputesSummary implements AbilityDefinition {
+class GetDisputesSummary extends AbstractWCPayAbility implements AbilityDefinition {
 
 	/**
 	 * Return the ability name.
@@ -39,29 +39,30 @@ class GetDisputesSummary implements AbilityDefinition {
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get disputes summary', 'woocommerce-payments' ),
-			'description'         => __( 'Return aggregate counts of disputes by status. Answers \'how many disputes are pending response right now?\'.', 'woocommerce-payments' ),
+			'description'         => __( 'Return aggregate counts of disputes by status. Answers \'how many disputes are pending response right now?\'.', 'woocommerce-payments' ) . ' ' . AbilitiesRegistrar::get_amounts_note(),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',
 				'default'              => (object) [],
-				'properties'           => [
+				'properties'           => self::get_date_filter_properties() + [
 					'match'             => [ 'type' => 'string' ],
 					'store_currency_is' => [ 'type' => 'string' ],
-					'date_before'       => [ 'type' => 'string' ],
-					'date_after'        => [ 'type' => 'string' ],
-					'date_between'      => [
-						'type'  => 'array',
-						'items' => [ 'type' => 'string' ],
-					],
 					'search'            => [
-						'type'  => 'array',
-						'items' => [ 'type' => 'string' ],
+						'type'        => 'array',
+						'items'       => [
+							'type' => 'string',
+							'enum' => GetDisputes::STATUSES,
+						],
+						'description' => __( 'Finds disputes with any of these statuses. It takes no customer and no order; the list of disputes names both.', 'woocommerce-payments' ),
 					],
 					'status_is'         => [
-						'type'        => 'string',
-						'description' => 'Dispute status (warning_needs_response|needs_response|under_review|won|lost|warning_under_review|warning_closed).',
+						'type' => 'string',
+						'enum' => GetDisputes::STATUSES,
 					],
-					'status_is_not'     => [ 'type' => 'string' ],
+					'status_is_not'     => [
+						'type' => 'string',
+						'enum' => GetDisputes::STATUSES,
+					],
 				],
 				'additionalProperties' => false,
 			],
@@ -91,6 +92,6 @@ class GetDisputesSummary implements AbilityDefinition {
 	 * @return array|\WP_Error
 	 */
 	public static function execute( $input = null ) {
-		return AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/disputes/summary', is_array( $input ) ? $input : [] );
+		return AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/disputes/summary', self::read_date_filters( $input ) );
 	}
 }

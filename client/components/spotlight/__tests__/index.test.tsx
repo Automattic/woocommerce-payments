@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
+import { setupUserWithFakeTimers } from 'jest-utils/user-event-timers';
 import Spotlight from '../index';
 import { SpotlightProps } from '../types';
 
@@ -141,7 +142,7 @@ describe( 'Spotlight Component', () => {
 	} );
 
 	it( 'calls onPrimaryClick but not onDismiss when primary button is clicked', async () => {
-		jest.useFakeTimers();
+		const user = setupUserWithFakeTimers();
 		const onPrimaryClick = jest.fn();
 		const onDismiss = jest.fn();
 
@@ -154,7 +155,7 @@ describe( 'Spotlight Component', () => {
 		);
 
 		const primaryButton = screen.getByText( 'Activate' );
-		await userEvent.click( primaryButton );
+		await user.click( primaryButton );
 
 		expect( onPrimaryClick ).toHaveBeenCalledTimes( 1 );
 

@@ -11,6 +11,7 @@ import {
 	dispatchAppearanceEvent,
 } from 'wcpay/utils/appearance-cache';
 import apiRequest from 'wcpay/checkout/utils/request';
+import { stripeJsSlowLoadMs } from 'wcpay/checkout/utils/stripe-js-load';
 
 const elementsLocations = {
 	bnplProductPage: 'bnpl_product_page',
@@ -19,8 +20,10 @@ const elementsLocations = {
 
 // Tracks the height of the cart's BNPL message. Replaced each time a cart update re-mounts the element.
 let resizeObserver;
+let latestCall = 0;
 
 export const initializeBnplSiteMessaging = async () => {
+	const call = ++latestCall;
 	const {
 		productVariations,
 		country,
@@ -81,13 +84,6 @@ export const initializeBnplSiteMessaging = async () => {
 		fonts: getFontRulesFromPage(),
 	};
 
-	const stripe = await api.getStripe();
-
-	const paymentMessageElement = stripe
-		.elements( elementsOptions )
-		.create( 'paymentMethodMessaging', options );
-	paymentMessageElement.mount( '#payment-method-message' );
-
 	// This function converts relative units (rem/em) to pixels based on the current font size.
 	function convertToPixels( value, baseFontSize ) {
 		const units = value.slice( -2 );
@@ -109,6 +105,11 @@ export const initializeBnplSiteMessaging = async () => {
 	const cartTotalElement = document.querySelector(
 		'.cart_totals .shop_table'
 	);
+
+	// The margin and the placeholder are set before the wait for Stripe.js below, which can take seconds when
+	// Stripe.js loads with `async`: the page keeps the look it has at DOM ready in the meantime.
+	let paymentMessageLoading;
+	let onReady;
 
 	// Only attempt to adjust the margins if the price element is found.
 	if ( priceElement || cartTotalElement ) {
@@ -137,14 +138,13 @@ export const initializeBnplSiteMessaging = async () => {
 			bottomMargin
 		);
 
-		let paymentMessageLoading;
 		if ( ! isCart ) {
 			paymentMessageLoading = document.createElement( 'div' );
 			paymentMessageLoading.classList.add( 'pmme-loading' );
 			paymentMessageContainer.prepend( paymentMessageLoading );
 		}
 
-		paymentMessageElement.on( 'ready', () => {
+		onReady = () => {
 			// On the cart page, get the height of the PMME after it's rendered and store it in a CSS variable. This helps
 			// prevent layout shifts when the PMME is loaded asynchronously upon cart total update.
 			if ( isCart ) {
@@ -212,7 +212,38 @@ export const initializeBnplSiteMessaging = async () => {
 			} else {
 				paymentMessageLoading?.remove();
 			}
-		} );
+		};
+	}
+
+	// A Stripe.js that is held back or blocked must not leave the placeholder pulsing for the rest of the visit. It
+	// leaves once Stripe.js is clearly late or the wait fails, and the container keeps the space.
+	const slowLoadTimer = setTimeout(
+		() => paymentMessageLoading?.remove(),
+		stripeJsSlowLoadMs
+	);
+	const stripe = await api.getStripe().finally( () => {
+		clearTimeout( slowLoadTimer );
+		paymentMessageLoading?.remove();
+	} );
+
+	// WooCommerce replaces the cart totals, this container included, on every cart update, and the update
+	// calls this function again. A call that was still waiting for Stripe.js then leaves the message to it. Two
+	// calls can hold the same container and see Stripe.js in either order, so only the latest one mounts.
+	if ( ! paymentMessageContainer.isConnected || call !== latestCall ) {
+		return;
+	}
+
+	const paymentMessageElement = stripe
+		.elements( elementsOptions )
+		.create( 'paymentMethodMessaging', options );
+	// Stripe empties the container it mounts into, and warns when it had children, so the placeholder, taken out
+	// above, comes back after the mount.
+	paymentMessageElement.mount( '#payment-method-message' );
+	if ( paymentMessageLoading ) {
+		paymentMessageContainer.prepend( paymentMessageLoading );
+	}
+	if ( onReady ) {
+		paymentMessageElement.on( 'ready', onReady );
 	}
 
 	return paymentMessageElement;

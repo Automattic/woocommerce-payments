@@ -16,10 +16,14 @@ import { useReportExport } from '../use-report-export';
 const mockCreateNotice = jest.fn();
 
 jest.mock( '@wordpress/api-fetch' );
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: ( storeName: string ) =>
-		storeName === 'core/notices' ? { createNotice: mockCreateNotice } : {},
-} ) );
+jest.mock( '@wordpress/data', () =>
+	jest.requireActual( 'jest-utils/mock-wordpress-data' ).mockWordPressData( {
+		useDispatch: ( storeName: string ) =>
+			storeName === 'core/notices'
+				? { createNotice: mockCreateNotice }
+				: {},
+	} )
+);
 
 const mockApiFetch = jest.mocked( apiFetch );
 const pollingInterval = 1000;

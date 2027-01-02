@@ -1,0 +1,21 @@
+.shopper-ip-source__description {
+	margin: 0 0 16px;
+}
+
+.shopper-ip-source__fieldset {
+	border: 0;
+	margin: 0;
+	padding: 0;
+	min-width: 0;
+}
+
+.shopper-ip-source__radio {
+	.components-radio-control__option {
+		align-items: flex-start;
+		margin-bottom: 12px;
+
+		&:last-child {
+			margin-bottom: 0;
+		}
+	}
+}
