@@ -100,7 +100,8 @@ class WC_Payments_Invoice_Service {
 			return;
 		}
 
-		if ( WC_Payments_Features::should_use_stripe_billing() ) {
+		// Not gated on the Stripe Billing setting: subscriptions already linked to Stripe Billing stay linked when it's off. Each callback skips the others.
+		if ( class_exists( 'WC_Subscription' ) ) {
 			add_action( 'woocommerce_order_payment_status_changed', [ $this, 'maybe_record_invoice_payment' ], 10, 1 );
 			add_action( 'woocommerce_renewal_order_payment_complete', [ $this, 'maybe_record_invoice_payment' ], 11, 1 );
 			add_action( self::RECORD_INVOICE_PAYMENT_RETRY_HOOK, [ $this, 'retry_record_invoice_payment' ], 10, 1 );

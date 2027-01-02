@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep Stripe Billing subscriptions renewing when their first order is paid after the Stripe Billing setting is turned off.

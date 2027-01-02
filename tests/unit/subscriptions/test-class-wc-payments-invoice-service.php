@@ -269,6 +269,82 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * A paid order marks the linked subscription's invoice as paid, also with the Stripe Billing setting off.
+	 *
+	 * @dataProvider provider_paid_order_hooks
+	 *
+	 * @param string $hook The action WooCommerce or the subscriptions engine fires for the paid order.
+	 */
+	public function test_paid_order_records_invoice_payment_with_setting_off( string $hook ) {
+		$order = WC_Helper_Order::create_order();
+		$sub   = $this->create_linked_unpaid_subscription( 'sub_setting_off', 'in_setting_off' );
+		$this->mock_wcs_get_subscriptions_for_order( [ $sub ] );
+		$this->register_service_hooks();
+
+		$this->mock_api_client->expects( $this->once() )
+			->method( 'charge_invoice' )
+			->with( 'in_setting_off', [ 'paid_out_of_band' => 'true' ] );
+
+		do_action( $hook, $order->get_id() );
+	}
+
+	/**
+	 * Actions that report a paid parent or renewal order.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public function provider_paid_order_hooks(): array {
+		return [
+			'order payment status changed'   => [ 'woocommerce_order_payment_status_changed' ],
+			'renewal order payment complete' => [ 'woocommerce_renewal_order_payment_complete' ],
+		];
+	}
+
+	/**
+	 * A retry scheduled before the Stripe Billing setting was turned off still records the payment.
+	 */
+	public function test_scheduled_retry_records_invoice_payment_with_setting_off() {
+		$order = WC_Helper_Order::create_order();
+		$sub   = $this->create_linked_unpaid_subscription( 'sub_setting_off', 'in_setting_off' );
+		WC_Subscriptions::set_wcs_get_subscription(
+			function ( $_unused_id ) use ( $sub ) {
+				return $sub;
+			}
+		);
+		$this->register_service_hooks();
+
+		$this->mock_api_client->expects( $this->once() )
+			->method( 'charge_invoice' )
+			->with( 'in_setting_off', [ 'paid_out_of_band' => 'true' ] );
+
+		do_action(
+			'wcpay_record_invoice_payment_retry',
+			[
+				'order_id'        => $order->get_id(),
+				'subscription_id' => $sub->get_id(),
+				'invoice_id'      => 'in_setting_off',
+				'attempt'         => 1,
+			]
+		);
+	}
+
+	/**
+	 * Paying for a subscription that isn't linked to Stripe Billing makes no invoice request.
+	 */
+	public function test_paid_order_ignores_unlinked_subscription_with_setting_off() {
+		$order               = WC_Helper_Order::create_order();
+		$sub                 = new WC_Subscription();
+		$sub->payment_method = 'woocommerce_payments';
+		$sub->save();
+		$this->mock_wcs_get_subscriptions_for_order( [ $sub ] );
+		$this->register_service_hooks();
+
+		$this->mock_api_client->expects( $this->never() )->method( 'charge_invoice' );
+
+		do_action( 'woocommerce_order_payment_status_changed', $order->get_id() );
+	}
+
+	/**
 	 * A non-"already paid" failure with a dead server-side subscription unlinks it instead of rethrowing.
 	 *
 	 * @dataProvider provider_unbillable_subscription_states
@@ -803,6 +879,15 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 			'on-hold'        => [ 'on-hold' ],
 			'pending-cancel' => [ 'pending-cancel' ],
 		];
+	}
+
+	/**
+	 * Registers the service's hooks on a store with the Stripe Billing setting off. The setting only decides how new
+	 * subscriptions are billed; the ones already linked to Stripe Billing stay linked.
+	 */
+	private function register_service_hooks() {
+		update_option( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME, '0' );
+		$this->invoice_service->init_hooks();
 	}
 
 	/**
