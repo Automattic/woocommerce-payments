@@ -43,10 +43,11 @@ class WC_Payments_Subscription_Change_Payment_Method_Handler {
 		// Fallback to redirecting all pay for order pages for WCPay billing invoices to the update card page.
 		add_action( 'template_redirect', [ $this, 'redirect_pay_for_order_to_update_payment_method' ] );
 
-		// The pay for order form and the Store API take payments without loading that page, so check them where they are submitted, before other callbacks change the order.
+		// The pay for order form, the Store API and the classic checkout take payments without loading that page, so check them where they are submitted, before other callbacks change the order.
 		add_action( 'woocommerce_before_pay_action', [ $this, 'redirect_pay_action_to_update_payment_method' ], 1 );
 		add_action( 'woocommerce_store_api_checkout_update_customer_from_request', [ $this, 'reject_store_api_order_payment_for_billing_invoice' ], 1, 2 );
 		add_action( 'woocommerce_store_api_checkout_update_order_from_request', [ $this, 'reject_store_api_payment_for_billing_invoice' ], 1, 2 );
+		add_action( 'woocommerce_checkout_process', [ $this, 'reject_classic_checkout_payment_for_billing_invoice' ] );
 
 		add_filter( 'woocommerce_change_payment_button_text', [ $this, 'change_payment_method_form_submit_text' ] );
 	}
@@ -241,6 +242,24 @@ class WC_Payments_Subscription_Change_Payment_Method_Handler {
 	}
 
 	/**
+	 * Refuses a classic checkout submission when the cart holds the renewal of a WCPay billing invoice order, which is
+	 * paid by retrying its invoice once the subscription has a working payment method. WooCommerce stops at the error
+	 * notice, before it changes the order or takes a payment.
+	 */
+	public function reject_classic_checkout_payment_for_billing_invoice() {
+		if ( ! function_exists( 'wcs_cart_contains_renewal' ) ) {
+			return;
+		}
+
+		$cart_item = wcs_cart_contains_renewal();
+		$order_id  = absint( $cart_item['subscription_renewal']['renewal_order_id'] ?? 0 );
+
+		if ( $order_id && $this->get_subscriptions_needing_payment_update_for_order( wc_get_order( $order_id ) ) ) {
+			wc_add_notice( $this->get_renewal_not_payable_message(), 'error' );
+		}
+	}
+
+	/**
 	 * Modifies the change payment method page title (and page breadcrumbs) when updating card details for WC Pay subscriptions.
 	 *
 	 * @param mixed           $title        The default page title. Other callbacks may return any type.
@@ -337,9 +356,18 @@ class WC_Payments_Subscription_Change_Payment_Method_Handler {
 
 		throw new RouteException(
 			'wcpay_subscription_payment_method_update_required',
-			__( 'This renewal can\'t be paid here. Update your subscription\'s payment details in My Account, or contact the store.', 'woocommerce-payments' ),
+			$this->get_renewal_not_payable_message(),
 			400
 		);
+	}
+
+	/**
+	 * Gets the message for a renewal that the checkout can't take a payment for.
+	 *
+	 * @return string The message.
+	 */
+	private function get_renewal_not_payable_message(): string {
+		return __( 'This renewal can\'t be paid here. Update your subscription\'s payment details in My Account, or contact the store.', 'woocommerce-payments' );
 	}
 
 	/**

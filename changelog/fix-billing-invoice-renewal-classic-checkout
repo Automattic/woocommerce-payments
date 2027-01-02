@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+On the classic checkout, ask subscribers to update their payment details when the cart holds a renewal whose Stripe Billing payment failed.
