@@ -426,6 +426,47 @@ class WC_Payments_Subscription_Change_Payment_Method_Test extends WCPAY_UnitTest
 		];
 	}
 
+	/**
+	 * The classic checkout creates no order and takes no payment once a `woocommerce_checkout_process` callback adds an
+	 * error notice. A renewal put in the cart earlier gets here without passing the page that asks for a card update.
+	 *
+	 * @dataProvider provider_classic_checkout_carts
+	 *
+	 * @param bool     $has_invoice      Whether the renewal order has a Stripe Billing invoice.
+	 * @param bool     $is_in_cart       Whether the cart holds the renewal.
+	 * @param string[] $expected_notices The error notices.
+	 */
+	public function test_classic_checkout_refuses_renewal_in_cart_with_failed_invoice( bool $has_invoice, bool $is_in_cart, array $expected_notices ) {
+		$this->register_handler_hooks();
+		$renewal_order = $has_invoice ? $this->create_renewal_order() : WC_Helper_Order::create_order();
+		$this->mock_wcs_get_subscriptions_for_order( [ $this->create_subscription_needing_payment_update( $renewal_order ) ] );
+		WC_Subscriptions::wcs_cart_contains_renewal(
+			function () use ( $renewal_order, $is_in_cart ) {
+				return $is_in_cart ? [ 'subscription_renewal' => [ 'renewal_order_id' => $renewal_order->get_id() ] ] : false;
+			}
+		);
+
+		do_action( 'woocommerce_checkout_process' );
+		$notices = wp_list_pluck( wc_get_notices( 'error' ), 'notice' );
+		wc_clear_notices();
+		WC_Subscriptions::wcs_cart_contains_renewal( null );
+
+		$this->assertSame( $expected_notices, $notices );
+	}
+
+	/**
+	 * Carts submitted on the classic checkout.
+	 *
+	 * @return array<string, array{0: bool, 1: bool, 2: string[]}>
+	 */
+	public function provider_classic_checkout_carts(): array {
+		return [
+			'renewal waiting on its invoice' => [ true, true, [ "This renewal can't be paid here. Update your subscription's payment details in My Account, or contact the store." ] ],
+			'renewal without an invoice'     => [ false, true, [] ],
+			'no renewal'                     => [ true, false, [] ],
+		];
+	}
+
 	public function test_pay_action_sends_the_owner_to_update_the_payment_method() {
 		$this->register_handler_hooks();
 		$renewal_order = $this->create_renewal_order();
