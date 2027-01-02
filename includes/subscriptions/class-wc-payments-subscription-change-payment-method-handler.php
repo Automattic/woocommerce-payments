@@ -24,7 +24,8 @@ class WC_Payments_Subscription_Change_Payment_Method_Handler {
 	 * Registers the hooks for this class.
 	 */
 	public function init_hooks() {
-		if ( ! WC_Payments_Features::should_use_stripe_billing() ) {
+		// Not gated on the Stripe Billing setting: subscriptions already linked to Stripe Billing stay linked when it's off. The callbacks only act on those subscriptions and on orders with a Stripe Billing invoice.
+		if ( ! class_exists( 'WC_Subscription' ) ) {
 			return;
 		}
 
@@ -59,7 +60,8 @@ class WC_Payments_Subscription_Change_Payment_Method_Handler {
 	 * @return array The subscription actions.
 	 */
 	public function update_subscription_change_payment_button( $actions, $subscription ) {
-		if ( $this->does_subscription_need_payment_updated( $subscription ) ) {
+		// Others can view the subscription too, such as a gift recipient, but only its owner can update the payment method.
+		if ( $this->does_subscription_need_payment_updated( $subscription ) && $this->current_user_can_update_payment_method( $subscription ) ) {
 			// Override any existing button on $actions['change_payment_method'] to show "Update Card" button.
 			$actions['change_payment_method'] = [
 				'url'  => $this->get_subscription_update_payment_url( $subscription ),
@@ -100,8 +102,15 @@ class WC_Payments_Subscription_Change_Payment_Method_Handler {
 		}
 
 		// Only alter the pay action if the subscription needs a new payment method.
-		if ( $this->does_subscription_need_payment_updated( $subscription ) ) {
+		if ( ! $this->does_subscription_need_payment_updated( $subscription ) ) {
+			return $actions;
+		}
+
+		if ( $this->current_user_can_update_payment_method( $subscription ) ) {
 			$actions['pay']['url'] = $this->get_subscription_update_payment_url( $subscription );
+		} else {
+			// Others can see the order too, such as a gift recipient, but only the subscription's owner can update the payment method.
+			unset( $actions['pay'] );
 		}
 
 		return $actions;
@@ -110,12 +119,12 @@ class WC_Payments_Subscription_Change_Payment_Method_Handler {
 	/**
 	 * Filters subscription `can_be_updated_to( 'new-payment-method' )` calls to allow customers to update their subscription's payment method.
 	 *
-	 * @param bool            $can_update   Whether the subscription's payment method can be updated.
+	 * @param mixed           $can_update   Whether the subscription's payment method can be updated. Other callbacks may return any type.
 	 * @param WC_Subscription $subscription The WC Subscription object.
 	 *
-	 * @return bool Whether the subscription's payment method can be updated.
+	 * @return mixed True when the subscription needs a new payment method, otherwise the value passed in.
 	 */
-	public function can_update_payment_method( bool $can_update, WC_Subscription $subscription ) {
+	public function can_update_payment_method( $can_update, WC_Subscription $subscription ) {
 		return $this->does_subscription_need_payment_updated( $subscription ) ? true : $can_update;
 	}
 
@@ -234,12 +243,12 @@ class WC_Payments_Subscription_Change_Payment_Method_Handler {
 	/**
 	 * Modifies the change payment method page title (and page breadcrumbs) when updating card details for WC Pay subscriptions.
 	 *
-	 * @param string          $title        The default page title.
+	 * @param mixed           $title        The default page title. Other callbacks may return any type.
 	 * @param WC_Subscription $subscription The WC Subscription object.
 	 *
-	 * @return string The page title.
+	 * @return mixed The page title.
 	 */
-	public function change_payment_method_page_title( string $title, WC_Subscription $subscription ) {
+	public function change_payment_method_page_title( $title, WC_Subscription $subscription ) {
 		// The title and breadcrumb show before subscriptions core checks who is asking, so only tell the subscription's owner that the renewal failed.
 		if ( $this->current_user_can_update_payment_method( $subscription ) && $this->does_subscription_need_payment_updated( $subscription ) ) {
 			$title = __( 'Update payment details', 'woocommerce-payments' );
@@ -251,12 +260,12 @@ class WC_Payments_Subscription_Change_Payment_Method_Handler {
 	/**
 	 * Modifies the message shown on the change payment method page.
 	 *
-	 * @param string          $message      The default customer notice shown on the change payment method page.
+	 * @param mixed           $message      The default customer notice shown on the change payment method page. Other callbacks may return any type.
 	 * @param WC_Subscription $subscription The Subscription.
 	 *
-	 * @return string The customer notice shown on the change payment method page.
+	 * @return mixed The customer notice shown on the change payment method page.
 	 */
-	public function change_payment_method_page_notice( string $message, WC_Subscription $subscription ) {
+	public function change_payment_method_page_notice( $message, WC_Subscription $subscription ) {
 		if ( $this->does_subscription_need_payment_updated( $subscription ) ) {
 			$message = __( "Your subscription's last renewal failed payment. Please update your payment details so we can reattempt payment.", 'woocommerce-payments' );
 		}

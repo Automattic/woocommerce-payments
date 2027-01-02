@@ -59,6 +59,7 @@ class WC_Payments_Subscription_Change_Payment_Method_Test extends WCPAY_UnitTest
 			],
 		];
 
+		$this->act_as( 'owner', $subscription );
 		$result = $this->change_payment_method_handler->update_subscription_change_payment_button( $default_actions, $subscription );
 
 		$this->assertSame( [ 'suspend', 'change_payment_method' ], array_keys( $result ) );
@@ -66,6 +67,49 @@ class WC_Payments_Subscription_Change_Payment_Method_Test extends WCPAY_UnitTest
 		$this->assertCount( 2, $result['change_payment_method'] );
 		$this->assertSame( 'Update payment method', $result['change_payment_method']['name'] );
 		$this->assert_subscription_payment_url( $result['change_payment_method']['url'], $subscription->get_id() );
+	}
+
+	/**
+	 * A viewer who can't change the payment method, such as a gift recipient, gets no button to do it.
+	 */
+	public function test_subscription_actions_are_unchanged_for_viewer_who_cannot_update_payment_method() {
+		$this->register_handler_hooks();
+		$subscription = $this->create_subscription_needing_payment_update( WC_Helper_Order::create_order() );
+		$this->act_as( 'another_customer', $subscription );
+		$actions = [
+			'cancel' => [
+				'name' => 'Cancel',
+				'url'  => 'https://example.org/cancel',
+			],
+		];
+
+		$this->assertSame( $actions, apply_filters( 'wcs_view_subscription_actions', $actions, $subscription ) );
+	}
+
+	/**
+	 * Another plugin's callback may return nothing. For a subscription that needs no update, that value is passed on.
+	 *
+	 * @dataProvider provider_filters_with_a_missing_value
+	 *
+	 * @param string $hook The filter.
+	 */
+	public function test_filters_accept_a_missing_value( string $hook ) {
+		$this->register_handler_hooks();
+
+		$this->assertNull( apply_filters( $hook, null, new WC_Subscription() ) );
+	}
+
+	/**
+	 * Filters whose value other plugins can change before the handler's callback runs.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public function provider_filters_with_a_missing_value(): array {
+		return [
+			'can update payment method' => [ 'woocommerce_can_subscription_be_updated_to_new-payment-method' ],
+			'page title'                => [ 'woocommerce_subscriptions_change_payment_method_page_title' ],
+			'page notice'               => [ 'woocommerce_subscriptions_change_payment_method_page_notice_message' ],
+		];
 	}
 
 	/**
@@ -105,12 +149,43 @@ class WC_Payments_Subscription_Change_Payment_Method_Test extends WCPAY_UnitTest
 			}
 		);
 
-		$result = $this->change_payment_method_handler->update_order_pay_button( $test_actions, $mock_order );
+		$this->register_handler_hooks();
+		$this->act_as( 'owner', $subscription );
+		$result = apply_filters( 'woocommerce_my_account_my_orders_actions', $test_actions, $mock_order );
 
 		$this->assertSame( [ 'cancel', 'pay' ], array_keys( $result ) );
 		$this->assertSame( $test_actions['cancel'], $result['cancel'] );
 		$this->assertSame( [ 'url' ], array_keys( $result['pay'] ) );
 		$this->assert_subscription_payment_url( $result['pay']['url'], $subscription->get_id() );
+	}
+
+	/**
+	 * A gift recipient sees the renewal order too, but can't open the page that updates the payment method.
+	 */
+	public function test_order_has_no_pay_link_for_viewer_who_cannot_update_payment_method() {
+		$this->register_handler_hooks();
+		$renewal_order = $this->create_renewal_order();
+		$subscription  = $this->create_subscription_needing_payment_update( $renewal_order );
+		$this->mock_wcs_get_subscriptions_for_order( [ $subscription ] );
+		$this->act_as( 'another_customer', $subscription );
+		$view = [
+			'name' => 'View',
+			'url'  => 'https://example.org/view',
+		];
+
+		$actions = apply_filters(
+			'woocommerce_my_account_my_orders_actions',
+			[
+				'pay'  => [
+					'name' => 'Pay',
+					'url'  => 'https://example.org/pay',
+				],
+				'view' => $view,
+			],
+			$renewal_order
+		);
+
+		$this->assertSame( [ 'view' => $view ], $actions );
 	}
 
 	/**
@@ -424,12 +499,12 @@ class WC_Payments_Subscription_Change_Payment_Method_Test extends WCPAY_UnitTest
 	}
 
 	/**
-	 * Registers the handler's hooks the way WooPayments does on a store using Stripe Billing.
+	 * Registers the handler's hooks on a store with the Stripe Billing setting off. The setting only decides how new
+	 * subscriptions are billed; the ones already linked to Stripe Billing stay linked.
 	 */
 	private function register_handler_hooks() {
-		update_option( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME, '1' );
+		update_option( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME, '0' );
 		$this->change_payment_method_handler->init_hooks();
-		delete_option( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME );
 	}
 
 	/**

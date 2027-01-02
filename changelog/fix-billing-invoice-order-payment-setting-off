@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Ask subscribers to update their payment details when a Stripe Billing renewal payment has failed, also when the Stripe Billing setting is off.
