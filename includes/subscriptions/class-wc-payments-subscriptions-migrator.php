@@ -28,7 +28,7 @@ class WC_Payments_Subscriptions_Migrator extends WCS_Background_Repairer {
 	 *
 	 * @var array $active_statuses
 	 */
-	private $active_statuses = [ 'active', 'past_due', 'trialing', 'paused' ];
+	private $active_statuses = [ 'active', 'past_due', 'trialing', 'paused', 'incomplete' ];
 
 	/**
 	 * WCPay Subscription meta keys for migrated data.
@@ -239,8 +239,10 @@ class WC_Payments_Subscriptions_Migrator extends WCS_Background_Repairer {
 	 *
 	 * This function checks the status on the subscription at Stripe then cancels it if it's a valid status and logs any errors.
 	 *
+	 * An incomplete subscription is canceled too: marking its first invoice paid activates it, and that can happen while
+	 * it is being migrated. The store would then renew a subscription that Stripe bills as well.
+	 *
 	 * We skip canceling any subscriptions at Stripe that are:
-	 *   - incomplete: the subscription was created but no payment method was added to the subscription
 	 *   - incomplete_expired: the incomplete subscription expired after 24hrs of no payment method being added.
 	 *   - canceled: the subscription is already canceled
 	 *   - unpaid: this status is not used by subscriptions in WooCommerce Payments
@@ -250,7 +252,7 @@ class WC_Payments_Subscriptions_Migrator extends WCS_Background_Repairer {
 	 * @throws \Exception If there's an error canceling the subscription at Stripe.
 	 */
 	private function maybe_cancel_wcpay_subscription( $wcpay_subscription ) {
-		// Valid statuses to cancel subscription at Stripe: active, past_due, trialing, paused.
+		// Valid statuses to cancel subscription at Stripe: active, past_due, trialing, paused, incomplete.
 		if ( in_array( $wcpay_subscription['status'], $this->active_statuses, true ) ) {
 			$this->logger->log( sprintf( '---- Stripe subscription (%1$s) has "%2$s" status. Canceling the subscription.', $wcpay_subscription['id'], $this->get_wcpay_subscription_status( $wcpay_subscription ) ) );
 
@@ -263,7 +265,7 @@ class WC_Payments_Subscriptions_Migrator extends WCS_Background_Repairer {
 
 			$this->logger->log( sprintf( '---- Stripe subscription (%1$s) successfully canceled.', $wcpay_subscription['id'] ) );
 		} else {
-			// Statuses that don't need to be canceled: incomplete, incomplete_expired, canceled, unpaid.
+			// Statuses that don't need to be canceled: incomplete_expired, canceled, unpaid.
 			$this->logger->log( sprintf( '---- Stripe subscription (%1$s) has "%2$s" status. Skipping canceling the subscription at Stripe.', $wcpay_subscription['id'], $this->get_wcpay_subscription_status( $wcpay_subscription ) ) );
 		}
 	}

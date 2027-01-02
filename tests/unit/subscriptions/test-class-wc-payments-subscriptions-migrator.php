@@ -36,7 +36,16 @@ class WC_Payments_Subscriptions_Migrator_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'loaded', $result );
 	}
 
-	public function test_payments_subscriptions_migrate_simple() {
+	/**
+	 * Migration cancels every Stripe subscription that can still bill, so only the store renews it afterwards. An
+	 * incomplete one counts: it starts billing as soon as its first invoice is marked paid.
+	 *
+	 * @dataProvider provider_stripe_subscription_statuses
+	 *
+	 * @param string $status        The status of the Stripe subscription.
+	 * @param int    $cancellations How many times it is cancelled.
+	 */
+	public function test_payments_subscriptions_migrate_simple( string $status, int $cancellations ) {
 		$mock_subscription          = new WC_Subscription();
 		$mock_wcpay_subscription_id = 'wcpay_subscription_id_12345';
 
@@ -56,11 +65,11 @@ class WC_Payments_Subscriptions_Migrator_Test extends WCPAY_UnitTestCase {
 			->willReturn(
 				[
 					'id'     => $mock_wcpay_subscription_id,
-					'status' => 'active',
+					'status' => $status,
 				]
 			);
 
-		$this->mock_api_client->expects( $this->once() )
+		$this->mock_api_client->expects( $this->exactly( $cancellations ) )
 			->method( 'cancel_subscription' )
 			->with( 'wcpay_subscription_id_12345' )
 			->willReturn(
@@ -115,5 +124,19 @@ class WC_Payments_Subscriptions_Migrator_Test extends WCPAY_UnitTestCase {
 		$migrator->method( 'get_stripe_billing_subscription_count' )->willReturn( 0 );
 
 		$this->assertSame( [], $migrator->add_manual_migration_tool( [] ) );
+	}
+
+	/**
+	 * Stripe subscription statuses, and whether migration cancels the subscription.
+	 *
+	 * @return array<string, array{0: string, 1: int}>
+	 */
+	public function provider_stripe_subscription_statuses(): array {
+		return [
+			'active'             => [ 'active', 1 ],
+			'incomplete'         => [ 'incomplete', 1 ],
+			'incomplete_expired' => [ 'incomplete_expired', 0 ],
+			'canceled'           => [ 'canceled', 0 ],
+		];
 	}
 }
